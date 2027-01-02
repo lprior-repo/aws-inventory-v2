@@ -267,8 +267,8 @@ pub fn classify(
     rates: MlRates,
 ) -> Classification {
     let result = match check {
-        CheckId::UnattachedNotebookStorage => classify_notebook(ev, policy, rates),
-        CheckId::ExpiredTrainingArtifact => classify_artifact(ev, policy, rates),
+        CheckId::UnattachedNotebookStorage => classify_notebook(&ev, &policy, &rates),
+        CheckId::ExpiredTrainingArtifact => classify_artifact(&ev, &policy, &rates),
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -285,15 +285,15 @@ pub fn classify(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_notebook_spec(ev, policy, rates),
+    result == classify_notebook_spec(*ev, *policy, *rates),
 ))]
-fn classify_notebook(ev: MlEvidence, policy: MlPolicy, rates: MlRates) -> Classification {
+fn classify_notebook(ev: &MlEvidence, policy: &MlPolicy, rates: &MlRates) -> Classification {
     match ev.resource_kind {
         ResourceKind::NotebookInstance => {
             if !ev.unattached {
                 #[cfg(inventory_verus)]
                 proof! {
-                    assert(Classification::NotEligible == classify_notebook_spec(ev, policy, rates)) by {
+                    assert(Classification::NotEligible == classify_notebook_spec(*ev, *policy, *rates)) by {
                         reveal(classify_notebook_spec);
                     }
                 }
@@ -302,7 +302,7 @@ fn classify_notebook(ev: MlEvidence, policy: MlPolicy, rates: MlRates) -> Classi
                 let result = priced_gate(ev, policy, rates, policy.notebook_threshold);
                 #[cfg(inventory_verus)]
                 proof! {
-                    assert(result == classify_notebook_spec(ev, policy, rates)) by {
+                    assert(result == classify_notebook_spec(*ev, *policy, *rates)) by {
                         reveal(classify_notebook_spec);
                         reveal(priced_gate_spec);
                     }
@@ -313,7 +313,7 @@ fn classify_notebook(ev: MlEvidence, policy: MlPolicy, rates: MlRates) -> Classi
         ResourceKind::TrainingArtifact => {
             #[cfg(inventory_verus)]
             proof! {
-                assert(Classification::NotEligible == classify_notebook_spec(ev, policy, rates)) by {
+                assert(Classification::NotEligible == classify_notebook_spec(*ev, *policy, *rates)) by {
                     reveal(classify_notebook_spec);
                 }
             }
@@ -324,62 +324,64 @@ fn classify_notebook(ev: MlEvidence, policy: MlPolicy, rates: MlRates) -> Classi
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_artifact_spec(ev, policy, rates),
+    result == classify_artifact_spec(*ev, *policy, *rates),
 ))]
-fn classify_artifact(ev: MlEvidence, policy: MlPolicy, rates: MlRates) -> Classification {
+fn classify_artifact(ev: &MlEvidence, policy: &MlPolicy, rates: &MlRates) -> Classification {
     match ev.resource_kind {
         ResourceKind::TrainingArtifact => {
             if !ev.artifact_age_observed {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                        == classify_artifact_spec(ev, policy, rates)) by {
+                        == classify_artifact_spec(*ev, *policy, *rates)) by {
                         reveal(classify_artifact_spec);
                     }
                 }
-                Classification::NotAssessed(NotAssessedReason::MissingObservation)
-            } else if ev.artifact_age_days < 0 {
+                return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+            }
+            if ev.artifact_age_days < 0 {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                        == classify_artifact_spec(ev, policy, rates)) by {
+                        == classify_artifact_spec(*ev, *policy, *rates)) by {
                         reveal(classify_artifact_spec);
                     }
                 }
-                Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-            } else if policy.artifact_retention_days < 0 {
+                return Classification::NotAssessed(NotAssessedReason::InvalidObservation);
+            }
+            if policy.artifact_retention_days < 0 {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                        == classify_artifact_spec(ev, policy, rates)) by {
+                        == classify_artifact_spec(*ev, *policy, *rates)) by {
                         reveal(classify_artifact_spec);
                     }
                 }
-                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-            } else if ev.artifact_active || ev.artifact_age_days < policy.artifact_retention_days {
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(Classification::NotEligible == classify_artifact_spec(ev, policy, rates)) by {
-                        reveal(classify_artifact_spec);
-                    }
-                }
-                Classification::NotEligible
-            } else {
-                let result = priced_gate(ev, policy, rates, policy.artifact_threshold);
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(result == classify_artifact_spec(ev, policy, rates)) by {
-                        reveal(classify_artifact_spec);
-                        reveal(priced_gate_spec);
-                    }
-                }
-                result
+                return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
             }
+            if ev.artifact_active || ev.artifact_age_days < policy.artifact_retention_days {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(Classification::NotEligible == classify_artifact_spec(*ev, *policy, *rates)) by {
+                        reveal(classify_artifact_spec);
+                    }
+                }
+                return Classification::NotEligible;
+            }
+            let result = priced_gate(ev, policy, rates, policy.artifact_threshold);
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(result == classify_artifact_spec(*ev, *policy, *rates)) by {
+                    reveal(classify_artifact_spec);
+                    reveal(priced_gate_spec);
+                }
+            }
+            result
         }
         ResourceKind::NotebookInstance => {
             #[cfg(inventory_verus)]
             proof! {
-                assert(Classification::NotEligible == classify_artifact_spec(ev, policy, rates)) by {
+                assert(Classification::NotEligible == classify_artifact_spec(*ev, *policy, *rates)) by {
                     reveal(classify_artifact_spec);
                 }
             }
@@ -390,39 +392,45 @@ fn classify_artifact(ev: MlEvidence, policy: MlPolicy, rates: MlRates) -> Classi
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == priced_gate_spec(ev, policy, rates, threshold),
+    result == priced_gate_spec(*ev, *policy, *rates, threshold),
 ))]
 fn priced_gate(
-    ev: MlEvidence,
-    policy: MlPolicy,
-    rates: MlRates,
+    ev: &MlEvidence,
+    policy: &MlPolicy,
+    rates: &MlRates,
     threshold: i128,
 ) -> Classification {
-    let result = if ev.age_days < 0 {
-        Classification::NotAssessed(NotAssessedReason::InvalidAge)
-    } else if ev.quantity < 0 {
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else if policy.retention_days < 0 || threshold < 0 {
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else {
-        match rates.rate_per_unit {
-            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(rate) if rate < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
-            Some(rate) => match ev.quantity.checked_mul(rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(monthly_cost) => {
-                    if ev.age_days < policy.retention_days {
-                        Classification::NotEligible
-                    } else {
-                        threshold_classification(monthly_cost, threshold)
-                    }
-                }
-            },
+    let result = 'value: {
+        if ev.age_days < 0 {
+            break 'value Classification::NotAssessed(NotAssessedReason::InvalidAge);
         }
+        if ev.quantity < 0 {
+            break 'value Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+        }
+        if policy.retention_days < 0 || threshold < 0 {
+            break 'value Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+        }
+        let rate = match rates.rate_per_unit {
+            None => break 'value Classification::NotAssessed(NotAssessedReason::MissingRate),
+            Some(rate) if rate < 0 => {
+                break 'value Classification::NotAssessed(NotAssessedReason::InvalidRate);
+            }
+            Some(rate) => rate,
+        };
+        let monthly_cost = match ev.quantity.checked_mul(rate) {
+            None => {
+                break 'value Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+            }
+            Some(monthly_cost) => monthly_cost,
+        };
+        if ev.age_days < policy.retention_days {
+            break 'value Classification::NotEligible;
+        }
+        threshold_classification(monthly_cost, threshold)
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == priced_gate_spec(ev, policy, rates, threshold)) by {
+        assert(result == priced_gate_spec(*ev, *policy, *rates, threshold)) by {
             reveal(priced_gate_spec);
             reveal(threshold_classification_spec);
         }

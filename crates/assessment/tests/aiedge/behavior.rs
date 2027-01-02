@@ -7,7 +7,8 @@ use inventory_assessment::snapshot::s01::{
 };
 use inventory_assessment::snapshot::s05::{
     CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, MAX_CANDIDATES,
-    MAX_SECTION_ENTRIES, Reference, ReferenceOutcome, Resolution,
+    MAX_SECTION_ENTRIES, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+    Resolution,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -33,9 +34,7 @@ fn target<'a>() -> Result<Reference<'a>, CodecError> {
 
 fn target_with_value<'a>(value: &'a str) -> Result<Reference<'a>, CodecError> {
     Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedFields,
         &[101],
         value,
@@ -106,12 +105,10 @@ fn verified_self_reference(source: Endpoint<'_>) -> Result<ReferenceOutcome<'_>,
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target()?,
         source,
-        &evidence,
-        KEYS,
+        &(&evidence, KEYS),
     )?)
 }
 
@@ -124,16 +121,14 @@ fn forward_and_reverse_lookups_retain_resolved_and_ambiguous_claims() -> TestRes
     let second_candidate = endpoint("i-candidate-b")?;
     let resolved = ReferenceOutcome::resolved(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target()?,
         resolved_target,
         KEYS,
     )?;
     let ambiguous = ReferenceOutcome::ambiguous(
         ambiguous_source,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target()?,
         &[first_candidate, second_candidate],
         KEYS,
@@ -320,8 +315,7 @@ fn unrelated_and_mismatched_scopes_stay_indeterminate() -> TestResult {
     let outcomes = [ScopeOutcome::Complete];
     let unrelated_source = ReferenceOutcome::unresolved(
         other_target,
-        "attached-to",
-        EdgeSource::InferredExact,
+        &ReferenceRelation::new("attached-to", EdgeSource::InferredExact),
         super::target()?,
         KEYS,
     )?;
@@ -367,8 +361,7 @@ fn s05_candidate_and_index_bounds_reject_then_recover() -> TestResult {
     assert!(matches!(
         ReferenceOutcome::ambiguous(
             source,
-            "attached-to",
-            EdgeSource::Model,
+            &ReferenceRelation::new("attached-to", EdgeSource::Model),
             reference.clone(),
             &candidates,
             KEYS,
@@ -377,8 +370,7 @@ fn s05_candidate_and_index_bounds_reject_then_recover() -> TestResult {
     ));
     let accepted_ambiguity = ReferenceOutcome::ambiguous(
         source,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         reference,
         &candidates[..MAX_CANDIDATES],
         KEYS,
@@ -399,8 +391,7 @@ fn s05_candidate_and_index_bounds_reject_then_recover() -> TestResult {
     for _ in 0..=MAX_SECTION_ENTRIES {
         outcomes.push(ReferenceOutcome::unresolved(
             source,
-            "attached-to",
-            EdgeSource::InferredExact,
+            &ReferenceRelation::new("attached-to", EdgeSource::InferredExact),
             unresolved_target.clone(),
             KEYS,
         )?);

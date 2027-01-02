@@ -55,12 +55,12 @@ pub(super) fn fixture_with_peer(
         id: ResourceId::parse("db-test")?,
     };
     let make_finding = |selected_check: CheckId| -> Result<_, Box<dyn std::error::Error>> {
-        Ok(Finding::new(
-            selected_check.finding_rule_id(),
-            b"1",
-            key.id.as_str().as_bytes(),
-            b"cloudwatch://rds-lookback",
-            EvidenceReference::from_bytes(if include_peer {
+        Ok(Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: selected_check.finding_rule_id(),
+            rule_version: b"1",
+            subject_key: key.id.as_str().as_bytes(),
+            evidence_source: b"cloudwatch://rds-lookback",
+            evidence_reference: EvidenceReference::from_bytes(if include_peer {
                 match selected_check {
                     CheckId::ExtendedSupportPremium => [18; 32],
                     CheckId::PreviousGenerationDelta => [19; 32],
@@ -68,16 +68,16 @@ pub(super) fn fixture_with_peer(
             } else {
                 [17; 32]
             }),
-            202412,
-            Envelope::new(
-                EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-                CoverageClass::Fresh,
-                ReasonCode::None,
-                OBSERVED_MS,
-                1000,
-                AmountBasis::Gross { usd_micros: 1 },
-            )?,
-        )?)
+            period: 202412,
+            envelope: Envelope::new(&crate::evidence::fact::EnvelopeInput {
+                context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+                coverage_class: CoverageClass::Fresh,
+                reason_code: ReasonCode::None,
+                observed_at_ms: OBSERVED_MS,
+                confidence_permille: 1000,
+                amount_basis: AmountBasis::Gross { usd_micros: 1 },
+            })?,
+        })?)
     };
     let mut owned_findings = vec![make_finding(check)?];
     if include_peer {

@@ -1299,59 +1299,63 @@ fn adverse_rows_immediately_after_valid_never_reuse_success() {
         CheckId::OverallocatedEphemeralStorage,
     ] {
         for adverse_case in 0..4 {
-            let mut valid = deployed_input("fn-repeated", check);
-            valid.rates = resolved_for(check);
-            let mut rejected = valid.clone();
-            let expected = match adverse_case {
-                0 => {
-                    set_allocated_observation(&mut rejected, None);
-                    Classification::NotAssessed(NotAssessedReason::MissingEvidence)
-                }
-                1 => {
-                    rejected.evidence.observation_seconds = None;
-                    Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                }
-                2 => {
-                    rejected.dependency_scope = None;
-                    Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
-                }
-                3 => {
-                    let allocated = allocated_observation(&rejected);
-                    set_measured_observation(&mut rejected, allocated);
-                    Classification::NotEligible
-                }
-                _ => {
-                    eprintln!("bounded adverse case index exceeded: {adverse_case}");
-                    std::process::abort()
-                }
-            };
-
-            let after_valid = assess_lambda([valid.clone(), rejected.clone()]);
-            assert_eq!(after_valid.items().len(), 1);
-            assert_eq!(sole(&after_valid).classification(), expected);
-            assert_eq!(sole(&after_valid).monthly_savings(), None);
-            assert_eq!(sole(&after_valid).input().evidence, rejected.evidence);
-            assert_eq!(after_valid.publication().count(), 0);
-
-            let fresh = assess_lambda([rejected]);
-            assert_eq!(sole(&fresh).classification(), expected);
-            assert_eq!(fresh.publication().count(), 0);
-            if expected == Classification::NotEligible {
-                assert_eq!(after_valid.recommendations().count(), 0);
-                assert_eq!(fresh.recommendations().count(), 0);
-            } else {
-                assert_eq!(after_valid.recommendations().count(), 1);
-                assert_eq!(fresh.recommendations().count(), 1);
-            }
-
-            let recovered = assess_lambda([valid]);
-            assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
-            assert_eq!(
-                recovered.publication().count(),
-                expected_publications(check)
-            );
+            assert_adverse_row_after_valid(check, adverse_case);
         }
     }
+}
+
+fn assert_adverse_row_after_valid(check: CheckId, adverse_case: u8) {
+    let mut valid = deployed_input("fn-repeated", check);
+    valid.rates = resolved_for(check);
+    let mut rejected = valid.clone();
+    let expected = match adverse_case {
+        0 => {
+            set_allocated_observation(&mut rejected, None);
+            Classification::NotAssessed(NotAssessedReason::MissingEvidence)
+        }
+        1 => {
+            rejected.evidence.observation_seconds = None;
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        }
+        2 => {
+            rejected.dependency_scope = None;
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        }
+        3 => {
+            let allocated = allocated_observation(&rejected);
+            set_measured_observation(&mut rejected, allocated);
+            Classification::NotEligible
+        }
+        _ => {
+            eprintln!("bounded adverse case index exceeded: {adverse_case}");
+            std::process::abort()
+        }
+    };
+
+    let after_valid = assess_lambda([valid.clone(), rejected.clone()]);
+    assert_eq!(after_valid.items().len(), 1);
+    assert_eq!(sole(&after_valid).classification(), expected);
+    assert_eq!(sole(&after_valid).monthly_savings(), None);
+    assert_eq!(sole(&after_valid).input().evidence, rejected.evidence);
+    assert_eq!(after_valid.publication().count(), 0);
+
+    let fresh = assess_lambda([rejected]);
+    assert_eq!(sole(&fresh).classification(), expected);
+    assert_eq!(fresh.publication().count(), 0);
+    if expected == Classification::NotEligible {
+        assert_eq!(after_valid.recommendations().count(), 0);
+        assert_eq!(fresh.recommendations().count(), 0);
+    } else {
+        assert_eq!(after_valid.recommendations().count(), 1);
+        assert_eq!(fresh.recommendations().count(), 1);
+    }
+
+    let recovered = assess_lambda([valid]);
+    assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
+    assert_eq!(
+        recovered.publication().count(),
+        expected_publications(check)
+    );
 }
 
 #[test]
@@ -1500,36 +1504,40 @@ fn excluded_adverse_rows_with_missing_rates_are_not_recommended_and_recover() {
             valid.evidence.measured_memory_mb = Some(1);
         }
         for protected_case in [true, false] {
-            let mut rejected = valid.clone();
-            rejected.rates = missing();
-            if protected_case {
-                rejected.protected = true;
-            } else {
-                rejected.retained = true;
-            }
-
-            let after_valid = assess_lambda([valid.clone(), rejected.clone()]);
-            assert_eq!(
-                sole(&after_valid).classification(),
-                Classification::NotEligible
-            );
-            assert_eq!(after_valid.recommendations().count(), 0);
-            assert_eq!(after_valid.publication().count(), 0);
-
-            let fresh = assess_lambda([rejected]);
-            assert_eq!(sole(&fresh).classification(), Classification::NotEligible);
-            assert_eq!(fresh.recommendations().count(), 0);
-            assert_eq!(fresh.publication().count(), 0);
-
-            let recovered = assess_lambda([valid.clone()]);
-            assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
-            assert_eq!(recovered.recommendations().count(), 1);
-            assert_eq!(
-                recovered.publication().count(),
-                expected_publications(check)
-            );
+            assert_excluded_adverse_row_recovers(&valid, check, protected_case);
         }
     }
+}
+
+fn assert_excluded_adverse_row_recovers(valid: &LambdaInput, check: CheckId, protected_case: bool) {
+    let mut rejected = valid.clone();
+    rejected.rates = missing();
+    if protected_case {
+        rejected.protected = true;
+    } else {
+        rejected.retained = true;
+    }
+
+    let after_valid = assess_lambda([valid.clone(), rejected.clone()]);
+    assert_eq!(
+        sole(&after_valid).classification(),
+        Classification::NotEligible
+    );
+    assert_eq!(after_valid.recommendations().count(), 0);
+    assert_eq!(after_valid.publication().count(), 0);
+
+    let fresh = assess_lambda([rejected]);
+    assert_eq!(sole(&fresh).classification(), Classification::NotEligible);
+    assert_eq!(fresh.recommendations().count(), 0);
+    assert_eq!(fresh.publication().count(), 0);
+
+    let recovered = assess_lambda([valid.clone()]);
+    assert_eq!(sole(&recovered).monthly_savings(), expected_savings(check));
+    assert_eq!(recovered.recommendations().count(), 1);
+    assert_eq!(
+        recovered.publication().count(),
+        expected_publications(check)
+    );
 }
 
 #[cfg(test)]
@@ -1557,27 +1565,27 @@ mod consumer {
     }
 
     fn finding(check: CheckId, subject: &str, evidence_byte: u8) -> Finding {
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
                 .fixture("evidence context"),
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Gross {
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross {
                 usd_micros: 10_000_000,
             },
-        )
+        })
         .fixture("evidence envelope");
-        Finding::new(
-            check.as_str().as_bytes(),
-            b"1",
-            subject.as_bytes(),
-            b"cur://lambda",
-            EvidenceReference::from_bytes([evidence_byte; 32]),
-            17,
+        Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: subject.as_bytes(),
+            evidence_source: b"cur://lambda",
+            evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
+            period: 17,
             envelope,
-        )
+        })
         .fixture("finding")
     }
 

@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 use std::error::Error;
 
 use inventory_assessment::cloud::{
-    ApplicationGroups, CloudFacetSnapshot, CloudProvider, CloudResourceKey, CloudScope,
-    NativeField, NativeResourceFacet, NativeTag, NativeTagSource, ProjectionError,
+    ApplicationGroups, CloudFacetSnapshot, CloudProvider, CloudResourceKey, CloudResourceParts,
+    CloudScope, NativeField, NativeResourceFacet, NativeTag, NativeTagSource, ProjectionError,
     ResourceCategory, UnassignedReason, UnmappedReason, group_application_facets,
     group_aws_applications, group_azure_applications, group_gcp_applications,
 };
@@ -35,14 +35,14 @@ fn cloud_key(
     kind: &str,
     id: &str,
 ) -> Result<CloudResourceKey, inventory_assessment::cloud::CloudKeyError> {
-    CloudResourceKey::from_parts_in_partition(
-        Some(provider),
-        inventory_fleet_core::Partition::Aws,
+    CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+        provider: Some(provider),
+        partition: inventory_fleet_core::Partition::Aws,
         scope,
         location,
         kind,
         id,
-    )
+    })
 }
 
 fn aws_key(id: &str) -> Result<ResourceKey, InventoryError> {

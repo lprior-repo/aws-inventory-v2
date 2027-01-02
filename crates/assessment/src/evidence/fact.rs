@@ -234,14 +234,15 @@ impl EvidenceProvenance {
 }
 
 impl Envelope {
-    pub fn new(
-        context: EvidenceContext,
-        coverage_class: CoverageClass,
-        reason_code: ReasonCode,
-        observed_at_ms: u64,
-        confidence_permille: u16,
-        amount_basis: AmountBasis,
-    ) -> Result<Self, FactError> {
+    pub fn new(input: &EnvelopeInput) -> Result<Self, FactError> {
+        let EnvelopeInput {
+            context,
+            coverage_class,
+            reason_code,
+            observed_at_ms,
+            confidence_permille,
+            amount_basis,
+        } = *input;
         if i64::try_from(observed_at_ms).is_err() {
             return Err(FactError::InvalidObservationTime);
         }
@@ -277,15 +278,16 @@ impl Envelope {
         }))
     }
 
-    pub fn from_code(
-        context: EvidenceContext,
-        coverage_class: CoverageClass,
-        reason_code: ReasonCode,
-        observed_at_ms: u64,
-        confidence_permille: u16,
-        code: u8,
-        amount_micros: u64,
-    ) -> Result<Self, FactError> {
+    pub fn from_code(input: &CodedEnvelopeInput) -> Result<Self, FactError> {
+        let CodedEnvelopeInput {
+            context,
+            coverage_class,
+            reason_code,
+            observed_at_ms,
+            confidence_permille,
+            code,
+            amount_micros,
+        } = *input;
         let basis =
             match basis_code_gate(code, coverage_discriminant(coverage_class), amount_micros) {
                 BasisGateDecision::BasisCodeConflict { code: c } => {
@@ -293,15 +295,36 @@ impl Envelope {
                 }
                 BasisGateDecision::Accept { basis: b } => b,
             };
-        Self::new(
+        Self::new(&EnvelopeInput {
             context,
             coverage_class,
             reason_code,
             observed_at_ms,
             confidence_permille,
-            basis,
-        )
+            amount_basis: basis,
+        })
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct EnvelopeInput {
+    pub context: EvidenceContext,
+    pub coverage_class: CoverageClass,
+    pub reason_code: ReasonCode,
+    pub observed_at_ms: u64,
+    pub confidence_permille: u16,
+    pub amount_basis: AmountBasis,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CodedEnvelopeInput {
+    pub context: EvidenceContext,
+    pub coverage_class: CoverageClass,
+    pub reason_code: ReasonCode,
+    pub observed_at_ms: u64,
+    pub confidence_permille: u16,
+    pub code: u8,
+    pub amount_micros: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -320,16 +343,28 @@ pub struct ObservationInput<'a> {
     pub amount_basis: AmountBasis,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct FindingInput<'a> {
+    pub rule_id: &'a [u8],
+    pub rule_version: &'a [u8],
+    pub subject_key: &'a [u8],
+    pub evidence_source: &'a [u8],
+    pub evidence_reference: EvidenceReference,
+    pub period: u64,
+    pub envelope: Envelope,
+}
+
 impl Finding {
-    pub fn new(
-        rule_id: &[u8],
-        rule_version: &[u8],
-        subject_key: &[u8],
-        evidence_source: &[u8],
-        evidence_reference: EvidenceReference,
-        period: u64,
-        envelope: Envelope,
-    ) -> Result<Self, FactError> {
+    pub fn new(input: &FindingInput<'_>) -> Result<Self, FactError> {
+        let FindingInput {
+            rule_id,
+            rule_version,
+            subject_key,
+            evidence_source,
+            evidence_reference,
+            period,
+            envelope,
+        } = *input;
         validate_field(rule_id, Field::RuleId)?;
         validate_field(rule_version, Field::RuleVersion)?;
         validate_field(subject_key, Field::SubjectKey)?;
@@ -426,25 +461,7 @@ impl FindingLog {
         &mut self,
         input: ObservationInput<'_>,
     ) -> Result<DedupOutcome, FactError> {
-        let result = Envelope::new(
-            input.context,
-            input.coverage_class,
-            input.reason_code,
-            input.observed_at_ms,
-            input.confidence_permille,
-            input.amount_basis,
-        )
-        .and_then(|envelope| {
-            Finding::new(
-                input.rule_id,
-                input.rule_version,
-                input.subject_key,
-                input.evidence_source,
-                input.evidence_reference,
-                input.period,
-                envelope,
-            )
-        });
+        let result = finding_from_observation(&input);
         match result {
             Ok(finding) => self.record(&finding),
             Err(error) => {
@@ -503,11 +520,12 @@ impl FindingLog {
                 && (finding.envelope.next_action() != NextAction::Assess
                     || stored.envelope.context() != finding.envelope.context())
             {
-                let context = merge_context(stored.envelope.context(), finding.envelope.context());
+                let context =
+                    merge_context(&stored.envelope.context(), &finding.envelope.context());
                 if stored.revoked_through.is_some()
                     && !decision::can_assess_context(&context)
                     && let Some((present_position, absence)) =
-                        preferred_absence(&stored, None, context)
+                        preferred_absence(&stored, None, &context)
                 {
                     let selected = SnapshotEnvelope(decision::Evidence {
                         context,
@@ -519,7 +537,7 @@ impl FindingLog {
                         stored.subject_key(),
                         absence.source(),
                     )?;
-                    apply_selection(&mut stored, present_position, selected, stable_id);
+                    apply_selection(&mut stored, present_position, &selected, &stable_id);
                 } else {
                     #[cfg(inventory_verus)]
                     proof! {
@@ -528,7 +546,7 @@ impl FindingLog {
                         assert(decision::finding_key(self.entries@[index as int])
                             == decision::finding_key(stored));
                     }
-                    decision::replace_entry(&mut self.entries, index, stored);
+                    decision::replace_entry(&mut self.entries, index, &stored);
                     self.revoke(index, Some(finding.envelope.observed_at_ms()));
                     return result;
                 }
@@ -541,7 +559,7 @@ impl FindingLog {
                     == identity.key_view());
                 assert(identity.key_view() == decision::finding_key(stored));
             }
-            decision::replace_entry(&mut self.entries, index, stored);
+            decision::replace_entry(&mut self.entries, index, &stored);
             return result;
         }
         #[cfg(inventory_verus)]
@@ -614,9 +632,66 @@ impl FindingLog {
     decision::finding_key(*stored) == decision::finding_key(*old(stored)),
 ))]
 fn merge_finding(stored: &mut Finding, incoming: &Finding) -> Result<DedupOutcome, FactError> {
-    let context = merge_context(stored.envelope.context(), incoming.envelope.context());
+    let context = merge_context(&stored.envelope.context(), &incoming.envelope.context());
     let prior = stored.selected_provenance();
     let candidate = incoming.selected_provenance();
+    let position = provenance_position(stored, candidate, incoming)?;
+    let observation_key = stored.observation_key();
+    let tie = prior.merge_attribution(candidate, context == stored.envelope.context(), position);
+    let (incoming_selected, selected) =
+        match decision::merge_finding_evidence(stored, incoming, tie, &context) {
+            Merge::Conflict {
+                existing_code,
+                incoming_code,
+                existing_amount,
+                incoming_amount,
+            } => {
+                return Err(FactError::ConflictingObservation {
+                    existing_code,
+                    incoming_code,
+                    existing_amount,
+                    incoming_amount,
+                });
+            }
+            Merge::ReviewConflict => {
+                return Err(FactError::ConflictingReview {
+                    existing: stored.envelope.reason_code(),
+                    incoming: incoming.envelope.reason_code(),
+                });
+            }
+            Merge::Duplicate => return Ok(DedupOutcome::Duplicate { observation_key }),
+            Merge::Update {
+                incoming: matched_incoming,
+                selected,
+            } => (matched_incoming, SnapshotEnvelope(selected)),
+        };
+    let candidate_index = position.unwrap_or_else(|| usize::from(stored.provenance_len));
+    let (selected_index, inner_selected, stable_id) = scoped_selection(
+        stored,
+        incoming,
+        candidate_index,
+        incoming_selected,
+        &selected,
+    )?;
+    if position.is_none() {
+        let slot = stored
+            .provenance
+            .get_mut(candidate_index)
+            .ok_or(FactError::ProvenanceFull {
+                capacity: MAX_PROVENANCE_SOURCES,
+            })?;
+        *slot = *candidate;
+        stored.provenance_len = stored.provenance_len.saturating_add(1);
+    }
+    apply_selection(stored, selected_index, &inner_selected, &stable_id);
+    Ok(DedupOutcome::Replaced { observation_key })
+}
+
+fn provenance_position(
+    stored: &Finding,
+    candidate: &EvidenceProvenance,
+    incoming: &Finding,
+) -> Result<Option<usize>, FactError> {
     let mut position = None;
     for (index, source) in stored.provenance().iter().enumerate() {
         if source == candidate {
@@ -654,55 +729,7 @@ fn merge_finding(stored: &mut Finding, incoming: &Finding) -> Result<DedupOutcom
             });
         }
     }
-    let observation_key = stored.observation_key();
-    let tie = prior.merge_attribution(candidate, context == stored.envelope.context(), position);
-    let (incoming_selected, selected) =
-        match decision::merge_finding_evidence(stored, incoming, tie, context) {
-            Merge::Conflict {
-                existing_code,
-                incoming_code,
-                existing_amount,
-                incoming_amount,
-            } => {
-                return Err(FactError::ConflictingObservation {
-                    existing_code,
-                    incoming_code,
-                    existing_amount,
-                    incoming_amount,
-                });
-            }
-            Merge::ReviewConflict => {
-                return Err(FactError::ConflictingReview {
-                    existing: stored.envelope.reason_code(),
-                    incoming: incoming.envelope.reason_code(),
-                });
-            }
-            Merge::Duplicate => return Ok(DedupOutcome::Duplicate { observation_key }),
-            Merge::Update {
-                incoming: matched_incoming,
-                selected,
-            } => (matched_incoming, SnapshotEnvelope(selected)),
-        };
-    let candidate_index = position.unwrap_or_else(|| usize::from(stored.provenance_len));
-    let (selected_index, inner_selected, stable_id) = scoped_selection(
-        stored,
-        incoming,
-        candidate_index,
-        incoming_selected,
-        selected,
-    )?;
-    if position.is_none() {
-        let slot = stored
-            .provenance
-            .get_mut(candidate_index)
-            .ok_or(FactError::ProvenanceFull {
-                capacity: MAX_PROVENANCE_SOURCES,
-            })?;
-        *slot = *candidate;
-        stored.provenance_len = stored.provenance_len.saturating_add(1);
-    }
-    apply_selection(stored, selected_index, inner_selected, stable_id);
-    Ok(DedupOutcome::Replaced { observation_key })
+    Ok(position)
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -711,12 +738,12 @@ fn merge_finding(stored: &mut Finding, incoming: &Finding) -> Result<DedupOutcom
 fn apply_selection(
     stored: &mut Finding,
     selected_index: usize,
-    selected: SnapshotEnvelope,
-    stable_id: [u8; STABLE_ID_BYTES],
+    selected: &SnapshotEnvelope,
+    stable_id: &[u8; STABLE_ID_BYTES],
 ) {
     if selected_index != 0 {
         stored.provenance.swap(0, selected_index);
-        stored.stable_id = stable_id;
+        stored.stable_id = *stable_id;
     }
     if stored.provenance_len > 2
         && let Some(sources) = stored
@@ -725,7 +752,7 @@ fn apply_selection(
     {
         sources.sort_unstable_by(EvidenceProvenance::secondary_order);
     }
-    stored.envelope = selected;
+    stored.envelope = *selected;
 }
 
 fn scoped_selection(
@@ -733,52 +760,60 @@ fn scoped_selection(
     incoming: &Finding,
     candidate_index: usize,
     incoming_selected: bool,
-    selected: SnapshotEnvelope,
+    selected: &SnapshotEnvelope,
 ) -> Result<(usize, SnapshotEnvelope, [u8; STABLE_ID_BYTES]), FactError> {
     let context = &selected.0.context;
     let verified = decision::can_assess_context(context);
-    if !verified
-        && stored.revoked_through.is_some()
-        && let Some((index, absence)) = preferred_absence(
-            stored,
-            (candidate_index == stored.provenance().len())
-                .then_some((candidate_index, incoming.selected_provenance())),
-            *context,
-        )
-    {
-        let source = absence.source();
-        let stable_id = if source == stored.evidence_source() {
-            stored.stable_id
-        } else if source == incoming.evidence_source() {
-            incoming.stable_id
-        } else {
-            stable_digest(
-                stored.rule_id(),
-                stored.rule_version(),
-                stored.subject_key(),
-                source,
-            )?
-        };
-        let next_selected = SnapshotEnvelope(decision::Evidence {
-            context: *context,
-            ..absence.observation.0
-        });
-        return Ok((index, next_selected, stable_id));
+    if !verified && stored.revoked_through.is_some() {
+        let candidate = (candidate_index == stored.provenance().len())
+            .then_some((candidate_index, incoming.selected_provenance()));
+        if let Some(recovered) = recover_absence(stored, incoming, candidate, context)? {
+            return Ok(recovered);
+        }
     }
     if !verified && selected.estimate_is_known_zero() {
         return Err(FactError::UnverifiedKnownZero);
     }
     Ok(if incoming_selected {
-        (candidate_index, selected, incoming.stable_id)
+        (candidate_index, *selected, incoming.stable_id)
     } else {
-        (0, selected, stored.stable_id)
+        (0, *selected, stored.stable_id)
     })
+}
+
+fn recover_absence<'a>(
+    stored: &'a Finding,
+    incoming: &'a Finding,
+    candidate: Option<(usize, &'a EvidenceProvenance)>,
+    context: &EvidenceContext,
+) -> Result<Option<(usize, SnapshotEnvelope, [u8; STABLE_ID_BYTES])>, FactError> {
+    let Some((index, absence)) = preferred_absence(stored, candidate, context) else {
+        return Ok(None);
+    };
+    let source = absence.source();
+    let stable_id = if source == stored.evidence_source() {
+        stored.stable_id
+    } else if source == incoming.evidence_source() {
+        incoming.stable_id
+    } else {
+        stable_digest(
+            stored.rule_id(),
+            stored.rule_version(),
+            stored.subject_key(),
+            source,
+        )?
+    };
+    let next_selected = SnapshotEnvelope(decision::Evidence {
+        context: *context,
+        ..absence.observation.0
+    });
+    Ok(Some((index, next_selected, stable_id)))
 }
 
 fn preferred_absence<'a>(
     stored: &'a Finding,
     candidate: Option<(usize, &'a EvidenceProvenance)>,
-    context: EvidenceContext,
+    context: &EvidenceContext,
 ) -> Option<(usize, &'a EvidenceProvenance)> {
     stored
         .provenance()
@@ -788,7 +823,7 @@ fn preferred_absence<'a>(
         .filter(|(_, source)| source.observation().estimate_is_absent())
         .reduce(|prior, next| {
             let tie = prior.1.merge_attribution(next.1, false, None);
-            match decision::merge(&prior.1.observation.0, &next.1.observation.0, tie, context) {
+            match decision::merge(&prior.1.observation.0, &next.1.observation.0, tie, *context) {
                 Merge::Update { incoming: true, .. } => next,
                 Merge::Conflict { .. }
                 | Merge::ReviewConflict
@@ -796,6 +831,28 @@ fn preferred_absence<'a>(
                 | Merge::Update { .. } => prior,
             }
         })
+}
+
+fn finding_from_observation(input: &ObservationInput<'_>) -> Result<Finding, FactError> {
+    Envelope::new(&EnvelopeInput {
+        context: input.context,
+        coverage_class: input.coverage_class,
+        reason_code: input.reason_code,
+        observed_at_ms: input.observed_at_ms,
+        confidence_permille: input.confidence_permille,
+        amount_basis: input.amount_basis,
+    })
+    .and_then(|envelope| {
+        Finding::new(&FindingInput {
+            rule_id: input.rule_id,
+            rule_version: input.rule_version,
+            subject_key: input.subject_key,
+            evidence_source: input.evidence_source,
+            evidence_reference: input.evidence_reference,
+            period: input.period,
+            envelope,
+        })
+    })
 }
 
 fn fixed_field<const N: usize>(field: &[u8], field_name: Field) -> Result<[u8; N], FactError> {

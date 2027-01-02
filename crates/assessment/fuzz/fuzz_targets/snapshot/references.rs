@@ -2,7 +2,7 @@ use inventory_assessment::snapshot::{
     s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind},
     s05::{
         CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
-        ReferenceSection,
+        ReferenceRelation, ReferenceScope, ReferenceSection,
     },
     s06::RecordOutcome,
 };
@@ -80,16 +80,19 @@ pub(super) fn reference_replay(data: &[u8]) -> Result<(), Box<dyn std::error::Er
     ];
     let changed_entries = [entries[0], EndpointEvidence::new(&changed_observation, &[])];
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         expected,
         &[KIND],
     )?;
-    let outcome =
-        ReferenceOutcome::resolved(from, "links", EdgeSource::Model, target, to, &EVIDENCE_KEYS)?;
+    let outcome = ReferenceOutcome::resolved(
+        from,
+        &ReferenceRelation::new("links", EdgeSource::Model),
+        target,
+        to,
+        &EVIDENCE_KEYS,
+    )?;
     let outcome_wire = outcome.encode_to_vec()?;
     let section = ReferenceSection::new(vec![outcome])?;
     let (directory, file) = reference_snapshot(&entries, &section)?;

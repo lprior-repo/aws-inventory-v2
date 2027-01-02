@@ -21,9 +21,9 @@ pub(super) const fn validate_limits(
     Ok(())
 }
 
-pub(super) fn owned_key(key: Option<KeyRef<'_>>) -> Result<Option<Key>, BuildError> {
+pub(super) fn owned_key(key: Option<&KeyRef<'_>>) -> Result<Option<Key>, BuildError> {
     match key {
-        Some(KeyRef::Field(field)) => Ok(Some(Key::Field(field))),
+        Some(KeyRef::Field(field)) => Ok(Some(Key::Field(*field))),
         Some(KeyRef::Name(name)) => {
             let mut owned = String::new();
             owned.try_reserve_exact(name.len())?;
@@ -34,7 +34,7 @@ pub(super) fn owned_key(key: Option<KeyRef<'_>>) -> Result<Option<Key>, BuildErr
     }
 }
 
-pub(super) fn key_size_ref(key: Option<KeyRef<'_>>) -> Result<usize, BuildError> {
+pub(super) fn key_size_ref(key: Option<&KeyRef<'_>>) -> Result<usize, BuildError> {
     match key {
         Some(KeyRef::Name(name)) => name
             .len()

@@ -145,16 +145,28 @@ fn seal_with_budget(
             required |= kind.bit();
         }
         let directory = SectionDirectory::build(required, frames, end)?;
-        let mut bytes = directory.encode()?;
+        let bytes = directory.encode()?;
         let header = u64::try_from(bytes.len()).map_err(|_| DirectoryError::SizeLimit)?;
-        if header == offset {
-            for (_, _, payload) in payloads {
-                bytes.extend_from_slice(payload);
-            }
-            let length = usize::try_from(header).map_err(|_| DirectoryError::SizeLimit)?;
-            return Ok((bytes, length));
+        if let Some(sealed) = assemble_sealed(bytes, header, offset, payloads)? {
+            return Ok(sealed);
         }
         offset = header;
     }
     Err(DirectoryError::Encode)
+}
+
+fn assemble_sealed(
+    mut bytes: Vec<u8>,
+    header: u64,
+    offset: u64,
+    payloads: &[(SectionKind, u32, Vec<u8>)],
+) -> Result<Option<(Vec<u8>, usize)>, DirectoryError> {
+    if header != offset {
+        return Ok(None);
+    }
+    for (_, _, payload) in payloads {
+        bytes.extend_from_slice(payload);
+    }
+    let length = usize::try_from(header).map_err(|_| DirectoryError::SizeLimit)?;
+    Ok(Some((bytes, length)))
 }

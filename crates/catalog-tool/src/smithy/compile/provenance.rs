@@ -65,11 +65,8 @@ fn hash_file(path: &Path, hash: &mut Sha256) -> Result<(), CompileError> {
     hash.update(length.to_le_bytes());
     let mut total = 0_u64;
     let mut buffer = [0_u8; 8192];
-    loop {
-        let read = file.read(&mut buffer).map_err(commit_error)?;
-        if read == 0 {
-            break;
-        }
+    let mut bounded = file.by_ref().take(length);
+    while let Some(read) = next_chunk(&mut bounded, &mut buffer)? {
         total = total
             .checked_add(u64::try_from(read).map_err(commit_error)?)
             .filter(|item_total| *item_total <= length)
@@ -85,7 +82,24 @@ fn hash_file(path: &Path, hash: &mut Sha256) -> Result<(), CompileError> {
             "model source changed during capture".into(),
         ));
     }
+    if bounded
+        .into_inner()
+        .read(&mut buffer)
+        .map_err(commit_error)?
+        != 0
+    {
+        return Err(CompileError::Commit(
+            "model source changed during capture".into(),
+        ));
+    }
     Ok(())
+}
+
+fn next_chunk(reader: &mut impl Read, buffer: &mut [u8]) -> Result<Option<usize>, CompileError> {
+    match reader.read(buffer).map_err(commit_error)? {
+        0 => Ok(None),
+        read => Ok(Some(read)),
+    }
 }
 
 pub(super) fn commit(source: &Path) -> Result<String, CompileError> {
@@ -154,48 +168,69 @@ fn committed_models(source: &Path, commit: &str) -> Result<(), CompileError> {
     let files =
         crate::model_source::discover_models(&source.join("models")).map_err(commit_error)?;
     for batch in files.chunks(32) {
-        let paths = batch
-            .iter()
-            .map(|path| portable_relative_path(path, source))
-            .collect::<Result<Vec<_>, _>>()?;
-        let output = Command::new("git")
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            .arg("-C")
-            .arg(source)
-            .args(["hash-object", "--no-filters", "--"])
-            .args(&paths)
-            .output()
-            .map_err(commit_error)?;
-        if !output.status.success() {
-            return Err(CompileError::Commit(
-                String::from_utf8_lossy(&output.stderr).into_owned(),
-            ));
-        }
-        let resolved_output = String::from_utf8(output.stdout).map_err(commit_error)?;
-        let mut objects = resolved_output.lines();
-        for path in paths {
-            let object = objects
-                .next()
-                .ok_or_else(|| CompileError::Commit("missing model object digest".into()))?;
-            match expected.remove(path.as_str()) {
-                None => return Err(CompileError::SourceModified(PathBuf::from(path))),
-                Some(committed) if committed != object => {
-                    return Err(CompileError::ModelBytesChanged(PathBuf::from(path)));
-                }
-                Some(_) => {}
-            }
-        }
-        if objects.next().is_some() {
-            return Err(CompileError::Commit(
-                "unexpected model object digest".into(),
-            ));
-        }
+        check_model_batch(source, batch, &mut expected)?;
     }
     if let Some((path, _)) = expected.first_key_value() {
         return Err(CompileError::SourceModified(PathBuf::from(path)));
     }
     Ok(())
+}
+
+fn check_model_batch<'a>(
+    source: &Path,
+    batch: &[PathBuf],
+    expected: &mut BTreeMap<&'a str, &'a str>,
+) -> Result<(), CompileError> {
+    let paths = batch
+        .iter()
+        .map(|path| portable_relative_path(path, source))
+        .collect::<Result<Vec<_>, _>>()?;
+    let digests = hash_object_digests(source, &paths)?;
+    let mut objects = digests.lines();
+    for path in paths {
+        verify_model_object(&mut objects, expected, &path)?;
+    }
+    if objects.next().is_some() {
+        return Err(CompileError::Commit(
+            "unexpected model object digest".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn hash_object_digests(source: &Path, paths: &[String]) -> Result<String, CompileError> {
+    let output = Command::new("git")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .arg("-C")
+        .arg(source)
+        .args(["hash-object", "--no-filters", "--"])
+        .args(paths)
+        .output()
+        .map_err(commit_error)?;
+    if !output.status.success() {
+        return Err(CompileError::Commit(
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ));
+    }
+    String::from_utf8(output.stdout).map_err(commit_error)
+}
+
+fn verify_model_object<'a, 'b>(
+    objects: &mut impl Iterator<Item = &'a str>,
+    expected: &mut BTreeMap<&'b str, &'b str>,
+    path: &str,
+) -> Result<(), CompileError> {
+    let object = objects
+        .next()
+        .ok_or_else(|| CompileError::Commit("missing model object digest".into()))?;
+    match expected.remove(path) {
+        None => Err(CompileError::SourceModified(PathBuf::from(path))),
+        Some(committed) if committed != object => {
+            Err(CompileError::ModelBytesChanged(PathBuf::from(path)))
+        }
+        Some(_) => Ok(()),
+    }
 }
 
 fn portable_relative_path(path: &Path, root: &Path) -> Result<String, CompileError> {

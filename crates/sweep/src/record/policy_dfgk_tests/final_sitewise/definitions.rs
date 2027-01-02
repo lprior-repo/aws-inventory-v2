@@ -29,108 +29,7 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
         let Some(lease) = scenario.store.claim(&scenario.sweep, 1001, 10_000).await? else {
             break;
         };
-        let operation = lease.scope().operation().as_str().to_owned();
-        let plan = plan(&catalog, "iotsitewise", &operation)?;
-        let request = scenario.request(plan, &lease)?;
-        let later = lease.token().is_some();
-        let source = if operation == "ListDatasets" {
-            let source = lease
-                .scope()
-                .branch()
-                .ok_or("dataset list branch absent")?
-                .to_owned();
-            assert!(["KENDRA", "SITEWISE"].contains(&source.as_str()));
-            assert_eq!(lease.scope().parent().is_some(), source == "SITEWISE");
-            assert_eq!(lease.scope().branch(), Some(source.as_str()));
-            source
-        } else {
-            String::new()
-        };
-        let workspace = if matches!(operation.as_str(), "ListPipelines" | "ListTasks")
-            || source == "SITEWISE"
-        {
-            let parent = lease.scope().parent().ok_or("definition lost workspace")?;
-            let name = parent
-                .id
-                .as_str()
-                .rsplit('/')
-                .next()
-                .ok_or("workspace path label absent")?
-                .to_owned();
-            assert!(WORKSPACES.contains(&name.as_str()));
-            assert_eq!(
-                parent.id.as_str(),
-                arn("iotsitewise", &format!("workspace/{name}"))
-            );
-            name
-        } else {
-            String::new()
-        };
-        assert!(requests.insert((operation.clone(), source.clone(), workspace.clone(), later)),);
-        let (items, rows) = summaries(&operation, &source, &workspace)?;
-        let response = if later {
-            json!({items:rows})
-        } else {
-            json!({items:[],"nextToken":"resume-definitions"})
-        };
-        let keys = scenario
-            .apply(&catalog, plan, lease, &request, response)
-            .await?;
-        let wire = scenario.last_request()?;
-        assert_eq!(wire.method, http::Method::GET);
-        if later {
-            assert_eq!(query(&wire, "nextToken")?, "resume-definitions");
-        }
-        if operation == "ListDatasets" {
-            assert_eq!(query(&wire, "sourceType")?, source);
-            assert!(
-                wire.uri
-                    .query()
-                    .is_none_or(|query| !query.contains("datasetType="))
-            );
-            if source == "SITEWISE" {
-                assert_eq!(query(&wire, "workspaceName")?, workspace);
-            } else {
-                assert!(
-                    wire.uri
-                        .query()
-                        .is_none_or(|query| !query.contains("workspaceName="))
-                );
-            }
-        }
-        if matches!(operation.as_str(), "ListPipelines" | "ListTasks") {
-            assert_eq!(
-                wire.uri
-                    .path()
-                    .split('/')
-                    .nth(2)
-                    .ok_or("workspace path label absent")?,
-                workspace
-            );
-        }
-        if operation == "ListTimeSeries" {
-            assert!(wire.uri.query().is_none_or(|query| {
-                [
-                    "assetId=",
-                    "aliasPrefix=",
-                    "timeSeriesType=",
-                    "workspaceName=",
-                ]
-                .iter()
-                .all(|filter| !query.contains(filter))
-            }));
-        }
-        if later && operation == "ListTimeSeries" {
-            assert_eq!(
-                keys.iter()
-                    .map(|key| key.id.as_str())
-                    .collect::<BTreeSet<_>>(),
-                BTreeSet::from([
-                    "arn:aws:iotsitewise:us-east-1:123456789012:time-series/66666666-6666-4666-8666-666666666666",
-                    "arn:aws:iotsitewise:us-east-1:123456789012:time-series/77777777-7777-4777-8777-777777777777"
-                ])
-            );
-        }
+        consume_lease(&mut scenario, &catalog, lease, &mut requests).await?;
     }
     assert_eq!(requests.len(), 20);
     assert!(
@@ -188,6 +87,167 @@ async fn given_both_dataset_sources_and_unattached_series_when_real_pages_resume
     reader.close().await;
     scenario.finish().await?;
     Ok(())
+}
+
+async fn consume_lease(
+    scenario: &mut Scenario<'_, '_>,
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    lease: inventory_engine::inventory::WorkLease,
+    requests: &mut BTreeSet<(String, String, String, bool)>,
+) -> TestResult {
+    let operation = lease.scope().operation().as_str().to_owned();
+    let plan = plan(catalog, "iotsitewise", &operation)?;
+    let request = scenario.request(plan, &lease)?;
+    let later = lease.token().is_some();
+    let source = dataset_source(&lease, &operation)?;
+    let workspace = definition_workspace(&lease, &operation, &source)?;
+    assert!(requests.insert((operation.clone(), source.clone(), workspace.clone(), later)));
+    let (items, rows) = summaries(&operation, &source, &workspace)?;
+    let response = if later {
+        json!({items:rows})
+    } else {
+        json!({items:[],"nextToken":"resume-definitions"})
+    };
+    let keys = scenario
+        .apply(catalog, plan, lease, &request, response)
+        .await?;
+    let wire = scenario.last_request()?;
+    assert_wire(&wire, &operation, &source, &workspace, later)?;
+    assert_time_series_keys(&keys, &operation, later);
+    Ok(())
+}
+
+fn dataset_source(
+    lease: &inventory_engine::inventory::WorkLease,
+    operation: &str,
+) -> TestResult<String> {
+    if operation != "ListDatasets" {
+        return Ok(String::new());
+    }
+    let source = lease
+        .scope()
+        .branch()
+        .ok_or("dataset list branch absent")?
+        .to_owned();
+    assert!(["KENDRA", "SITEWISE"].contains(&source.as_str()));
+    assert_eq!(lease.scope().parent().is_some(), source == "SITEWISE");
+    assert_eq!(lease.scope().branch(), Some(source.as_str()));
+    Ok(source)
+}
+
+fn definition_workspace(
+    lease: &inventory_engine::inventory::WorkLease,
+    operation: &str,
+    source: &str,
+) -> TestResult<String> {
+    if !matches!(operation, "ListPipelines" | "ListTasks") && source != "SITEWISE" {
+        return Ok(String::new());
+    }
+    let parent = lease.scope().parent().ok_or("definition lost workspace")?;
+    let name = parent
+        .id
+        .as_str()
+        .rsplit('/')
+        .next()
+        .ok_or("workspace path label absent")?
+        .to_owned();
+    assert!(WORKSPACES.contains(&name.as_str()));
+    assert_eq!(
+        parent.id.as_str(),
+        arn("iotsitewise", &format!("workspace/{name}"))
+    );
+    Ok(name)
+}
+
+fn assert_wire(
+    wire: &crate::sdk_test_support::CapturedRequest,
+    operation: &str,
+    source: &str,
+    workspace: &str,
+    later: bool,
+) -> TestResult {
+    assert_eq!(wire.method, http::Method::GET);
+    if later {
+        assert_eq!(query(wire, "nextToken")?, "resume-definitions");
+    }
+    assert_dataset_wire(wire, operation, source, workspace)?;
+    assert_definition_wire(wire, operation, workspace)?;
+    if operation == "ListTimeSeries" {
+        assert!(wire.uri.query().is_none_or(|query| {
+            [
+                "assetId=",
+                "aliasPrefix=",
+                "timeSeriesType=",
+                "workspaceName=",
+            ]
+            .iter()
+            .all(|filter| !query.contains(filter))
+        }));
+    }
+    Ok(())
+}
+
+fn assert_dataset_wire(
+    wire: &crate::sdk_test_support::CapturedRequest,
+    operation: &str,
+    source: &str,
+    workspace: &str,
+) -> TestResult {
+    if operation != "ListDatasets" {
+        return Ok(());
+    }
+    assert_eq!(query(wire, "sourceType")?, source);
+    assert!(
+        wire.uri
+            .query()
+            .is_none_or(|query| !query.contains("datasetType="))
+    );
+    if source == "SITEWISE" {
+        assert_eq!(query(wire, "workspaceName")?, workspace);
+    } else {
+        assert!(
+            wire.uri
+                .query()
+                .is_none_or(|query| !query.contains("workspaceName="))
+        );
+    }
+    Ok(())
+}
+
+fn assert_definition_wire(
+    wire: &crate::sdk_test_support::CapturedRequest,
+    operation: &str,
+    workspace: &str,
+) -> TestResult {
+    if matches!(operation, "ListPipelines" | "ListTasks") {
+        assert_eq!(
+            wire.uri
+                .path()
+                .split('/')
+                .nth(2)
+                .ok_or("workspace path label absent")?,
+            workspace
+        );
+    }
+    Ok(())
+}
+
+fn assert_time_series_keys(
+    keys: &[inventory_core::inventory::ResourceKey],
+    operation: &str,
+    later: bool,
+) {
+    if later && operation == "ListTimeSeries" {
+        assert_eq!(
+            keys.iter()
+                .map(|key| key.id.as_str())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([
+                "arn:aws:iotsitewise:us-east-1:123456789012:time-series/66666666-6666-4666-8666-666666666666",
+                "arn:aws:iotsitewise:us-east-1:123456789012:time-series/77777777-7777-4777-8777-777777777777"
+            ])
+        );
+    }
 }
 
 fn summaries(

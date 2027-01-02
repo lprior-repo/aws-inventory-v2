@@ -163,7 +163,7 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         limit: usize,
     ) -> Result<(), SweepError> {
         let ValueRef::List(values) = *value else {
-            if let Some(text) = text(*value, relation.source)? {
+            if let Some(text) = text(value, relation.source)? {
                 self.push(relation, &text, output, limit)?;
             }
             return Ok(());
@@ -173,8 +173,8 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
                 "compound relationship requires scalar source terms",
             ));
         }
-        for current_value in values.iter()? {
-            if let Some(text) = text(current_value?, relation.source)? {
+        for current_value in values.try_iter()? {
+            if let Some(text) = text(&current_value?, relation.source)? {
                 self.push(relation, &text, output, limit)?;
             }
         }
@@ -336,7 +336,7 @@ fn append_nested_members<'a>(
         ))?;
     pending.try_reserve(count)?;
     let start = pending.len();
-    for member in values.iter()? {
+    for member in values.try_iter()? {
         match member? {
             ValueRef::Null => {}
             structure @ ValueRef::Map(_) => pending.push((structure, index)),
@@ -378,8 +378,11 @@ fn push_reference(
     Ok(())
 }
 
-fn text(value: ValueRef<'_>, source: RelationSource) -> Result<Option<Cow<'_, str>>, SweepError> {
-    match value {
+fn text<'a>(
+    value: &ValueRef<'a>,
+    source: RelationSource,
+) -> Result<Option<Cow<'a, str>>, SweepError> {
+    match *value {
         ValueRef::Null | ValueRef::Text("") => Ok(None),
         ValueRef::Text(text_value) => Ok(Some(Cow::Borrowed(text_value))),
         ValueRef::Int(int_value) if source == RelationSource::SelectedOutput => {

@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 verus! {
 pub open spec fn classification(o:u8,k:u8,c:bool,e:bool) -> (u8,u8) {
@@ -22,14 +23,39 @@ pub fn settlement(o:u8,k:u8,c:bool,e:bool) -> (r:(u8,u8))
     else { (expected,code) }
 }
 }
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+fn emit_flags(i: u8, j: u8, c: bool) {
+    for e in [false, true] {
+        let (o, k) = settlement(i, j, c, e);
+        emit(format_args!(
+            "<< <<{i}, {j}>>, {}, {}, <<{o}, {k}>> >>",
+            c as u8, e as u8
+        ));
+    }
+}
+
+fn emit_column(i: u8, j: u8) {
+    if (i == 0) != (j == 0) {
+        return;
+    }
+    for c in [false, true] {
+        emit_flags(i, j, c);
+    }
+}
+
+fn emit_row(i: u8) {
+    for j in 0..=4 {
+        emit_column(i, j);
+    }
+}
+
 fn main() {
     for i in 0..=7 {
-        for j in 0..=4 {
-            if (i==0) != (j==0) { continue; }
-            for c in [false,true] { for e in [false,true] {
-                let (o,k) = settlement(i,j,c,e);
-                println!("<< <<{}, {}>>, {}, {}, <<{}, {}>> >>",i,j,c as u8,e as u8,o,k);
-            }}
-        }
+        emit_row(i);
     }
 }

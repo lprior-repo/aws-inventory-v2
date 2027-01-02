@@ -21,7 +21,7 @@ pub struct EdgeLabel {
 
 #[must_use]
 pub fn relation_labels(graph: &DagGraph, related: &[bool]) -> Vec<EdgeLabel> {
-    let marked = |index: usize| related.get(index).copied().unwrap_or(false);
+    let marked = |index: usize| related.get(index).is_some_and(|present| *present);
     let mut pairs: BTreeMap<(usize, usize), Vec<String>> = BTreeMap::new();
     for edge in graph.edges() {
         if edge.relation.is_empty() || !marked(edge.from) || !marked(edge.to) {

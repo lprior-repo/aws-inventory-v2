@@ -34,14 +34,15 @@ pub fn age_bucket(now_ms: i64, last_changed_ms: i64) -> AgeBucket {
     }
     let age = now_ms.saturating_sub(last_changed_ms);
     if age <= DAY_MS {
-        AgeBucket::Day
-    } else if age <= WEEK_MS {
-        AgeBucket::Week
-    } else if age <= MONTH_MS {
-        AgeBucket::Month
-    } else {
-        AgeBucket::Older
+        return AgeBucket::Day;
     }
+    if age <= WEEK_MS {
+        return AgeBucket::Week;
+    }
+    if age <= MONTH_MS {
+        return AgeBucket::Month;
+    }
+    AgeBucket::Older
 }
 
 #[must_use]
@@ -50,17 +51,22 @@ pub fn relative_age(now_ms: i64, then_ms: i64) -> String {
     if age < MINUTE_MS {
         return "just now".to_owned();
     }
-    let (count, unit) = if age < HOUR_MS {
-        (age / MINUTE_MS, "minute")
-    } else if age < DAY_MS {
-        (age / HOUR_MS, "hour")
-    } else if age < YEAR_MS {
-        (age / DAY_MS, "day")
-    } else {
-        (age / YEAR_MS, "year")
-    };
+    let (count, unit) = age_count_unit(age);
     let plural = if count == 1 { "" } else { "s" };
     format!("{count} {unit}{plural} ago")
+}
+
+fn age_count_unit(age: i64) -> (i64, &'static str) {
+    if age < HOUR_MS {
+        return (age / MINUTE_MS, "minute");
+    }
+    if age < DAY_MS {
+        return (age / HOUR_MS, "hour");
+    }
+    if age < YEAR_MS {
+        return (age / DAY_MS, "day");
+    }
+    (age / YEAR_MS, "year")
 }
 
 #[must_use]

@@ -6,9 +6,10 @@ const MAX_INTERVAL_SECONDS: u64 = 15_552_000;
 pub(super) fn parse_interval(input: &str) -> Result<Duration> {
     let trimmed_input = input.trim();
     ensure!(!trimmed_input.is_empty(), "interval is empty");
-    let digits_end = trimmed_input
-        .find(|character: char| !character.is_ascii_digit())
-        .unwrap_or(trimmed_input.len());
+    let digits_end = match trimmed_input.find(|character: char| !character.is_ascii_digit()) {
+        Some(digits_end) => digits_end,
+        None => trimmed_input.len(),
+    };
     ensure!(digits_end != 0, "interval must start with a number");
     let (value, unit) = trimmed_input.split_at(digits_end);
     ensure!(!unit.is_empty(), "interval must have a unit");

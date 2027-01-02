@@ -49,7 +49,7 @@ pub(super) fn read(list: ListRef<'_>) -> Result<SchemaData, RuntimeCatalogError>
 type SchemaEntry = (KindSchema, Option<Box<[crate::record::FieldId]>>);
 
 fn schema(value: &ValueRef<'_>) -> Result<SchemaEntry, RuntimeCatalogError> {
-    let fields = map(*value)?;
+    let fields = map(value)?;
     let kind = Kind::parse(&metadata::text(fields, 1)?)?;
     let table = SqlName::parse(&metadata::text(fields, 2)?)?;
     let columns = metadata::bounded(metadata::list(fields, 3)?, column, metadata::MAX_COLUMNS)?;
@@ -65,7 +65,7 @@ fn schema(value: &ValueRef<'_>) -> Result<SchemaEntry, RuntimeCatalogError> {
 }
 
 fn column(value: &ValueRef<'_>) -> Result<Column, RuntimeCatalogError> {
-    let fields = map(*value)?;
+    let fields = map(value)?;
     let path = metadata::selected_path(metadata::list(fields, 1)?)?;
     let scalar = scalar(metadata::integer(fields, 2)?)?;
     metadata::only_fields(fields, &[1, 2])?;

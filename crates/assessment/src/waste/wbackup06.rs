@@ -743,11 +743,11 @@ pub fn assess(ev: BackupEvidence, threshold: i128, lookback: i128) -> Assessment
         resource_key_digest: ev.resource_key_digest,
         temporary_migration_backup: assess_one(
             CheckId::TemporaryMigrationBackup,
-            ev,
+            &ev,
             threshold,
             lookback,
         ),
-        expired_ami_archive: assess_one(CheckId::ExpiredAmiArchive, ev, threshold, lookback),
+        expired_ami_archive: assess_one(CheckId::ExpiredAmiArchive, &ev, threshold, lookback),
     }
 }
 
@@ -800,7 +800,7 @@ pub fn project_unpriced_finding(
         || evidence
             .recovery_point_id
             .is_none_or(|point| resource.id.as_str().as_bytes() != point.to_string().as_bytes())
-        || assess_one(check, evidence, threshold, lookback) != assessment
+        || assess_one(check, &evidence, threshold, lookback) != assessment
         || !matches!(
             assessment,
             Finding::Unknown {
@@ -818,24 +818,24 @@ pub fn project_unpriced_finding(
         return Ok(None);
     };
     let scope = scope_id.to_string();
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
         observed_at_ms,
-        crate::evidence::fact::MAX_CONFIDENCE_PERMILLE,
-        AmountBasis::Uncertain { usd_micros: 0 },
-    )?;
+        confidence_permille: crate::evidence::fact::MAX_CONFIDENCE_PERMILLE,
+        amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+    })?;
     let subject = resource.id.as_str().as_bytes();
-    let finding = FactFinding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        subject,
+    let finding = FactFinding::new(&crate::evidence::fact::FindingInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: subject,
         evidence_source,
         evidence_reference,
         period,
         envelope,
-    )?;
+    })?;
     Ok(Some(ProjectedUnpricedFinding {
         finding,
         reason: NotAssessedReason::MissingPrice,
@@ -893,8 +893,8 @@ pub fn consume_subjects(
         .collect()
 }
 #[cfg(not(inventory_verus))]
-fn assess_one(check: CheckId, ev: BackupEvidence, threshold: i128, lookback: i128) -> Finding {
-    let outcome = classify(check, ev, threshold, lookback);
+fn assess_one(check: CheckId, ev: &BackupEvidence, threshold: i128, lookback: i128) -> Finding {
+    let outcome = classify(check, *ev, threshold, lookback);
     let (Some(point), Some(scope)) = (ev.recovery_point_id, ev.scope_id) else {
         return Finding::Unknown {
             check_id: check.as_str(),
@@ -944,11 +944,11 @@ pub fn priced_component(finding: &Finding) -> Option<i128> {
 #[cfg(not(inventory_verus))]
 fn priced_from_evidence(
     check: CheckId,
-    ev: BackupEvidence,
+    ev: &BackupEvidence,
     threshold: i128,
     lookback: i128,
 ) -> Option<i128> {
-    match classify(check, ev, threshold, lookback) {
+    match classify(check, *ev, threshold, lookback) {
         Classification::Priced { monthly_savings } => Some(monthly_savings),
         Classification::BelowThreshold { .. }
         | Classification::Excluded(_)
@@ -1019,7 +1019,7 @@ pub fn priced_recommendation<'a>(
     if scope.as_bytes() != expected_scope.as_bytes() {
         return Ok(None);
     }
-    let Some(amount) = priced_from_evidence(check, ev, threshold, lookback) else {
+    let Some(amount) = priced_from_evidence(check, &ev, threshold, lookback) else {
         return Ok(None);
     };
     crate::report::csv::savings::CurrencyCode::new(currency)?;
@@ -1041,7 +1041,10 @@ pub fn priced_recommendation<'a>(
     use std::fmt::Write as _;
     let mut remaining_dollars = dollars;
     let mut dollar_digits: usize = 1;
-    while remaining_dollars >= 10 {
+    for _ in 0..u64::BITS {
+        if remaining_dollars < 10 {
+            break;
+        }
         remaining_dollars /= 10;
         dollar_digits = dollar_digits.saturating_add(1);
     }
@@ -1087,77 +1090,17 @@ pub fn consume_savings_csv<'a>(
         BillingPeriod, SavingsRecommendationInput, encode_savings_csv,
     };
 
+    let input = BackupSavingsInput {
+        rows,
+        view,
+        threshold,
+        lookback,
+        currency,
+    };
     let mut priced = Vec::new();
     for assessment in consume_subjects(rows, threshold, lookback) {
         for finding in assessment.all() {
-            let Finding::Match {
-                check_id,
-                resource_key_digest: Some(resource_key_digest),
-                recovery_point_id,
-                ..
-            } = finding
-            else {
-                continue;
-            };
-            if priced_component(&finding).is_none() {
-                continue;
-            }
-            let Finding::Match { scope_id, .. } = finding else {
-                continue;
-            };
-            let Some(evidence) = rows.iter().copied().find(|row| {
-                row.resource_key_digest == Some(resource_key_digest)
-                    && row.recovery_point_id == Some(recovery_point_id)
-                    && row.scope_id == Some(scope_id)
-            }) else {
-                continue;
-            };
-            let point_text = recovery_point_id.to_string();
-            let scope_text = scope_id.to_string();
-            let mut candidates = view.findings().filter(|candidate| {
-                let resource = candidate.resource();
-                let next_finding = candidate.finding();
-                next_finding.rule_id() == check_id.as_bytes()
-                    && resource.digest().as_bytes() == &resource_key_digest
-                    && resource.id.as_str().as_bytes() == point_text.as_bytes()
-                    && resource.kind.as_str() == "AWS::Backup::RecoveryPoint"
-                    && next_finding.subject_key() == resource.id.as_str().as_bytes()
-                    && next_finding.envelope().coverage_class()
-                        == crate::evidence::fact::CoverageClass::Fresh
-                    && matches!(next_finding.selected_context().scope(),
-                        crate::evidence::fact::ResourceScope::Known(scope)
-                            if scope.as_bytes() == scope_text.as_bytes())
-            });
-            let Some(finding_view) = candidates.next() else {
-                continue;
-            };
-            if candidates.next().is_some() {
-                continue;
-            }
-            let check = match check_id {
-                id if id == CheckId::TemporaryMigrationBackup.as_str() => {
-                    CheckId::TemporaryMigrationBackup
-                }
-                id if id == CheckId::ExpiredAmiArchive.as_str() => CheckId::ExpiredAmiArchive,
-                _ => continue,
-            };
-            let mut amount = String::new();
-            if priced_recommendation(
-                BackupPricingContext {
-                    check,
-                    evidence,
-                    threshold,
-                    lookback,
-                    currency,
-                    period: BillingPeriod::Monthly,
-                },
-                finding_view,
-                &mut amount,
-            )?
-            .is_some()
-            {
-                priced.push((finding_view, amount));
-            }
+            collect_priced_finding(finding, &input, &mut priced)?;
         }
     }
     let recommendations = priced
@@ -1172,6 +1115,99 @@ pub fn consume_savings_csv<'a>(
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(encode_savings_csv(view, safe_report, &recommendations)?)
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+struct BackupSavingsInput<'data, 'input> {
+    rows: &'input [BackupEvidence],
+    view: &'input crate::evidence::view::AssessmentView<'data>,
+    threshold: i128,
+    lookback: i128,
+    currency: &'input str,
+}
+
+#[cfg(not(inventory_verus))]
+fn collect_priced_finding<'data>(
+    finding: Finding,
+    input: &BackupSavingsInput<'data, '_>,
+    priced: &mut Vec<(crate::evidence::view::FindingView<'data>, String)>,
+) -> Result<(), BatchSavingsError> {
+    use crate::report::csv::savings::BillingPeriod;
+    let BackupSavingsInput {
+        rows,
+        view,
+        threshold,
+        lookback,
+        currency,
+    } = *input;
+    let Finding::Match {
+        check_id,
+        resource_key_digest: Some(resource_key_digest),
+        recovery_point_id,
+        ..
+    } = finding
+    else {
+        return Ok(());
+    };
+    if priced_component(&finding).is_none() {
+        return Ok(());
+    }
+    let Finding::Match { scope_id, .. } = finding else {
+        return Ok(());
+    };
+    let Some(evidence) = rows.iter().copied().find(|row| {
+        row.resource_key_digest == Some(resource_key_digest)
+            && row.recovery_point_id == Some(recovery_point_id)
+            && row.scope_id == Some(scope_id)
+    }) else {
+        return Ok(());
+    };
+    let point_text = recovery_point_id.to_string();
+    let scope_text = scope_id.to_string();
+    let mut candidates = view.findings().filter(|candidate| {
+        let resource = candidate.resource();
+        let next_finding = candidate.finding();
+        next_finding.rule_id() == check_id.as_bytes()
+            && resource.digest().as_bytes() == &resource_key_digest
+            && resource.id.as_str().as_bytes() == point_text.as_bytes()
+            && resource.kind.as_str() == "AWS::Backup::RecoveryPoint"
+            && next_finding.subject_key() == resource.id.as_str().as_bytes()
+            && next_finding.envelope().coverage_class()
+                == crate::evidence::fact::CoverageClass::Fresh
+            && matches!(next_finding.selected_context().scope(),
+                crate::evidence::fact::ResourceScope::Known(scope)
+                    if scope.as_bytes() == scope_text.as_bytes())
+    });
+    let Some(finding_view) = candidates.next() else {
+        return Ok(());
+    };
+    if candidates.next().is_some() {
+        return Ok(());
+    }
+    let check = match check_id {
+        id if id == CheckId::TemporaryMigrationBackup.as_str() => CheckId::TemporaryMigrationBackup,
+        id if id == CheckId::ExpiredAmiArchive.as_str() => CheckId::ExpiredAmiArchive,
+        _ => return Ok(()),
+    };
+    let mut amount = String::new();
+    if priced_recommendation(
+        BackupPricingContext {
+            check,
+            evidence,
+            threshold,
+            lookback,
+            currency,
+            period: BillingPeriod::Monthly,
+        },
+        finding_view,
+        &mut amount,
+    )?
+    .is_some()
+    {
+        priced.push((finding_view, amount));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

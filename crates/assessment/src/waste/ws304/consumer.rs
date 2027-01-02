@@ -107,7 +107,7 @@ pub fn evaluate_ws304(evidence: &[ObjectEvidence]) -> Result<Vec<Ws304Item>, Eva
         let previous = seen
             .iter()
             .find(|item| item.subject_id == object.subject_id);
-        if previous.is_some_and(|previous| previous != object) {
+        if previous.is_some_and(|first| first != object) {
             return Err(EvaluationError::ConflictingEvidence {
                 subject_id: object.subject_id,
             });
@@ -164,7 +164,7 @@ pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
         let previous = items.iter().take(index).find(|previous| {
             previous.subject_id() == item.subject_id() && previous.check() == item.check()
         });
-        if previous.is_some_and(|previous| previous != item) {
+        if previous.is_some_and(|first| first != item) {
             return SavingsPublication::default();
         }
         if previous.is_some() {

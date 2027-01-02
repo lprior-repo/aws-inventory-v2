@@ -543,24 +543,26 @@ fn report_finding(
             })
             .ok_or("missing bound price")?,
     )?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        u64::try_from(START_MS)?,
-        1000,
-        AmountBasis::Gross {
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: u64::try_from(START_MS)?,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: amount_micros,
         },
-    )?;
+    })?;
     Ok(Finding::new(
-        finding_rule_id(check),
-        b"1",
-        subject.resource_id.as_bytes(),
-        b"aws:network",
-        EvidenceReference::from_bytes(provenance),
-        u64::try_from(required(input.interval, "missing report interval")?.start_ms)?,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: finding_rule_id(check),
+            rule_version: b"1",
+            subject_key: subject.resource_id.as_bytes(),
+            evidence_source: b"aws:network",
+            evidence_reference: EvidenceReference::from_bytes(provenance),
+            period: u64::try_from(required(input.interval, "missing report interval")?.start_ms)?,
+            envelope,
+        },
     )?)
 }
 

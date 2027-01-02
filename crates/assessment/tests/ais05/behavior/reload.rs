@@ -7,7 +7,7 @@ use crate::support::{
 };
 use inventory_assessment::snapshot::s05::{
     BoundContext, CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, MAX_BOUND_CONTEXTS,
-    ReferenceOutcome, ReferenceSection, ReferenceTerm, ResolutionStatus,
+    ReferenceOutcome, ReferenceRelation, ReferenceSection, ReferenceTerm, ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -95,12 +95,10 @@ fn broken_endpoint_cannot_resolve_and_previous_success_is_not_reused()
         assert_eq!(
             ReferenceOutcome::resolved_with_evidence(
                 endpoint("i-source")?,
-                "attached-to",
-                EdgeSource::ReviewedRule,
+                &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
                 reference()?,
                 endpoint(id)?,
-                evidence,
-                &["evidence-a", "evidence-b"],
+                &(evidence, &["evidence-a", "evidence-b"]),
             ),
             Err(CodecError::Resolution)
         );
@@ -115,16 +113,14 @@ fn broken_endpoint_cannot_resolve_and_previous_success_is_not_reused()
 fn broken_second_entry_rejects_the_whole_section() -> Result<(), Box<dyn std::error::Error>> {
     let first = ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference()?,
         endpoint("i-target")?,
         &["evidence-a", "evidence-b"],
     )?;
     let second = ReferenceOutcome::resolved(
         endpoint("i-source-2")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         selected_reference("i-other-value")?,
         endpoint("i-other")?,
         &["evidence-a", "evidence-b"],
@@ -183,16 +179,14 @@ fn reload_preserves_live_edge_and_unresolved_claim_beside_retired_record()
     let entries = observations.map(|observation| endpoint_evidence(observation, &[]));
     let live = ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference()?,
         endpoint("i-target")?,
         &["evidence-a", "evidence-b"],
     )?;
     let unresolved = ReferenceOutcome::unresolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::InferredExact,
+        &ReferenceRelation::new("attached-to", EdgeSource::InferredExact),
         reference_with_value("missing-value")?,
         &["evidence-a"],
     )?;
@@ -392,12 +386,10 @@ fn foreign_context_cannot_verify_a_matching_endpoint() -> Result<(), Box<dyn std
     let evidence = records.evidence(&entries)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         from,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target,
         endpoint("i-target")?,
-        &evidence,
-        &["evidence-a"],
+        &(&evidence, &["evidence-a"]),
     )?;
     let bytes = outcome.encode_to_vec()?;
     let decoded = ReferenceOutcome::decode_with_evidence(&bytes, &evidence)?;
@@ -467,8 +459,7 @@ fn identical_context_bytes_are_valid_but_uncommitted_substitutions_are_not()
     let to = endpoint("i-target")?;
     let outcome = ReferenceOutcome::resolved(
         from,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target,
         to,
         &["evidence-a"],
@@ -531,12 +522,10 @@ fn bound_context_census_accepts_limit_and_rejects_one_past_without_losing_edge()
     let evidence = records.evidence(&entries)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         from,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target_reference,
         endpoint("i-target")?,
-        &evidence,
-        &["evidence-a"],
+        &(&evidence, &["evidence-a"]),
     )?;
     let bytes = ReferenceSection::new(vec![outcome])?.encode_to_vec()?;
     let decoded = ReferenceSection::decode_with_evidence(&bytes, &evidence)?;
@@ -604,21 +593,17 @@ fn identical_edges_from_mixed_authorities_reject_the_whole_section()
     let keys = ["evidence-a", "evidence-b"];
     let first = ReferenceOutcome::resolved_with_evidence(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference()?,
         endpoint("i-target")?,
-        &first_evidence,
-        &keys,
+        &(&first_evidence, &keys),
     )?;
     let second = ReferenceOutcome::resolved_with_evidence(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference()?,
         endpoint("i-target")?,
-        &second_evidence,
-        &keys,
+        &(&second_evidence, &keys),
     )?;
     let expected = first.edge().ok_or("first verified edge is absent")?;
     assert_eq!(second.edge(), Some(expected));
@@ -660,12 +645,10 @@ fn complete_census_distinguishes_known_empty_and_unknown_contexts()
     let known = known_records.evidence(&known_entries)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target,
         endpoint("i-target")?,
-        &known,
-        &["evidence-a"],
+        &(&known, &["evidence-a"]),
     )?;
     let section = ReferenceSection::new(vec![outcome])?;
     let expected = section
@@ -720,8 +703,7 @@ fn invalid_or_out_of_scope_endpoints_cannot_resolve() -> Result<(), CodecError> 
         assert_eq!(
             ReferenceOutcome::resolved(
                 source,
-                "attached-to",
-                EdgeSource::Model,
+                &ReferenceRelation::new("attached-to", EdgeSource::Model),
                 reference()?,
                 to,
                 &["evidence-a"],

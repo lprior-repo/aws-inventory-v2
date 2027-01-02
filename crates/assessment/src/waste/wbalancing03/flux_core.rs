@@ -11,7 +11,10 @@ pub const LOOKBACK_SCALED_HOURS: i128 = 720 * SCALE;
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, now: u64) -> bool[end >= start && end <= now && now - end <= LOOKBACK_MS]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (end >= start && end <= now && now - end <= LOOKBACK_MS)))]
-#[allow(clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "the Flux precondition proves the subtraction cannot underflow"
+)]
 pub fn interval_fresh(start: u64, end: u64, now: u64) -> bool {
     end >= start && end <= now && now - end <= LOOKBACK_MS
 }
@@ -32,7 +35,10 @@ pub fn scope_matches(complete: bool, scope: u64, expected: u64) -> bool {
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (complete && start < end && end - start == lookback)))]
-#[allow(clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "short-circuiting proves start < end before the subtraction"
+)]
 pub fn interval_matches(complete: bool, start: u64, end: u64, lookback: u64) -> bool {
     complete && start < end && end - start == lookback
 }
@@ -50,7 +56,10 @@ pub fn quantity_within(quantity: i128, maximum: i128) -> bool {
 #[cfg_attr(flux, flux::sig(fn(quantity: i128, units: i128{0 <= units && units <= 65535}) -> bool[quantity >= 0 && quantity <= LOOKBACK_SCALED_HOURS * units]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires units >= 0, units <= 65535, ensures result == (quantity >= 0 && quantity <= LOOKBACK_SCALED_HOURS * units)))]
-#[allow(clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "the Flux and Verus preconditions bound units before multiplication"
+)]
 pub fn reserved_quantity_within(quantity: i128, units: i128) -> bool {
     quantity_within(quantity, LOOKBACK_SCALED_HOURS * units)
 }

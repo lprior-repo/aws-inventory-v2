@@ -613,31 +613,31 @@ mod tests {
                 }
                 _ => (CoverageClass::Fresh, ReasonCode::None),
             };
-            let envelope = Envelope::new(
-                EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
+            let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+                context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
                     .must("valid evidence scope")?,
-                coverage,
-                reason,
-                FIXTURE_OBSERVED_AT_MS,
-                1000,
-                basis,
-            )
+                coverage_class: coverage,
+                reason_code: reason,
+                observed_at_ms: FIXTURE_OBSERVED_AT_MS,
+                confidence_permille: 1000,
+                amount_basis: basis,
+            })
             .must("valid hygiene envelope")?;
-            Finding::new(
-                case.check.as_str().as_bytes(),
-                b"1",
-                case.subject.as_bytes(),
-                SOURCE,
-                dynamodb_evidence_reference(
+            Finding::new(&crate::evidence::fact::FindingInput {
+                rule_id: case.check.as_str().as_bytes(),
+                rule_version: b"1",
+                subject_key: case.subject.as_bytes(),
+                evidence_source: SOURCE,
+                evidence_reference: dynamodb_evidence_reference(
                     case.check,
                     &resource,
                     evidence,
                     case.period,
                     FIXTURE_OBSERVED_AT_MS,
                 ),
-                case.period,
+                period: case.period,
                 envelope,
-            )
+            })
             .must("valid deployed finding")
         }
 

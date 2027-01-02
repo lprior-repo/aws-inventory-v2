@@ -1,18 +1,3 @@
-#![allow(
-    warnings,
-    clippy::all,
-    clippy::panic_in_result_fn,
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::arithmetic_side_effects,
-    clippy::as_conversions,
-    clippy::string_slice,
-    clippy::panic,
-    clippy::let_underscore_must_use,
-    reason = "integration tests are checked for behavior, not production lint policy"
-)]
-
 use super::isolation::{supervised, supervised_async};
 use super::real::fixtures::{ACCOUNT, Fixture, REGION, TestResult, await_event, root, snapshot};
 use super::support::{BlockedGraph, close_worker, queued, receive_startup_graph};
@@ -24,7 +9,10 @@ use sqlx::{Connection, PgConnection};
 async fn no_open_reader(fixture: &Fixture, stage: &str) -> TestResult {
     let mut observer = PgConnection::connect(fixture.url()).await?;
     let started = std::time::Instant::now();
-    let no_open_reader = loop {
+    let interval = Duration::from_millis(20);
+    let timeout = Duration::from_secs(2);
+    let mut no_open_reader = false;
+    for _ in 0..timeout.as_millis() / interval.as_millis() + 2 {
         let clear: bool = sqlx::query_scalar(
             "SELECT NOT EXISTS(SELECT 1 FROM pg_catalog.pg_stat_activity \
              WHERE datname=current_database() AND pid<>pg_backend_pid() \
@@ -33,13 +21,14 @@ async fn no_open_reader(fixture: &Fixture, stage: &str) -> TestResult {
         .fetch_one(&mut observer)
         .await?;
         if clear {
-            break true;
+            no_open_reader = true;
+            break;
         }
-        if started.elapsed() >= Duration::from_secs(2) {
-            break false;
+        if started.elapsed() >= timeout {
+            break;
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
+        tokio::time::sleep(interval).await;
+    }
     observer.close().await?;
     assert!(
         no_open_reader,

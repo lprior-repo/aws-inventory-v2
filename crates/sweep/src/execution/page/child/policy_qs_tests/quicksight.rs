@@ -186,42 +186,44 @@ fn response(operation: &str, second: bool, wire: &Wire) -> TestResult<Vec<u8>> {
                 json!({"RefreshSchedules":(0..5).map(|id| json!({"ScheduleId":format!("same-{id}"),"ScheduleFrequency":{"Interval":"DAILY","TimeOfTheDay":"01:00","Timezone":"UTC"},"StartAfterDateTime":0,"RefreshType":"FULL_REFRESH"})).collect::<Vec<_>>()}),
             )
         }
-        _ => {
-            let (_, items, field, resource, _) = LISTS
-                .iter()
-                .find(|(name, _, _, _, _)| *name == operation)
-                .ok_or("unreviewed QuickSight call")?;
-            let mut row = json!({(*field):arn(resource, page)});
-            match operation {
-                "ListDlpSettings" => {
-                    row = json!({"DlpSettingId":page,"Name":page,"Arn":arn(resource,page),"Status":"ACTIVE","ProviderType":"MICROSOFT_PURVIEW","CreatedAt":0,"UpdatedAt":0})
-                }
-                "ListLimitsProfiles" => {
-                    row = json!({"profileId":page,"arn":arn(resource,page),"accountId":"123456789012","profileName":page,"resourceLimits":{},"createdAt":0,"updatedAt":0})
-                }
-                "ListApprovalPolicies" => {
-                    row = json!({"PolicyId":page,"PolicyArn":arn(resource,page),"Name":page,"Actions":[],"AssetTypes":[],"ApplicableTo":{},"ApprovalGroups":[],"CreatedAt":0,"UpdatedAt":0})
-                }
-                _ => {}
-            }
-            let rows = if operation == "ListAgents" && !second {
-                vec![]
-            } else if operation == "ListAgents" {
-                vec![json!({"Arn":arn(resource,"a")}), row]
-            } else {
-                vec![row]
-            };
-            paginated(
-                json!({(*items):rows}),
-                if operation == "ListLimitsProfiles" {
-                    "nextToken"
-                } else {
-                    "NextToken"
-                },
-                second,
-            )
-        }
+        _ => listed_response(operation, second, page),
     }
+}
+
+fn listed_response(operation: &str, second: bool, page: &str) -> TestResult<Vec<u8>> {
+    let (_, items, field, resource, _) = LISTS
+        .iter()
+        .find(|(name, _, _, _, _)| *name == operation)
+        .ok_or("unreviewed QuickSight call")?;
+    let mut row = json!({(*field):arn(resource, page)});
+    match operation {
+        "ListDlpSettings" => {
+            row = json!({"DlpSettingId":page,"Name":page,"Arn":arn(resource,page),"Status":"ACTIVE","ProviderType":"MICROSOFT_PURVIEW","CreatedAt":0,"UpdatedAt":0})
+        }
+        "ListLimitsProfiles" => {
+            row = json!({"profileId":page,"arn":arn(resource,page),"accountId":"123456789012","profileName":page,"resourceLimits":{},"createdAt":0,"updatedAt":0})
+        }
+        "ListApprovalPolicies" => {
+            row = json!({"PolicyId":page,"PolicyArn":arn(resource,page),"Name":page,"Actions":[],"AssetTypes":[],"ApplicableTo":{},"ApprovalGroups":[],"CreatedAt":0,"UpdatedAt":0})
+        }
+        _ => {}
+    }
+    let rows = if operation == "ListAgents" && !second {
+        vec![]
+    } else if operation == "ListAgents" {
+        vec![json!({"Arn":arn(resource,"a")}), row]
+    } else {
+        vec![row]
+    };
+    paginated(
+        json!({(*items):rows}),
+        if operation == "ListLimitsProfiles" {
+            "nextToken"
+        } else {
+            "NextToken"
+        },
+        second,
+    )
 }
 fn arn(resource: &str, id: &str) -> String {
     format!("arn:aws:quicksight:us-east-1:123456789012:{resource}/{id}")

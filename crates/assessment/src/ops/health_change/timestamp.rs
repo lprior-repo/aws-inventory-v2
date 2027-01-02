@@ -1,6 +1,7 @@
 use inventory_core::inventory::EpochMillis;
 
 use super::super::instant::InstantError;
+pub(super) use super::decision::ChangeMetadata;
 use super::decision::{
     ParsedChange, TimestampRejection, WireError, interval_is_ordered, retain_wire_results,
 };
@@ -12,23 +13,12 @@ type Retention<A, S, R, T> =
     Result<ParsedChange<A, S, R, T, EpochMillis>, TimestampRejection<InstantError>>;
 
 pub(super) fn retain_wire_timestamps<A, S, R, T>(
-    arn: A,
-    source: A,
-    status: S,
-    region: R,
-    targets: T,
+    metadata: ChangeMetadata<A, S, R, T>,
     start: &str,
     end: Option<&str>,
 ) -> Retention<A, S, R, T> {
-    let change = retain_wire_results(
-        arn,
-        source,
-        status,
-        region,
-        targets,
-        (start.as_bytes(), end.map(str::as_bytes)),
-    )
-    .map_err(wire_rejection)?;
+    let change = retain_wire_results(metadata, &(start.as_bytes(), end.map(str::as_bytes)))
+        .map_err(wire_rejection)?;
     let resolved_start = epoch_millis(change.start).map_err(TimestampRejection::InvalidStart)?;
     let next_end = change
         .end
@@ -47,14 +37,17 @@ pub(super) fn retain_wire_timestamps<A, S, R, T>(
 }
 
 pub(super) fn retain_typed_timestamps<A, S, R, T>(
-    arn: A,
-    source: A,
-    status: S,
-    region: R,
-    targets: T,
+    metadata: ChangeMetadata<A, S, R, T>,
     start: EpochMillis,
     end: Option<EpochMillis>,
 ) -> Retention<A, S, R, T> {
+    let ChangeMetadata {
+        arn,
+        source,
+        status,
+        region,
+        targets,
+    } = metadata;
     if let Some(present_end) = end
         && !interval_is_ordered(start.value(), present_end.value())
     {
@@ -100,10 +93,21 @@ fn instant_error(error: WireError) -> InstantError {
 #[cfg(test)]
 mod tests {
     use super::super::HealthEventStatus;
-    use super::{InstantError, TimestampRejection, retain_wire_timestamps};
+    use super::{ChangeMetadata, InstantError, TimestampRejection, retain_wire_timestamps};
 
     fn retained_start(wire: &str) -> Result<i64, TimestampRejection<InstantError>> {
-        retain_wire_timestamps((), (), (), (), (), wire, None).map(|change| change.start.value())
+        retain_wire_timestamps(
+            ChangeMetadata {
+                arn: (),
+                source: (),
+                status: (),
+                region: (),
+                targets: (),
+            },
+            wire,
+            None,
+        )
+        .map(|change| change.start.value())
     }
 
     #[test]
@@ -141,11 +145,13 @@ mod tests {
     #[test]
     fn typed_retention_keeps_unknown_status_and_normalized_interval() {
         let change = retain_wire_timestamps(
-            "event",
-            "source",
-            HealthEventStatus::Unknown,
-            "region",
-            None::<()>,
+            ChangeMetadata {
+                arn: "event",
+                source: "source",
+                status: HealthEventStatus::Unknown,
+                region: "region",
+                targets: None::<()>,
+            },
             "1969-12-31T23:30:00-00:30",
             Some("1970-01-01T00:30:00.001+00:30"),
         )
@@ -186,7 +192,17 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                retain_wire_timestamps((), (), (), (), (), start, Some(end)),
+                retain_wire_timestamps(
+                    ChangeMetadata {
+                        arn: (),
+                        source: (),
+                        status: (),
+                        region: (),
+                        targets: (),
+                    },
+                    start,
+                    Some(end),
+                ),
                 Err(expected)
             );
         }

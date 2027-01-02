@@ -2,6 +2,7 @@ use std::{
     env,
     error::Error,
     fs,
+    io::{self, Write},
     path::PathBuf,
     process::{self, Command},
 };
@@ -10,7 +11,11 @@ struct Work(PathBuf);
 impl Drop for Work {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("cannot remove {}: {error}", self.0.display());
+            let _diagnostic = writeln!(
+                io::stderr().lock(),
+                "cannot remove {}: {error}",
+                self.0.display()
+            );
         }
     }
 }
@@ -102,7 +107,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             )
             .into());
         }
-        println!("{case}: {receipt}");
+        writeln!(io::stdout().lock(), "{case}: {receipt}")?;
     }
     Ok(())
 }

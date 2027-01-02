@@ -14,7 +14,7 @@
 )]
 
 use inventory_assessment::snapshot::s13::{
-    Outcome, QualifiedPage, QualifiedScopeQueue, Seed, SweepError,
+    Outcome, QualifiedPage, QualifiedPageProgress, QualifiedScopeQueue, Seed, SweepError,
 };
 use inventory_assessment::snapshot::s15::{
     ChildEvidence, ChildPublication, ChildReadiness, ChildUpdate, ExpectedChildPlan,
@@ -690,7 +690,17 @@ fn failed_acknowledgement_replays_checkpointed_publication_idempotently() -> Tes
     let claim = resolved_queue
         .claim_child(&source, &child, 0, 50)?
         .ok_or("source child was not claimable")?;
-    let committed_page = QualifiedPage::new(claim.lease, &source, 1, None, None, true, None)?;
+    let committed_page = QualifiedPage::new(
+        claim.lease,
+        &source,
+        QualifiedPageProgress {
+            observed_at_ms: 1,
+            next_token: None,
+            continuation_digest: None,
+            done: true,
+            keep_ms: None,
+        },
+    )?;
     resolved_queue.commit(committed_page, Vec::new())?;
     assert_eq!(
         resolved_queue.outcome(&source, &child)?,
@@ -760,11 +770,42 @@ fn assert_source_pair_claim_commit(
         .claim_child(source_b, child, 0, 50)?
         .ok_or("source B child was not claimable")?;
     assert_eq!(
-        QualifiedPage::new(claim_a.lease.clone(), source_b, 1, None, None, true, None).err(),
+        QualifiedPage::new(
+            claim_a.lease.clone(),
+            source_b,
+            QualifiedPageProgress {
+                observed_at_ms: 1,
+                next_token: None,
+                continuation_digest: None,
+                done: true,
+                keep_ms: None,
+            },
+        )
+        .err(),
         Some(SweepError::Stale)
     );
-    let page_a = QualifiedPage::new(claim_a.lease, source_a, 1, None, None, true, None)?;
-    let page_b = QualifiedPage::new(claim_b.lease, source_b, 1, None, None, true, None)?;
+    let page_a = QualifiedPage::new(
+        claim_a.lease,
+        source_a,
+        QualifiedPageProgress {
+            observed_at_ms: 1,
+            next_token: None,
+            continuation_digest: None,
+            done: true,
+            keep_ms: None,
+        },
+    )?;
+    let page_b = QualifiedPage::new(
+        claim_b.lease,
+        source_b,
+        QualifiedPageProgress {
+            observed_at_ms: 1,
+            next_token: None,
+            continuation_digest: None,
+            done: true,
+            keep_ms: None,
+        },
+    )?;
     queue.commit(page_a, Vec::new())?;
     queue.commit(page_b, Vec::new())?;
     assert_eq!(queue.outcome(source_a, child)?, Some(Outcome::Complete));
@@ -942,7 +983,17 @@ fn assert_context_publication_outcomes(
         let claim = queue.claim_child(source, child, 0, 50)?.ok_or_else(|| {
             format!("{label} qualified context child was not independently claimable")
         })?;
-        let page = QualifiedPage::new(claim.lease, source, 1, None, None, true, None)?;
+        let page = QualifiedPage::new(
+            claim.lease,
+            source,
+            QualifiedPageProgress {
+                observed_at_ms: 1,
+                next_token: None,
+                continuation_digest: None,
+                done: true,
+                keep_ms: None,
+            },
+        )?;
         queue.commit(page, Vec::new())?;
         assert_eq!(queue.outcome(source, child)?, Some(Outcome::Complete));
     }
@@ -1057,7 +1108,17 @@ fn publish_and_complete_both_children(
         let claim = queue
             .claim_child(source, child, 0, 50)?
             .ok_or("published child was not claimable")?;
-        let completion = QualifiedPage::new(claim.lease, source, 1, None, None, true, None)?;
+        let completion = QualifiedPage::new(
+            claim.lease,
+            source,
+            QualifiedPageProgress {
+                observed_at_ms: 1,
+                next_token: None,
+                continuation_digest: None,
+                done: true,
+                keep_ms: None,
+            },
+        )?;
         queue.commit(completion, Vec::new())?;
         assert_eq!(queue.outcome(source, child)?, Some(Outcome::Complete));
     }
@@ -1195,7 +1256,17 @@ fn three_page_session_recovers_nonterminal_page_c_and_publishes_once() -> TestRe
         let claim = queue
             .claim_child(&source, child, 0, 50)?
             .ok_or("published child was not claimable")?;
-        let completion = QualifiedPage::new(claim.lease, &source, 1, None, None, true, None)?;
+        let completion = QualifiedPage::new(
+            claim.lease,
+            &source,
+            QualifiedPageProgress {
+                observed_at_ms: 1,
+                next_token: None,
+                continuation_digest: None,
+                done: true,
+                keep_ms: None,
+            },
+        )?;
         queue.commit(completion, Vec::new())?;
         assert_eq!(queue.outcome(&source, child)?, Some(Outcome::Complete));
     }

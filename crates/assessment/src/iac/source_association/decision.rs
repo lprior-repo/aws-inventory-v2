@@ -10,12 +10,12 @@ mod proofs;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
-    matches == proofs::source_identity_matches(expected, expected_kind, actual, actual_kind),
+    matches == proofs::source_identity_matches(*expected, expected_kind, *actual, actual_kind),
 ))]
 fn matches_source_identity(
-    expected: SourceKey<'_>,
+    expected: &SourceKey<'_>,
     expected_kind: SourceKind,
-    actual: SourceKey<'_>,
+    actual: &SourceKey<'_>,
     actual_kind: SourceKind,
 ) -> bool {
     expected.repository == actual.repository
@@ -136,9 +136,9 @@ fn select<'path, 'source, D>(
     match provenance {
         Some(source)
             if matches_source_identity(
-                artifact.key(),
+                &artifact.key(),
                 artifact.kind(),
-                source.key(),
+                &source.key(),
                 source.kind(),
             ) =>
         {
@@ -150,11 +150,11 @@ fn select<'path, 'source, D>(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    selected_matches(result, artifact, selected),
+    selected_matches(result, artifact, *selected),
 ))]
 pub(crate) fn associate_selected<'declaration, 'path, 'source, D>(
     artifact: ArtifactDeclaration<'declaration, 'path, D>,
-    selected: Result<SourceProvenance<'source>, &'path str>,
+    selected: &Result<SourceProvenance<'source>, &'path str>,
 ) -> DeclarationAssociation<'declaration, 'path, 'source, D> {
     match selected {
         Ok(source) => DeclarationAssociation::SourceLinked(SourceLinkedDeclaration {
@@ -185,5 +185,5 @@ pub(crate) fn associate<'declaration, 'path, 'source, D>(
     provenance: Option<&SourceProvenance<'source>>,
 ) -> DeclarationAssociation<'declaration, 'path, 'source, D> {
     let selected = select(&artifact, provenance);
-    associate_selected(artifact, selected)
+    associate_selected(artifact, &selected)
 }

@@ -101,24 +101,26 @@ fn ml_finding_for_account(
     account: &str,
 ) -> Result<Finding, Box<dyn std::error::Error>> {
     let scope = format!("aws/{account}");
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross {
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: u64::try_from(gross_usd_micros)?,
         },
-    )?;
+    })?;
     Ok(Finding::new(
-        check.finding_rule_id(),
-        b"1",
-        subject.as_bytes(),
-        SOURCE,
-        EvidenceReference::from_bytes([evidence_byte; 32]),
-        period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: b"1",
+            subject_key: subject.as_bytes(),
+            evidence_source: SOURCE,
+            evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
+            period,
+            envelope,
+        },
     )?)
 }
 

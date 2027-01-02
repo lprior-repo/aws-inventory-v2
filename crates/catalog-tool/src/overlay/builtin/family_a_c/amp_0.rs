@@ -1,9 +1,9 @@
 service_policy! { "amp";
     calls plans [
         ("DescribeScraper", denied(DenyReason::Content)),
-        ("DescribeWorkspace", arn_expanded_tagged("workspace", "arn", &None, &["arn"], &("workspaceId", "ListWorkspaces", "workspaceId"), "tags")?),
-        ("ListAnomalyDetectors", arn_expanded_tagged("anomalyDetectors", "arn", &NEXT_TOKEN, &["arn"], &("workspaceId", "ListWorkspaces", "workspaceId"), "tags")?),
-        ("ListRuleGroupsNamespaces", arn_expanded_tagged("ruleGroupsNamespaces", "arn", &NEXT_TOKEN, &["arn"], &("workspaceId", "ListWorkspaces", "workspaceId"), "tags")?),
+        ("DescribeWorkspace", arn_expanded_tagged("workspace", "arn", &None, &["arn"], expanded_tagged(&("workspaceId", "ListWorkspaces", "workspaceId"), "tags"))?),
+        ("ListAnomalyDetectors", arn_expanded_tagged("anomalyDetectors", "arn", &NEXT_TOKEN, &["arn"], expanded_tagged(&("workspaceId", "ListWorkspaces", "workspaceId"), "tags"))?),
+        ("ListRuleGroupsNamespaces", arn_expanded_tagged("ruleGroupsNamespaces", "arn", &NEXT_TOKEN, &["arn"], expanded_tagged(&("workspaceId", "ListWorkspaces", "workspaceId"), "tags"))?),
         ("ListScrapers", arn_tagged("scrapers", "arn", &NEXT_TOKEN, &["arn"], "tags")?),
         ("ListWorkspaces", arn_tagged("workspaces", "arn", &NEXT_TOKEN, &["arn"], "tags")?),
     ]

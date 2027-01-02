@@ -1,7 +1,7 @@
 use super::app::{ApplicationGroupingOutcome, ApplicationMatch};
 use super::u01::{OwnershipPolicy, OwnershipStrategy};
 use super::u02::{
-    DirectCandidate, DirectError, DirectOwnerQuery, OwnerId, OwnerResolution, SourceRef,
+    Conflict, DirectCandidate, DirectError, DirectOwnerQuery, OwnerId, OwnerResolution, SourceRef,
     UnknownReason, resolve_direct_owner,
 };
 use inventory_core::inventory::{
@@ -87,12 +87,20 @@ impl DirectoryScope {
 
 record! {
     #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DirectoryOwner {
+        @new(pub);
+        resource: ResourceKey => borrow &ResourceKey,
+        owner: OwnerId => borrow &OwnerId,
+        source_ref: SourceRef => borrow &SourceRef,
+    }
+}
+
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ServiceOwnerDirectoryFact {
         service: ResourceKey => borrow &ResourceKey,
         scope: DirectoryScope,
-        owner_resource: ResourceKey => borrow &ResourceKey,
-        owner: OwnerId => borrow &OwnerId,
-        source_ref: SourceRef => borrow &SourceRef,
+        directory_owner: DirectoryOwner => borrow &DirectoryOwner,
         source: EdgeSource => const_value,
         coverage: ScopeOutcome => const_value,
     }
@@ -102,26 +110,22 @@ impl ServiceOwnerDirectoryFact {
     pub fn new(
         service: ResourceKey,
         scope: DirectoryScope,
-        owner_resource: ResourceKey,
-        owner: OwnerId,
-        source_ref: SourceRef,
+        directory_owner: DirectoryOwner,
         source: EdgeSource,
         coverage: ScopeOutcome,
     ) -> Result<Self, InheritanceError> {
         if !scope.matches(&service)
             || scope != DirectoryScope::for_service(&service)
-            || !scope.matches(&owner_resource)
-            || service == owner_resource
-            || source_ref.as_str().is_empty()
+            || !scope.matches(directory_owner.resource())
+            || service == *directory_owner.resource()
+            || directory_owner.source_ref().as_str().is_empty()
         {
             return Err(InheritanceError::DirectoryScopeMismatch);
         }
         Ok(Self {
             service,
             scope,
-            owner_resource,
-            owner,
-            source_ref,
+            directory_owner,
             source,
             coverage,
         })
@@ -130,20 +134,31 @@ impl ServiceOwnerDirectoryFact {
     pub fn new_reviewed(
         service: ResourceKey,
         scope: DirectoryScope,
-        owner_resource: ResourceKey,
-        owner: OwnerId,
-        source_ref: SourceRef,
+        directory_owner: DirectoryOwner,
         coverage: ScopeOutcome,
     ) -> Result<Self, InheritanceError> {
         Self::new(
             service,
             scope,
-            owner_resource,
-            owner,
-            source_ref,
+            directory_owner,
             EdgeSource::ReviewedRule,
             coverage,
         )
+    }
+
+    #[must_use]
+    pub fn owner_resource(&self) -> &ResourceKey {
+        self.directory_owner.resource()
+    }
+
+    #[must_use]
+    pub fn owner(&self) -> &OwnerId {
+        self.directory_owner.owner()
+    }
+
+    #[must_use]
+    pub fn source_ref(&self) -> &SourceRef {
+        self.directory_owner.source_ref()
     }
 }
 
@@ -455,7 +470,7 @@ fn walk(query: &InheritanceQuery<'_>) -> Result<WalkResult, InheritanceError> {
     directory_index.sort_unstable_by(|left, right| {
         left.service
             .cmp(&right.service)
-            .then_with(|| left.owner_resource.cmp(&right.owner_resource))
+            .then_with(|| left.owner_resource().cmp(right.owner_resource()))
             .then_with(|| left.source.as_str().cmp(right.source.as_str()))
     });
     let mut work = 0usize;
@@ -515,6 +530,20 @@ fn charge_work(work: &mut usize) -> Result<(), InheritanceError> {
     Ok(())
 }
 
+fn add_conflict_candidates(
+    query: &InheritanceQuery<'_>,
+    state: &WalkState,
+    conflicts: &[Conflict],
+    result: &mut WalkResult,
+) -> Result<(), InheritanceError> {
+    for conflict in conflicts.iter() {
+        for candidate in conflict.lower_candidates.iter() {
+            add_direct_candidate(query, state, candidate.clone(), result)?;
+        }
+    }
+    Ok(())
+}
+
 fn collect_direct(
     query: &InheritanceQuery<'_>,
     state: &WalkState,
@@ -544,11 +573,7 @@ fn collect_direct(
             source,
         } => {
             add_direct_candidate(query, state, selected, result)?;
-            for conflict in conflicts.iter() {
-                for candidate in conflict.lower_candidates.iter() {
-                    add_direct_candidate(query, state, candidate.clone(), result)?;
-                }
-            }
+            add_conflict_candidates(query, state, &conflicts, result)?;
             if coverage != TagCoverage::Complete {
                 push_direct_unknown(
                     result,
@@ -666,14 +691,15 @@ fn collect_directory(
     state: &WalkState,
     edge: &InheritanceEdge,
     depth: u8,
-    directory_index: &[&ServiceOwnerDirectoryFact],
-    result: &mut WalkResult,
-    work: &mut usize,
+    context: &mut traversal::TraversalContext<'_>,
 ) -> Result<(), InheritanceError> {
+    let directory_index = context.directory_index;
+    let result = &mut *context.result;
+    let work = &mut *context.work;
     let compare_fact = |fact: &&ServiceOwnerDirectoryFact| {
         fact.service
             .cmp(&edge.from)
-            .then_with(|| fact.owner_resource.cmp(&edge.to))
+            .then_with(|| fact.owner_resource().cmp(&edge.to))
             .then_with(|| fact.source.as_str().cmp(edge.source.as_str()))
     };
     let start = directory_index.partition_point(|fact| compare_fact(fact).is_lt());
@@ -696,7 +722,15 @@ fn collect_directory(
             fact.coverage == ScopeOutcome::Complete,
         ) {
             decision::OWNER_FACT_COMPLETE => {
-                add_directory_candidate(query, state, fact, edge, depth, result)?
+                let hop = InheritanceHop {
+                    depth,
+                    from: edge.from.clone(),
+                    to: edge.to.clone(),
+                    relation: AllowedRelation::ServiceOwner,
+                    source: edge.source,
+                    evidence_coverage: edge.coverage,
+                };
+                add_directory_candidate(query, state, fact, hop, result)?
             }
             decision::OWNER_FACT_INCOMPLETE => traversal::push_relation_unknown(
                 result,
@@ -760,30 +794,22 @@ fn add_directory_candidate(
     query: &InheritanceQuery<'_>,
     state: &WalkState,
     fact: &ServiceOwnerDirectoryFact,
-    edge: &InheritanceEdge,
-    depth: u8,
+    hop: InheritanceHop,
     result: &mut WalkResult,
 ) -> Result<(), InheritanceError> {
     let priority = owner_priority(query.policy, OwnershipStrategy::Directory)?;
     let mut hops = state.hops.clone();
     hops.try_reserve(1)?;
-    hops.push(InheritanceHop {
-        depth,
-        from: edge.from.clone(),
-        to: edge.to.clone(),
-        relation: AllowedRelation::ServiceOwner,
-        source: edge.source,
-        evidence_coverage: edge.coverage,
-    });
+    hops.push(hop);
     if result.candidates.len() >= MAX_INHERITANCE_OUTPUT_ITEMS {
         return Err(InheritanceError::WorkLimit);
     }
     result.candidates.try_reserve(1)?;
     result.candidates.push(InheritanceCandidate {
-        owner: fact.owner.clone(),
+        owner: fact.owner().clone(),
         source_strategy: OwnershipStrategy::Directory,
         priority,
-        source_ref: fact.source_ref.clone(),
+        source_ref: fact.source_ref().clone(),
         direct_candidate: None,
         origin: CandidateOrigin::ServiceOwnerDirectory,
         hops: hops.into_boxed_slice(),
@@ -889,12 +915,7 @@ fn finish_shared(
             }
             seen_opt_in = true;
         }
-        let assignment_permitted = decision::assignment_evidence_allowed(true, true, opted_in);
-        match decision::shared_assignment_code(true, assignment_permitted) {
-            0 => suppressed.push(candidate),
-            1 => permitted.push(candidate),
-            _ => return Err(InheritanceError::InvalidQuery),
-        }
+        route_shared_candidate(candidate, opted_in, &mut permitted, &mut suppressed)?;
     }
     if permitted.is_empty() {
         return Ok(InheritanceOutcome::NotAssigned {
@@ -904,6 +925,21 @@ fn finish_shared(
     }
     let outcome = select_candidates(permitted, unsupported_relations)?;
     attach_suppressed(outcome, suppressed)
+}
+
+fn route_shared_candidate(
+    candidate: InheritanceCandidate,
+    opted_in: bool,
+    permitted: &mut Vec<InheritanceCandidate>,
+    suppressed: &mut Vec<InheritanceCandidate>,
+) -> Result<(), InheritanceError> {
+    let assignment_permitted = decision::assignment_evidence_allowed(true, true, opted_in);
+    match decision::shared_assignment_code(true, assignment_permitted) {
+        0 => suppressed.push(candidate),
+        1 => permitted.push(candidate),
+        _ => return Err(InheritanceError::InvalidQuery),
+    }
+    Ok(())
 }
 
 fn attach_suppressed(

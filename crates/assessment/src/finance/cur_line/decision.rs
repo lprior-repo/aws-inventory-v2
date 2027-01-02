@@ -221,9 +221,11 @@ pub(super) fn period_number(bytes: &[u8], start: usize, end: usize) -> Option<u1
             number <= period_prefix_bound(i as int - start as int),
         decreases end - i,
     ))]
-    while i < end {
-        let byte = *bytes.get(i)?;
-        if !pricing::is_ascii_digit(byte) {
+    while let Some(byte) = bytes.get(i) {
+        if i >= end {
+            break;
+        }
+        if !pricing::is_ascii_digit(*byte) {
             #[cfg(inventory_verus)]
             proof! { assert(!decimal::decimal_digits(bytes@, start as int, end as int)); }
             return None;

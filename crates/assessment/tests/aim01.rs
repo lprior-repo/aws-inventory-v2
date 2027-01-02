@@ -62,14 +62,14 @@ fn aws_constructor_paths_share_default_global_identity_and_digest() -> Result<()
     let kind = "AWS::EC2::VPC";
     let id = "same-resource-id";
     let public = key_from_parts(Some("aws"), scope, "global", kind, id)?;
-    let default_partition = CloudResourceKey::from_parts_in_partition(
-        Some("aws"),
-        Partition::Aws,
+    let default_partition = CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+        provider: Some("aws"),
+        partition: Partition::Aws,
         scope,
-        "global",
+        location: "global",
         kind,
         id,
-    )?;
+    })?;
     let legacy = CloudResourceKey::from_legacy_aws(inventory_core::inventory::ResourceKey {
         account: inventory_core::inventory::AccountId::parse(scope)
             .map_err(|_| CloudKeyError::Scope)?,
@@ -96,24 +96,38 @@ fn aws_constructor_paths_share_default_global_identity_and_digest() -> Result<()
     );
     assert_eq!(index.get(&public), Some(&"legacy value"));
     assert_eq!(
-        index.get_parts(Some("aws"), Partition::Aws, scope, "global", kind, id)?,
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope,
+            location: "global",
+            kind,
+            id,
+        })?,
         Some(&"legacy value")
     );
 
-    let china = CloudResourceKey::from_parts_in_partition(
-        Some("aws"),
-        Partition::AwsCn,
+    let china = CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+        provider: Some("aws"),
+        partition: Partition::AwsCn,
         scope,
-        "global",
+        location: "global",
         kind,
         id,
-    )?;
+    })?;
     assert_ne!(china, legacy);
     assert_ne!(china.digest(), legacy.digest());
     index.insert(china.clone(), "china value");
     assert_eq!(index.get(&china), Some(&"china value"));
     assert_eq!(
-        index.get_parts(Some("aws"), Partition::AwsCn, scope, "global", kind, id)?,
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::AwsCn,
+            scope,
+            location: "global",
+            kind,
+            id,
+        })?,
         Some(&"china value")
     );
     Ok(())
@@ -123,30 +137,30 @@ fn aws_constructor_paths_share_default_global_identity_and_digest() -> Result<()
 fn public_index_lookup_keeps_aws_global_partitions_distinct() -> Result<(), CloudKeyError> {
     let id = "same-resource-id";
     let keys = [
-        CloudResourceKey::from_parts_in_partition(
-            Some("aws"),
-            Partition::Aws,
-            "123456789012",
-            "global",
-            "AWS::EC2::VPC",
+        CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "global",
+            kind: "AWS::EC2::VPC",
             id,
-        )?,
-        CloudResourceKey::from_parts_in_partition(
-            Some("aws"),
-            Partition::AwsCn,
-            "123456789012",
-            "global",
-            "AWS::EC2::VPC",
+        })?,
+        CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::AwsCn,
+            scope: "123456789012",
+            location: "global",
+            kind: "AWS::EC2::VPC",
             id,
-        )?,
-        CloudResourceKey::from_parts_in_partition(
-            Some("aws"),
-            Partition::AwsUsGov,
-            "123456789012",
-            "global",
-            "AWS::EC2::VPC",
+        })?,
+        CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::AwsUsGov,
+            scope: "123456789012",
+            location: "global",
+            kind: "AWS::EC2::VPC",
             id,
-        )?,
+        })?,
     ];
     let [aws, china, gov] = keys;
     assert_ne!(aws, china);
@@ -166,14 +180,14 @@ fn public_index_lookup_keeps_aws_global_partitions_distinct() -> Result<(), Clou
         (Partition::AwsUsGov, "gov global"),
     ] {
         assert_eq!(
-            index.get_parts(
-                Some("aws"),
+            index.get_parts(&CloudResourceParts {
+                provider: Some("aws"),
                 partition,
-                "123456789012",
-                "global",
-                "AWS::EC2::VPC",
+                scope: "123456789012",
+                location: "global",
+                kind: "AWS::EC2::VPC",
                 id,
-            )?,
+            })?,
             Some(&expected)
         );
     }
@@ -213,25 +227,25 @@ fn rejected_public_insert_preserves_previous_value() -> Result<(), CloudKeyError
     assert_eq!(error.into_parts().1, "rejected value");
     assert_eq!(index.len(), 1);
     assert_eq!(
-        index.get_parts(
-            Some("aws"),
-            Partition::Aws,
-            "123456789012",
-            "us-east-1",
-            "AWS::EC2::VPC",
-            "vpc-0123456789abcdef0",
-        ),
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "us-east-1",
+            kind: "AWS::EC2::VPC",
+            id: "vpc-0123456789abcdef0",
+        }),
         Ok(Some(&"published value"))
     );
     assert_eq!(
-        index.get_parts(
-            Some("aws"),
-            Partition::Aws,
-            "123456789012",
-            "us-east-1",
-            "AWS::EC2::VPC",
-            "not published",
-        ),
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "us-east-1",
+            kind: "AWS::EC2::VPC",
+            id: "not published",
+        }),
         Ok(None)
     );
     Ok(())
@@ -258,14 +272,14 @@ fn public_provider_enum_and_key_expose_expected_provider() -> Result<(), CloudKe
     for (raw, expected) in cases {
         assert_eq!(decide_provider(Some(raw)), Ok(expected));
     }
-    let key = CloudResourceKey::from_parts_in_partition(
-        Some("aws"),
-        Partition::Aws,
-        "123456789012",
-        "us-east-1",
-        "AWS::EC2::VPC",
-        "vpc-0123456789abcdef0",
-    )?;
+    let key = CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+        provider: Some("aws"),
+        partition: Partition::Aws,
+        scope: "123456789012",
+        location: "us-east-1",
+        kind: "AWS::EC2::VPC",
+        id: "vpc-0123456789abcdef0",
+    })?;
     assert_eq!(key.provider(), CloudProvider::Aws);
     assert_eq!(key.partition(), None);
     Ok(())

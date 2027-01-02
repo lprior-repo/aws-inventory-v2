@@ -408,7 +408,10 @@ pub open spec fn billed_guard_spec(
     decision::billed_hours_for_pricing_spec(
         evidence.billed_resource_digest == Some(request),
         evidence.billed_reader_hours_scaled.is_some(),
-        evidence.billed_reader_hours_scaled.unwrap_or(0),
+        match evidence.billed_reader_hours_scaled {
+            Some(hours) => hours,
+            None => 0,
+        },
     )
 }
 
@@ -614,10 +617,16 @@ exec fn half_billed_quantity_changes_production_price(
 {
     let digest_matches = evidence.billed_resource_digest == Some(digest);
     let has_billed = evidence.billed_reader_hours_scaled.is_some();
-    let billed_hours_scalar = evidence.billed_reader_hours_scaled.unwrap_or(0);
+    let billed_hours_scalar = match evidence.billed_reader_hours_scaled {
+        Some(hours) => hours,
+        None => 0,
+    };
     assert(digest_matches == (evidence.billed_resource_digest == Some(digest)));
     assert(has_billed == evidence.billed_reader_hours_scaled.is_some());
-    assert(billed_hours_scalar == evidence.billed_reader_hours_scaled.unwrap_or(0));
+    assert(billed_hours_scalar == match evidence.billed_reader_hours_scaled {
+        Some(hours) => hours,
+        None => 0,
+    });
     reveal(decision::billed_hours_for_pricing_spec);
     assert(decision::billed_hours_for_pricing_spec(
         digest_matches, has_billed, billed_hours_scalar,
@@ -969,7 +978,7 @@ fn exec_witness_quote_request_gate_accepts_usd_reader() -> (result: Result<(), P
     let identity = price_identity();
     let evidence = reader_evidence(0, digest);
     let result = decision::pricing_request_gate(
-        evidence,
+        &evidence,
         digest,
         true,
         Some(identity),
@@ -989,7 +998,7 @@ fn exec_witness_quote_request_gate_rejects_eur() -> (result: Result<(), PricingG
     let identity = price_identity();
     let evidence = reader_evidence(0, digest);
     let result = decision::pricing_request_gate(
-        evidence,
+        &evidence,
         digest,
         false,
         Some(identity),
@@ -1009,7 +1018,7 @@ fn exec_witness_finding_binding_exact_reader() -> (result: bool)
     let evidence = reader_evidence(0, digest);
     let result = decision::finding_binding_matches(
         CheckId::IdleReader,
-        evidence,
+        &evidence,
         digest,
         ResourceKind::ReaderInstance,
     );
@@ -1025,7 +1034,7 @@ fn exec_witness_finding_binding_rejects_wrong_kind() -> (result: bool)
     let evidence = reader_evidence(0, digest);
     let result = decision::finding_binding_matches(
         CheckId::IdleReader,
-        evidence,
+        &evidence,
         digest,
         ResourceKind::Proxy,
     );
@@ -1041,8 +1050,8 @@ fn exec_witness_idle_reader_priced() -> (result: Classification)
     let evidence = reader_evidence(0, digest);
     let result = decision::classify(
         CheckId::IdleReader,
-        evidence,
-        supplied_monthly_rate(RATE),
+        &evidence,
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == (Classification::Priced { monthly_savings: RATE }));
@@ -1066,8 +1075,8 @@ fn exec_witness_unused_proxy_not_priced() -> (result: Classification)
     let digest = proxy_digest();
     let result = decision::classify(
         CheckId::UnusedProxy,
-        proxy_evidence(0, digest),
-        supplied_monthly_rate(RATE),
+        &proxy_evidence(0, digest),
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable));
@@ -1081,8 +1090,8 @@ fn exec_witness_reader_foreign_id_not_eligible() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::UnusedProxy,
-        reader_evidence(0, digest),
-        supplied_monthly_rate(RATE),
+        &reader_evidence(0, digest),
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotEligible);
@@ -1096,8 +1105,8 @@ fn exec_witness_proxy_foreign_id_not_eligible() -> (result: Classification)
     let digest = proxy_digest();
     let result = decision::classify(
         CheckId::IdleReader,
-        proxy_evidence(0, digest),
-        supplied_monthly_rate(RATE),
+        &proxy_evidence(0, digest),
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotEligible);
@@ -1111,8 +1120,8 @@ fn exec_witness_boundary_priced() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::IdleReader,
-        reader_evidence(0, digest),
-        supplied_monthly_rate(RATE),
+        &reader_evidence(0, digest),
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == (Classification::Priced { monthly_savings: RATE }));
@@ -1126,8 +1135,8 @@ fn exec_witness_above_ceiling_below_threshold() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::IdleReader,
-        reader_evidence(1i128, digest),
-        supplied_monthly_rate(RATE),
+        &reader_evidence(1i128, digest),
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == (Classification::BelowThreshold { delta: 0 }));
@@ -1173,8 +1182,8 @@ fn exec_witness_missing_connections_not_assessed() -> (result: Classification)
     let evidence = RdsEvidence { connections_in_window: None, ..reader_evidence(0, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
-        evidence,
-        supplied_monthly_rate(RATE),
+        &evidence,
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingConnections));
@@ -1189,8 +1198,8 @@ fn exec_witness_missing_lookback_not_assessed() -> (result: Classification)
     let evidence = RdsEvidence { lookback_hours: None, ..reader_evidence(0, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
-        evidence,
-        supplied_monthly_rate(RATE),
+        &evidence,
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours));
@@ -1205,8 +1214,8 @@ fn exec_witness_zero_lookback_reader_invalid() -> (result: Classification)
     let evidence = RdsEvidence { lookback_hours: Some(0), ..reader_evidence(0, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
-        evidence,
-        supplied_monthly_rate(RATE),
+        &evidence,
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
@@ -1221,8 +1230,8 @@ fn exec_witness_zero_lookback_proxy_invalid() -> (result: Classification)
     let evidence = RdsEvidence { lookback_hours: Some(0), ..proxy_evidence(0, digest) };
     let result = decision::classify(
         CheckId::UnusedProxy,
-        evidence,
-        supplied_monthly_rate(RATE),
+        &evidence,
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
@@ -1237,8 +1246,8 @@ fn exec_witness_missing_reader_role_not_assessed() -> (result: Classification)
     let evidence = RdsEvidence { is_reader: Some(false), ..reader_evidence(0i128, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
-        evidence,
-        supplied_monthly_rate(RATE),
+        &evidence,
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingReaderRole));
@@ -1253,8 +1262,8 @@ fn exec_witness_unknown_reader_role_not_assessed() -> (result: Classification)
     let evidence = RdsEvidence { is_reader: None, ..reader_evidence(0i128, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
-        evidence,
-        supplied_monthly_rate(RATE),
+        &evidence,
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingReaderRole));
@@ -1268,8 +1277,8 @@ fn exec_witness_missing_rate_not_assessed() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::IdleReader,
-        reader_evidence(0, digest),
-        MonthlyRate::unbound(None),
+        &reader_evidence(0, digest),
+        &MonthlyRate::unbound(None),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate));
@@ -1283,8 +1292,8 @@ fn exec_witness_negative_rate_invalid() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::IdleReader,
-        reader_evidence(0, digest),
-        MonthlyRate::unbound(Some(-1i128)),
+        &reader_evidence(0, digest),
+        &MonthlyRate::unbound(Some(-1i128)),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidRate));
@@ -1299,8 +1308,8 @@ fn exec_witness_missing_deployed_identity_not_assessed() -> (result: Classificat
     let evidence = RdsEvidence { deployed_resource_digest: None, ..reader_evidence(0, digest) };
     let result = decision::classify(
         CheckId::IdleReader,
-        evidence,
-        supplied_monthly_rate(RATE),
+        &evidence,
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity));
@@ -1314,8 +1323,8 @@ fn exec_witness_negative_connections_not_assessed() -> (result: Classification)
     let digest = reader_digest();
     let result = decision::classify(
         CheckId::IdleReader,
-        reader_evidence(-1, digest),
-        supplied_monthly_rate(RATE),
+        &reader_evidence(-1, digest),
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
@@ -1333,8 +1342,8 @@ fn exec_witness_protection_not_assessed() -> (result: Classification)
     };
     let result = decision::classify(
         CheckId::IdleReader,
-        evidence,
-        supplied_monthly_rate(RATE),
+        &evidence,
+        &supplied_monthly_rate(RATE),
         THRESHOLD,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::RetentionProtected));

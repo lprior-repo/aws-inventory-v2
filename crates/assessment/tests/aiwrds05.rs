@@ -133,26 +133,28 @@ fn finding(
     evidence: DbEvidence,
 ) -> Result<Finding, Box<dyn Error>> {
     let observation = DbObservation::for_deployed_resource(resource, check, PERIOD, evidence);
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
     let version: &[u8] = match check {
         CheckId::ExcessThroughput => b"2",
         CheckId::UnderusedStorage => b"3",
     };
     Ok(Finding::new(
-        check.finding_rule_id(),
-        version,
-        resource.id.as_str().as_bytes(),
-        SOURCE,
-        observation.evidence_reference(),
-        PERIOD,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: version,
+            subject_key: resource.id.as_str().as_bytes(),
+            evidence_source: SOURCE,
+            evidence_reference: observation.evidence_reference(),
+            period: PERIOD,
+            envelope,
+        },
     )?)
 }
 

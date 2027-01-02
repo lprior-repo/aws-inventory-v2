@@ -1,3 +1,4 @@
+use crate::error::{BenchResult, text};
 use std::collections::{BTreeMap, BTreeSet};
 
 const OUTCOME: &[&str] = &[
@@ -101,33 +102,35 @@ pub(crate) struct SweepLines {
     pub endpoint_phases: Vec<EndpointPhaseLine>,
 }
 impl SweepLines {
-    pub(crate) fn get(&self, key: &str) -> Result<u64, String> {
+    pub(crate) fn get(&self, key: &str) -> BenchResult<u64> {
         self.numbers
             .get(key)
             .copied()
             .flatten()
-            .ok_or_else(|| format!("missing or unavailable numeric key {key}"))
+            .ok_or_else(|| text(format!("missing or unavailable numeric key {key}")))
     }
 }
-fn line<'a>(output: &'a str, mark: &str) -> Result<&'a str, String> {
+fn line<'a>(output: &'a str, mark: &str) -> BenchResult<&'a str> {
     let mut found = output
         .lines()
         .filter(|line| line.split_whitespace().next() == Some(mark));
-    let first = found.next().ok_or_else(|| format!("{mark} line missing"))?;
+    let first = found
+        .next()
+        .ok_or_else(|| text(format!("{mark} line missing")))?;
     if found.next().is_some() {
-        return Err(format!("{mark} line repeated"));
+        return Err(text(format!("{mark} line repeated")));
     }
     Ok(first)
 }
-fn fields(line: &str) -> Result<BTreeMap<&str, &str>, String> {
+fn fields(line: &str) -> BenchResult<BTreeMap<&str, &str>> {
     line.split_whitespace()
         .skip(1)
         .try_fold(BTreeMap::new(), |mut fields, token| {
             let (key, value) = token
                 .split_once('=')
-                .ok_or_else(|| format!("token without '=': {token}"))?;
+                .ok_or_else(|| text(format!("token without '=': {token}")))?;
             if fields.insert(key, value).is_some() {
-                return Err(format!("repeated key {key}"));
+                return Err(text(format!("repeated key {key}")));
             }
             Ok(fields)
         })
@@ -136,22 +139,22 @@ fn numbers(
     fields: &BTreeMap<&str, &str>,
     keys: &[&str],
     maybe: &[&str],
-) -> Result<BTreeMap<String, Option<u64>>, String> {
+) -> BenchResult<BTreeMap<String, Option<u64>>> {
     keys.iter()
         .map(|key| {
             let value = fields
                 .get(key)
-                .ok_or_else(|| format!("missing key {key}"))?;
+                .ok_or_else(|| text(format!("missing key {key}")))?;
             let number = match value.parse::<u64>() {
                 Ok(number) => Some(number),
                 Err(_) if maybe.contains(key) && *value == "unavailable" => None,
-                Err(_) => return Err(format!("{key} is not a number: {value}")),
+                Err(_) => return Err(text(format!("{key} is not a number: {value}"))),
             };
             Ok(((*key).to_owned(), number))
         })
         .collect()
 }
-pub(crate) fn parse(output: &str) -> Result<SweepLines, String> {
+pub(crate) fn parse(output: &str) -> BenchResult<SweepLines> {
     let outcome = fields(line(output, "resource_writes_scope=invocation")?)?;
     let metrics = fields(line(output, "metrics")?)?;
     let process_metrics_available = match metrics.get("process_metrics") {
@@ -172,7 +175,7 @@ pub(crate) fn parse(output: &str) -> Result<SweepLines, String> {
     })
 }
 
-fn enabled_regions(output: &str) -> Result<BTreeSet<String>, String> {
+fn enabled_regions(output: &str) -> BenchResult<BTreeSet<String>> {
     let mut lines = output
         .lines()
         .filter_map(|line| line.strip_prefix("enabled_regions="));
@@ -185,15 +188,15 @@ fn enabled_regions(output: &str) -> Result<BTreeSet<String>, String> {
         .filter(|region| !region.is_empty())
         .try_fold(BTreeSet::new(), |mut regions, region| {
             inventory_core::inventory::RegionId::parse(region)
-                .map_err(|_| format!("invalid enabled region: {region}"))?;
+                .map_err(|_| text(format!("invalid enabled region: {region}")))?;
             if !regions.insert(region.to_owned()) {
-                return Err(format!("repeated enabled region: {region}"));
+                return Err(text(format!("repeated enabled region: {region}")));
             }
             Ok(regions)
         })
 }
 
-fn child_scope_census(output: &str) -> Result<(u64, [u8; 32], [u8; 32]), String> {
+fn child_scope_census(output: &str) -> BenchResult<(u64, [u8; 32], [u8; 32])> {
     let mut lines = output
         .lines()
         .filter_map(|line| line.strip_prefix("child_scope_census="));
@@ -217,7 +220,7 @@ fn child_scope_census(output: &str) -> Result<(u64, [u8; 32], [u8; 32]), String>
     let sum_text = sum_field
         .strip_prefix("sum=")
         .ok_or("child scope census sum missing")?;
-    let decode = |text: &str| -> Result<[u8; 32], String> {
+    let decode = |text: &str| -> BenchResult<[u8; 32]> {
         let decoded =
             base16ct::lower::decode_vec(text).map_err(|_| "invalid child scope census digest")?;
         <[u8; 32]>::try_from(decoded.as_slice())
@@ -226,7 +229,7 @@ fn child_scope_census(output: &str) -> Result<(u64, [u8; 32], [u8; 32]), String>
     Ok((count, decode(xor_text)?, decode(sum_text)?))
 }
 
-fn endpoint_phase_lines(output: &str) -> Result<Vec<EndpointPhaseLine>, String> {
+fn endpoint_phase_lines(output: &str) -> BenchResult<Vec<EndpointPhaseLine>> {
     let headers = output
         .lines()
         .filter(|line| line.split_whitespace().next() == Some("endpoint_phase_histograms"))
@@ -266,14 +269,14 @@ fn endpoint_phase_lines(output: &str) -> Result<Vec<EndpointPhaseLine>, String> 
         let region = fields.next().ok_or("endpoint phase region missing")?;
         let phase = fields.next().ok_or("endpoint phase name missing")?;
         if !matches!(phase, "dns" | "tcp" | "tls") {
-            return Err(format!("invalid endpoint phase {phase}"));
+            return Err(text(format!("invalid endpoint phase {phase}")));
         }
-        let mut number = || -> Result<u64, String> {
+        let mut number = || -> BenchResult<u64> {
             fields
                 .next()
-                .ok_or_else(|| "endpoint phase number missing".to_owned())?
+                .ok_or_else(|| text("endpoint phase number missing"))?
                 .parse::<u64>()
-                .map_err(|_| "invalid endpoint phase number".to_owned())
+                .map_err(|_| text("invalid endpoint phase number"))
         };
         let samples = number()?;
         let p50_ns = number()?;
@@ -329,8 +332,7 @@ pub(super) mod tests {
         )
     }
     #[test]
-    fn parses_service_region_transport_phases_without_merging_asymmetric_samples()
-    -> Result<(), String> {
+    fn parses_service_region_transport_phases_without_merging_asymmetric_samples() -> BenchResult {
         let text = format!(
             "{}endpoint_phase_histograms service region phase samples p50_ns p99_ns max_ns\n  s3 us-east-1 dns 2 5 7 8\n  s3 us-east-1 tcp 3 11 15 16\n  s3 us-east-1 tls 4 21 31 32\n",
             valid()
@@ -347,7 +349,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn endpoint_phase_rows_stop_at_next_section() -> Result<(), String> {
+    fn endpoint_phase_rows_stop_at_next_section() -> BenchResult {
         let header = "endpoint_phase_histograms service region phase samples p50_ns p99_ns max_ns";
         let row = "  s3 us-east-1 dns 2 5 7 8";
         assert!(endpoint_phase_lines(row)?.is_empty());
@@ -360,7 +362,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn parses_the_collectors_default_summary() -> Result<(), String> {
+    fn parses_the_collectors_default_summary() -> BenchResult {
         let output = include_str!("../../../../tests/sweep-summary-default.txt");
         let summary = parse(output)?;
         assert!(summary.enabled_regions.is_empty());
@@ -372,7 +374,7 @@ pub(super) mod tests {
         Ok(())
     }
     #[test]
-    fn every_required_key_is_checked() -> Result<(), String> {
+    fn every_required_key_is_checked() -> BenchResult {
         let output = valid();
         assert_eq!(parse(&output)?.get("rows")?, 1);
         assert_eq!(
@@ -382,9 +384,12 @@ pub(super) mod tests {
         OUTCOME
             .iter()
             .chain(METRICS)
-            .try_for_each(|key| -> Result<(), String> {
+            .try_for_each(|key| -> BenchResult {
                 let missing = output.replace(&format!(" {key}=1"), "");
-                assert_eq!(parse(&missing).err(), Some(format!("missing key {key}")));
+                assert_eq!(
+                    parse(&missing).err().map(|error| error.to_string()),
+                    Some(format!("missing key {key}"))
+                );
                 Ok(())
             })
     }
@@ -412,7 +417,7 @@ pub(super) mod tests {
         assert!(parse("metrics").is_err());
     }
     #[test]
-    fn unavailable_process_marker_is_preserved() -> Result<(), String> {
+    fn unavailable_process_marker_is_preserved() -> BenchResult {
         let output = valid().replace("process_metrics=available", "process_metrics=unavailable");
         assert!(!parse(&output)?.process_metrics_available);
         assert!(
@@ -423,7 +428,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn writer_setting_is_accepted_only_as_a_single_valid_report() -> Result<(), String> {
+    fn writer_setting_is_accepted_only_as_a_single_valid_report() -> BenchResult {
         let output = valid();
         assert_eq!(parse(&output)?.writer_synchronous_commit, None);
         let reported = format!("{output}collector_writer_synchronous_commit=on\n");

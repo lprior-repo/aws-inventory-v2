@@ -2,6 +2,15 @@ use super::*;
 use crate::explore::pending::Purpose;
 use crate::worker::ExploreOutcome;
 
+fn unfold_to_limit(app: &mut App, stack: &str) -> TestResult {
+    for _ in 0..crate::explore::MAX_NODES {
+        if app.explore.unfold(stack) == 0 {
+            return Ok(());
+        }
+    }
+    Err("unfold did not reach the node cap".into())
+}
+
 fn explorer_row(id: &str) -> Row {
     Row {
         account: "account-a".into(),
@@ -444,8 +453,8 @@ fn given_capacity_freed_after_a_cut_unfold_when_bulk_add_then_the_stack_unfolds(
 
         let sa_stack = stacks_of(&app, "Y").remove(0);
         let sb_stack = stacks_of(&app, "R").remove(0);
-        while app.explore.unfold(&sa_stack) > 0 {}
-        while app.explore.unfold(&sb_stack) > 0 {}
+        unfold_to_limit(&mut app, &sa_stack)?;
+        unfold_to_limit(&mut app, &sb_stack)?;
         assert!(app.explore.at_limit(), "the cap cut the last unfold short");
         let at_cap = drawn_resources(&app);
 

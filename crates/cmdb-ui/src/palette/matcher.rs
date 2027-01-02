@@ -29,7 +29,9 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
                 account: row.account.clone(),
                 region: row.region.clone(),
                 kind: row.kind.clone(),
-                shared_id: shared.get(row.id.as_str()).copied().unwrap_or_default(),
+                shared_id: shared
+                    .get(row.id.as_str())
+                    .is_some_and(|duplicate| *duplicate),
             });
         }
     }

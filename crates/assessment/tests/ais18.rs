@@ -22,7 +22,9 @@ use inventory_assessment::ops::lambda_lifecycle::{
     LambdaCalendarRow, RuntimeId, parse_lambda_milestone,
 };
 use inventory_assessment::snapshot::SnapshotIdentity;
-use inventory_assessment::snapshot::s05::{Endpoint, EndpointEvidence};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, EndpointEvidence, ReferenceRelation, ReferenceScope,
+};
 use inventory_assessment::snapshot::s18::{
     CompleteInventory, MAX_REFERENCES, ReferenceIndex, Resolution, SnapshotError,
     replay_verified_snapshot,
@@ -568,9 +570,7 @@ fn active_reference_authority_follows_live_content_and_snapshot_generation() -> 
     let source = endpoint("payments")?;
     let target = endpoint("billing")?;
     let reference = Reference::new(
-        ACCOUNT,
-        REGION,
-        LAMBDA_KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, LAMBDA_KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "python3.13",
@@ -578,17 +578,14 @@ fn active_reference_authority_follows_live_content_and_snapshot_generation() -> 
     )?;
     let edge = ReferenceOutcome::resolved(
         source,
-        "references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("references", EdgeSource::Model),
         reference.clone(),
         target,
         &["model", "source"],
     )?;
     let edges = ReferenceSection::new(vec![edge])?;
     let source_reference = Reference::new(
-        ACCOUNT,
-        REGION,
-        LAMBDA_KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, LAMBDA_KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "source-only",
@@ -637,18 +634,14 @@ fn assert_stale_reference_rejected(
     use inventory_core::catalog::runtime::RelationTargetMode;
 
     let changed_reference = Reference::new(
-        ACCOUNT,
-        REGION,
-        LAMBDA_KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, LAMBDA_KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "python3.12",
         &[LAMBDA_KIND],
     )?;
     let source_reference = Reference::new(
-        ACCOUNT,
-        REGION,
-        LAMBDA_KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, LAMBDA_KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "source-only",
@@ -674,9 +667,7 @@ fn reference_edges_require_complete_sweep_scope_coverage() -> TestResult {
     let source = endpoint("payments")?;
     let target = endpoint("billing")?;
     let reference = Reference::new(
-        ACCOUNT,
-        REGION,
-        LAMBDA_KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, LAMBDA_KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "python3.13",
@@ -684,8 +675,7 @@ fn reference_edges_require_complete_sweep_scope_coverage() -> TestResult {
     )?;
     let edge = ReferenceOutcome::resolved(
         source,
-        "references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("references", EdgeSource::Model),
         reference.clone(),
         target,
         &["model", "source"],
@@ -694,9 +684,7 @@ fn reference_edges_require_complete_sweep_scope_coverage() -> TestResult {
     let mut observations = observations_for_reference(
         &[source],
         &Reference::new(
-            ACCOUNT,
-            REGION,
-            LAMBDA_KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, LAMBDA_KIND),
             RelationTargetMode::SelectedRootText,
             &[],
             "source-only",

@@ -22,16 +22,28 @@ use inventory_engine::inventory::{PageCommit, PgStore, SchemaRegistry, WorkLease
 use inventory_harness::postgres::TestDatabase;
 use serde_json::{Value as Json, json};
 use std::{collections::BTreeMap, error::Error, sync::LazyLock};
+
+#[derive(Clone, Debug)]
+struct FieldCatalogError(String);
+
+impl std::fmt::Display for FieldCatalogError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl Error for FieldCatalogError {}
 use wire::decode_rpc_body;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
-static FIELDS: LazyLock<Result<catalog_tool::smithy::Registry, String>> = LazyLock::new(|| {
-    catalog_tool::smithy::Registry::parse(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../catalog/field-ids.txt"
-    )))
-    .map_err(|error| error.to_string())
-});
+static FIELDS: LazyLock<Result<catalog_tool::smithy::Registry, FieldCatalogError>> =
+    LazyLock::new(|| {
+        catalog_tool::smithy::Registry::parse(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../catalog/field-ids.txt"
+        )))
+        .map_err(|error| FieldCatalogError(error.to_string()))
+    });
 
 struct Scenario<'a, 'catalog> {
     catalog: &'a RuntimeCatalog<'catalog>,
@@ -88,26 +100,26 @@ fn assert_replay_host(wire: &http::Request<bytes::Bytes>) -> TestResult {
 fn assert_token(wire: &http::Request<bytes::Bytes>, name: &str, resumed: bool) -> TestResult {
     let expected = resumed.then_some("page-two");
     if wire.method() == http::Method::GET {
-        let actual = wire
-            .uri()
-            .query()
-            .unwrap_or_default()
-            .split('&')
-            .find_map(|pair| pair.strip_prefix(&format!("{name}=")));
+        let actual = wire.uri().query().and_then(|query| {
+            query
+                .split('&')
+                .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
+        });
         assert_eq!(actual, expected);
-    } else if wire.headers().get("smithy-protocol")
-        == Some(&http::HeaderValue::from_static("rpc-v2-cbor"))
+        return Ok(());
+    }
+    if wire.headers().get("smithy-protocol") == Some(&http::HeaderValue::from_static("rpc-v2-cbor"))
     {
         let body = decode_rpc_body(wire.body())?;
         let actual = body.get(name).and_then(Json::as_str);
         assert_eq!(actual, expected);
-    } else {
-        let body: Json = if wire.body().is_empty() {
-            Json::Null
-        } else {
-            serde_json::from_slice(wire.body())?
-        };
-        assert_eq!(body.get(name).and_then(Json::as_str), expected);
+        return Ok(());
     }
+    let body: Json = if wire.body().is_empty() {
+        Json::Null
+    } else {
+        serde_json::from_slice(wire.body())?
+    };
+    assert_eq!(body.get(name).and_then(Json::as_str), expected);
     Ok(())
 }

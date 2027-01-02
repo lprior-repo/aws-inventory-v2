@@ -83,7 +83,7 @@ fn full_pinned_catalog_matches_the_scanned_validator() -> TestResult {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
     let bytes = std::fs::read(path)?;
     let catalog = Catalog::borrow(&bytes)?;
-    for raw in catalog.services.iter()? {
+    for raw in catalog.services.try_iter()? {
         let ValueRef::Bytes(bytes_raw) = raw? else {
             return Err("catalog service is not bytes".into());
         };

@@ -36,6 +36,7 @@ struct BoundReportRow<'view> {
     finding: FindingView<'view>,
     amount: String,
 }
+type SeenAssessment<'a> = (super::CheckId, Option<super::Subject<'a>>);
 
 fn matching_finding<'view>(
     view: &AssessmentView<'view>,
@@ -96,14 +97,49 @@ pub fn evaluate_savings_batch<'data>(
     project_savings_batch(view, safe_report, &assessments)
 }
 
-fn project_savings_batch(
-    view: &AssessmentView<'_>,
+fn bound_assessment_row<'view, 'data>(
+    view: &AssessmentView<'view>,
     safe_report: &ShareSafeReport<'_>,
-    assessments: &[Assessment<'_>],
-) -> Result<String, ReportProjectionError> {
-    if assessments.len() > MAX_BATCH_EVIDENCE || assessments.len() > MAX_SAVINGS_RECOMMENDATIONS {
-        return Err(ReportProjectionError::TooManyRows);
+    assessment: &Assessment<'data>,
+    rows: &[BoundReportRow<'view>],
+) -> Result<(BoundReportRow<'view>, SeenAssessment<'data>), ReportProjectionError> {
+    let (ordinal, finding) =
+        matching_finding(view, assessment).ok_or(ReportProjectionError::UnboundFinding)?;
+    if !safe_report.finding_matches(
+        ordinal,
+        finding.finding(),
+        finding.resource(),
+        finding.rank(),
+    ) {
+        return Err(ReportProjectionError::UnboundFinding);
     }
+    if rows.iter().any(|prior: &BoundReportRow<'_>| {
+        prior.check_id == assessment.check_id()
+            && prior.finding.resource().digest() == finding.resource().digest()
+    }) {
+        return Err(ReportProjectionError::DuplicateBinding);
+    }
+    let CoreDecision::Priced { amount } = assessment.decision() else {
+        return Err(ReportProjectionError::NotPriced(assessment.decision()));
+    };
+    if !priced_component_matches(assessment, amount) {
+        return Err(ReportProjectionError::NotPriced(assessment.decision()));
+    }
+    Ok((
+        BoundReportRow {
+            check_id: assessment.check_id(),
+            finding,
+            amount: amount_text(amount)?,
+        },
+        (assessment.check_id(), assessment.subject()),
+    ))
+}
+
+fn bind_report_rows<'view, 'data>(
+    view: &AssessmentView<'view>,
+    safe_report: &ShareSafeReport<'_>,
+    assessments: &[Assessment<'data>],
+) -> Result<(Vec<BoundReportRow<'view>>, Vec<SeenAssessment<'data>>), ReportProjectionError> {
     let mut rows = Vec::new();
     rows.try_reserve_exact(assessments.len())
         .map_err(|_| ReportProjectionError::AllocationFailed)?;
@@ -112,42 +148,44 @@ fn project_savings_batch(
         .try_reserve_exact(assessments.len())
         .map_err(|_| ReportProjectionError::AllocationFailed)?;
     for assessment in assessments {
-        let (ordinal, finding) =
-            matching_finding(view, assessment).ok_or(ReportProjectionError::UnboundFinding)?;
-        if !safe_report.finding_matches(
-            ordinal,
-            finding.finding(),
-            finding.resource(),
-            finding.rank(),
-        ) {
-            return Err(ReportProjectionError::UnboundFinding);
-        }
-        if rows.iter().any(|prior: &BoundReportRow<'_>| {
-            prior.check_id == assessment.check_id()
-                && prior.finding.resource().digest() == finding.resource().digest()
-        }) {
-            return Err(ReportProjectionError::DuplicateBinding);
-        }
-        let CoreDecision::Priced { amount } = assessment.decision() else {
-            return Err(ReportProjectionError::NotPriced(assessment.decision()));
-        };
-        if assessment.savings() != Some(amount)
-            || match assessment.component() {
-                Some(component) => {
-                    component.check_id() != assessment.check_id() || component.amount() != amount
-                }
-                None => true,
-            }
-        {
-            return Err(ReportProjectionError::NotPriced(assessment.decision()));
-        }
-        assessments_seen.push((assessment.check_id(), assessment.subject()));
-        rows.push(BoundReportRow {
-            check_id: assessment.check_id(),
-            finding,
-            amount: amount_text(amount)?,
-        });
+        let (row, seen) = bound_assessment_row(view, safe_report, assessment, &rows)?;
+        assessments_seen.push(seen);
+        rows.push(row);
     }
+    Ok((rows, assessments_seen))
+}
+
+fn finding_belongs_to_assessment(
+    finding: &FindingView<'_>,
+    check: super::CheckId,
+    subject: &Option<super::Subject<'_>>,
+) -> bool {
+    let Some(present_subject) = subject else {
+        return true;
+    };
+    finding.finding().rule_id() == check.finding_rule_id()
+        && finding.resource().id.as_str() == present_subject.resource_id
+        && finding.resource().account.as_str() == present_subject.account
+        && finding.resource().region.as_str() == present_subject.region
+        && finding.resource().kind.as_str() == present_subject.kind.aws_kind()
+}
+
+fn priced_component_matches(assessment: &Assessment<'_>, amount: i128) -> bool {
+    assessment.savings() == Some(amount)
+        && match assessment.component() {
+            Some(component) => {
+                component.check_id() == assessment.check_id() && component.amount() == amount
+            }
+            None => false,
+        }
+}
+
+fn verify_view_findings(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    rows: &[BoundReportRow<'_>],
+    assessments_seen: &[SeenAssessment<'_>],
+) -> Result<(), ReportProjectionError> {
     for (ordinal, finding) in view.findings().enumerate() {
         let converted_ordinal =
             u32::try_from(ordinal).map_err(|_| ReportProjectionError::UnboundFinding)?;
@@ -159,28 +197,30 @@ fn project_savings_batch(
         ) {
             return Err(ReportProjectionError::UnboundFinding);
         }
-        if assessments_seen.iter().any(|(check, subject)| {
-            let Some(present_subject) = subject else {
-                return true;
-            };
-            finding.finding().rule_id() == check.finding_rule_id()
-                && finding.resource().id.as_str() == present_subject.resource_id
-                && finding.resource().account.as_str() == present_subject.account
-                && finding.resource().region.as_str() == present_subject.region
-                && finding.resource().kind.as_str() == present_subject.kind.aws_kind()
-        }) && !rows.iter().any(|row: &BoundReportRow<'_>| {
-            row.finding.finding() == finding.finding()
-                && row.finding.resource() == finding.resource()
-        }) {
+        if assessments_seen
+            .iter()
+            .any(|(check, subject)| finding_belongs_to_assessment(&finding, *check, subject))
+            && !rows.iter().any(|row: &BoundReportRow<'_>| {
+                row.finding.finding() == finding.finding()
+                    && row.finding.resource() == finding.resource()
+            })
+        {
             return Err(ReportProjectionError::UnboundFinding);
         }
     }
+    Ok(())
+}
 
+fn encode_report_rows(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    rows: &[BoundReportRow<'_>],
+) -> Result<String, ReportProjectionError> {
     let mut recommendations = Vec::new();
     recommendations
         .try_reserve_exact(rows.len())
         .map_err(|_| ReportProjectionError::AllocationFailed)?;
-    for row in &rows {
+    for row in rows {
         let period = match row.check_id {
             super::CheckId::FirewallEndpoint => BillingPeriod::Daily,
             super::CheckId::Accelerator => BillingPeriod::Monthly,
@@ -191,4 +231,17 @@ fn project_savings_batch(
         );
     }
     Ok(encode_savings_csv(view, safe_report, &recommendations)?)
+}
+
+fn project_savings_batch(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    assessments: &[Assessment<'_>],
+) -> Result<String, ReportProjectionError> {
+    if assessments.len() > MAX_BATCH_EVIDENCE || assessments.len() > MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(ReportProjectionError::TooManyRows);
+    }
+    let (rows, assessments_seen) = bind_report_rows(view, safe_report, assessments)?;
+    verify_view_findings(view, safe_report, &rows, &assessments_seen)?;
+    encode_report_rows(view, safe_report, &rows)
 }

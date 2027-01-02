@@ -15,7 +15,7 @@
 
 use inventory_assessment::query::{
     library::{
-        self,
+        self, InventoryRunOptions,
         projection::{CapturedDetail, CapturedResource, Subject, SubjectFieldPath},
     },
     q03::{self, EvalRow, QueryOutcome, Scalar},
@@ -193,10 +193,12 @@ async fn run_question(
         .run(
             question,
             &projection,
-            None,
-            None,
-            q03::QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                q03::QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     complete_rows(outcome, expected_columns)
@@ -270,10 +272,12 @@ async fn consuming_library_rows(
                 Subject::Snapshots,
                 question,
                 &projection,
-                None,
-                None,
-                q03::QueryBudget::default(),
-                &CancellationToken::new(),
+                &InventoryRunOptions::new(
+                    None,
+                    None,
+                    q03::QueryBudget::default(),
+                    &CancellationToken::new(),
+                ),
             )
             .await?;
         results.push(complete_rows(outcome, columns)?);
@@ -572,10 +576,12 @@ async fn assert_snapshots_reject_unknown_scope(
             .run(
                 question,
                 &projection,
-                None,
-                None,
-                q03::QueryBudget::default(),
-                &CancellationToken::new(),
+                &InventoryRunOptions::new(
+                    None,
+                    None,
+                    q03::QueryBudget::default(),
+                    &CancellationToken::new(),
+                ),
             )
             .await;
         check!(matches!(
@@ -587,10 +593,12 @@ async fn assert_snapshots_reject_unknown_scope(
                 Subject::Snapshots,
                 question,
                 &projection,
-                None,
-                None,
-                q03::QueryBudget::default(),
-                &CancellationToken::new(),
+                &InventoryRunOptions::new(
+                    None,
+                    None,
+                    q03::QueryBudget::default(),
+                    &CancellationToken::new(),
+                ),
             )
             .await;
         check!(matches!(
@@ -602,10 +610,12 @@ async fn assert_snapshots_reject_unknown_scope(
         .run(
             Question::Identifiers,
             &projection,
-            Some(ACCOUNT_B),
-            None,
-            q03::QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some(ACCOUNT_B),
+                None,
+                q03::QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await;
     check!(matches!(
@@ -624,10 +634,12 @@ async fn assert_snapshot_scope_isolation(
         .run(
             Question::Identifiers,
             adverse,
-            Some(ACCOUNT_A),
-            None,
-            q03::QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some(ACCOUNT_A),
+                None,
+                q03::QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     check_eq!(
@@ -642,10 +654,12 @@ async fn assert_snapshot_scope_isolation(
         .run(
             Question::Identifiers,
             baseline,
-            Some(ACCOUNT_A),
-            Some("us-east-1"),
-            q03::QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some(ACCOUNT_A),
+                Some("us-east-1"),
+                q03::QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     check_eq!(

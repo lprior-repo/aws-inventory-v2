@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 
 verus! {
@@ -17,9 +18,27 @@ ensures
     (mark,misses,misses,apply,apply,complete,prefix)
 }
 }
-fn main(){
+fn main() {
     for mask in 0_u8..32 {
-        let r=receipt(mask&1!=0,mask&2!=0,mask&4!=0,mask&8!=0,mask&16!=0);
-        println!("{mask},{},{},{},{},{},{},{}",r.0,r.1,r.2,r.3,r.4,r.5,r.6);
+        let r = receipt(
+            mask & 1 != 0,
+            mask & 2 != 0,
+            mask & 4 != 0,
+            mask & 8 != 0,
+            mask & 16 != 0,
+        );
+        if let Err(error) = writeln!(
+            std::io::stdout().lock(),
+            "{mask},{},{},{},{},{},{},{}",
+            r.0,
+            r.1,
+            r.2,
+            r.3,
+            r.4,
+            r.5,
+            r.6
+        ) {
+            panic!("failed printing to stdout: {error}");
+        }
     }
 }

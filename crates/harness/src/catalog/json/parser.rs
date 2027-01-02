@@ -37,7 +37,10 @@ impl Parser<'_> {
     }
 
     fn whitespace(&mut self) {
-        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+        for _ in 0..self.bytes.len() {
+            if !matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+                break;
+            }
             self.bump();
         }
     }
@@ -87,7 +90,7 @@ impl Parser<'_> {
             self.bump();
             return Ok(Json::Object(entries));
         }
-        loop {
+        for _ in 0..self.bytes.len() {
             self.whitespace();
             if self.peek() != Some(b'"') {
                 return Err(self.failure("expected an object key"));
@@ -114,6 +117,7 @@ impl Parser<'_> {
                 _ => return Err(self.failure("expected ',' or '}'")),
             }
         }
+        Err(self.failure("expected ',' or '}'"))
     }
 
     fn array(&mut self) -> Result<Json, HarnessError> {
@@ -124,7 +128,7 @@ impl Parser<'_> {
             self.bump();
             return Ok(Json::Array(items));
         }
-        loop {
+        for _ in 0..self.bytes.len() {
             items.push(self.value()?);
             self.whitespace();
             match self.peek() {
@@ -136,12 +140,13 @@ impl Parser<'_> {
                 _ => return Err(self.failure("expected ',' or ']'")),
             }
         }
+        Err(self.failure("expected ',' or ']'"))
     }
 
     fn string(&mut self) -> Result<String, HarnessError> {
         self.bump();
         let mut out = String::new();
-        loop {
+        for _ in 0..self.bytes.len() {
             self.push_segment(&mut out)?;
             match self.peek() {
                 Some(b'"') => {
@@ -155,6 +160,7 @@ impl Parser<'_> {
                 _ => return Err(self.failure("unterminated string")),
             }
         }
+        Err(self.failure("unterminated string"))
     }
 
     fn push_segment(&mut self, out: &mut String) -> Result<(), HarnessError> {

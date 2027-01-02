@@ -244,7 +244,7 @@ pub fn augment_with_sources(
 }
 fn decode_root(bytes: &[u8]) -> Result<BTreeMap<Key, Value>, RuntimeCatalogCompileError> {
     inventory_core::record::MapRef::from_container_bytes(bytes, MAX_CATALOG_BYTES)?
-        .iter()?
+        .try_iter()?
         .map(|entry| {
             let (key, value) = entry?;
             Ok((key.to_key(), value.to_value()?))

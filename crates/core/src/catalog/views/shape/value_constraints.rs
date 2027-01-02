@@ -65,7 +65,7 @@ fn parse(value: ValueRef<'_>) -> Result<ValueConstraints<'_>, CatalogError> {
     if !(1..=6).contains(&fields.count()?) {
         return Err(invalid());
     }
-    fields.iter()?.try_for_each(|entry| {
+    fields.try_iter()?.try_for_each(|entry| {
         let (key, _) = entry?;
         match key {
             KeyRef::Field(id) if (1..=6).contains(&id.value()) => Ok(()),

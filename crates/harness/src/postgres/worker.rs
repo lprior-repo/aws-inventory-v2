@@ -50,9 +50,11 @@ impl Worker {
                     actions,
                     &worker_name,
                     &worker_failures,
-                    created,
-                    command,
-                    done,
+                    WorkerChannels {
+                        created,
+                        keep: command,
+                        done,
+                    },
                 );
             })?;
         Ok((
@@ -109,7 +111,7 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         let standalone = self.join_on_drop && self.keep.is_some();
-        drop(self.keep.take());
+        let _ = self.keep.take();
         if !standalone
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
             && let Some(thread) = self.thread.take()
@@ -138,22 +140,24 @@ impl Drop for Worker {
     }
 }
 
+struct WorkerChannels {
+    created: oneshot::Sender<Result<(), HarnessError>>,
+    keep: mpsc::Receiver<()>,
+    done: oneshot::Sender<Result<(), HarnessError>>,
+}
+
 fn serve(
     runtime: std::io::Result<tokio::runtime::Runtime>,
     actions: impl Actions,
     name: &str,
     failures: &CleanupFailures,
-    created: oneshot::Sender<Result<(), HarnessError>>,
-    keep: mpsc::Receiver<()>,
-    done: oneshot::Sender<Result<(), HarnessError>>,
+    channels: WorkerChannels,
 ) {
     match runtime {
-        Ok(resolved_runtime) => {
-            resolved_runtime.block_on(run(actions, name, failures, created, keep, done))
-        }
+        Ok(resolved_runtime) => resolved_runtime.block_on(run(actions, name, failures, channels)),
         Err(error) => {
-            deliver(created, Err(error.into()));
-            deliver(done, Ok(()));
+            deliver(channels.created, Err(error.into()));
+            deliver(channels.done, Ok(()));
         }
     }
 }
@@ -162,10 +166,13 @@ async fn run(
     actions: impl Actions,
     name: &str,
     failures: &CleanupFailures,
-    created: oneshot::Sender<Result<(), HarnessError>>,
-    keep: mpsc::Receiver<()>,
-    done: oneshot::Sender<Result<(), HarnessError>>,
+    channels: WorkerChannels,
 ) {
+    let WorkerChannels {
+        created,
+        keep,
+        done,
+    } = channels;
     let close = match actions.create().await {
         CreateOutcome::Created { close } => close,
         CreateOutcome::NotCreated(error) => {

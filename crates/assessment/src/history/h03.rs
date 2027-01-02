@@ -48,10 +48,22 @@ pub struct FieldComparison {
     pub history: HistoryComparison,
     pub fields: Vec<CoveredFieldChange>,
 }
-#[derive(Clone, Copy, Debug)]
-pub struct ConfigurationSnapshot<'snapshot, 'observations> {
+#[derive(Clone, Copy)]
+pub struct ConfigurationSnapshot<'snapshot, 'observations, 'catalog> {
     pub snapshot: &'snapshot Snapshot<'observations>,
     pub captured_at: EpochMillis,
+    pub tags: &'snapshot [TagObservation],
+    pub catalog: &'snapshot RuntimeCatalog<'catalog>,
+}
+
+impl std::fmt::Debug for ConfigurationSnapshot<'_, '_, '_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ConfigurationSnapshot")
+            .field("snapshot", &self.snapshot)
+            .field("captured_at", &self.captured_at)
+            .finish()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,26 +103,23 @@ pub enum FieldComparisonError {
 }
 
 pub fn compare_configuration_snapshots(
-    prior: &ConfigurationSnapshot<'_, '_>,
-    current: &ConfigurationSnapshot<'_, '_>,
-    prior_tags: &[TagObservation],
-    current_tags: &[TagObservation],
-    prior_catalog: &RuntimeCatalog<'_>,
-    current_catalog: &RuntimeCatalog<'_>,
+    prior: &ConfigurationSnapshot<'_, '_, '_>,
+    current: &ConfigurationSnapshot<'_, '_, '_>,
     required_fields: &BTreeSet<FieldId>,
 ) -> Result<ConfigurationComparison, ConfigurationComparisonError> {
     if current.captured_at < prior.captured_at {
         return Err(ConfigurationComparisonError::CaptureTimeOrder);
     }
-    if prior_tags.len() > MAX_HISTORY_OBSERVATIONS || current_tags.len() > MAX_HISTORY_OBSERVATIONS
+    if prior.tags.len() > MAX_HISTORY_OBSERVATIONS || current.tags.len() > MAX_HISTORY_OBSERVATIONS
     {
         return Err(ConfigurationComparisonError::Incompatible(
             IdentityMismatch::Limit,
         ));
     }
-    let tag_result_bound = prior_tags
+    let tag_result_bound = prior
+        .tags
         .iter()
-        .chain(current_tags.iter())
+        .chain(current.tags.iter())
         .try_fold(0usize, |count, observation| {
             count.checked_add(observation.tags().len())
         });
@@ -122,8 +131,8 @@ pub fn compare_configuration_snapshots(
     let comparison = compare_covered_fields(
         prior.snapshot,
         current.snapshot,
-        prior_catalog,
-        current_catalog,
+        prior.catalog,
+        current.catalog,
     )?;
     let comparable = matches!(comparison.history.comparability, Comparability::Comparable);
     let required_complete =
@@ -146,13 +155,7 @@ pub fn compare_configuration_snapshots(
             tags: TagComparison::Incompatible(IdentityMismatch::SnapshotCompleteness),
         });
     }
-    let tags = compare_configuration_tags(
-        &comparison.history.comparability,
-        prior_tags,
-        current_tags,
-        prior.snapshot,
-        prior_catalog,
-    );
+    let tags = compare_configuration_tags(&comparison.history.comparability, prior, current);
     let mut history = comparison.history;
     history.fields = semantic_field_changes(
         &comparison.fields,
@@ -168,10 +171,8 @@ pub fn compare_configuration_snapshots(
 
 fn compare_configuration_tags(
     comparability: &Comparability,
-    prior_tags: &[TagObservation],
-    current_tags: &[TagObservation],
-    prior: &Snapshot<'_>,
-    catalog: &RuntimeCatalog<'_>,
+    prior: &ConfigurationSnapshot<'_, '_, '_>,
+    current: &ConfigurationSnapshot<'_, '_, '_>,
 ) -> TagComparison {
     let reason = match comparability {
         Comparability::Comparable => None,
@@ -180,16 +181,22 @@ fn compare_configuration_tags(
     if let Some(present_reason) = reason {
         return TagComparison::Incompatible(present_reason);
     }
-    if prior_tags.is_empty()
-        || current_tags.is_empty()
-        || prior_tags
+    if prior.tags.is_empty()
+        || current.tags.is_empty()
+        || prior
+            .tags
             .iter()
-            .chain(current_tags.iter())
+            .chain(current.tags.iter())
             .any(|observation| !tag_complete(observation.coverage()))
     {
         return TagComparison::Unknown;
     }
-    match compare_tags(prior_tags, current_tags, &prior.selected_scopes, catalog) {
+    match compare_tags(
+        prior.tags,
+        current.tags,
+        &prior.snapshot.selected_scopes,
+        prior.catalog,
+    ) {
         Ok(changes) => TagComparison::Comparable(changes),
         Err(failed_reason) => TagComparison::Incompatible(failed_reason),
     }
@@ -459,7 +466,8 @@ fn compare_subject_fields(
     fields
         .into_iter()
         .try_fold(Vec::new(), |mut changes, field| {
-            if let Some(change) = compare_field(subject, prior, current, scopes, comparable, field)?
+            if let Some(change) =
+                compare_field(subject, (prior, current), scopes, comparable, field)?
             {
                 changes.push(change);
             }
@@ -469,8 +477,7 @@ fn compare_subject_fields(
 
 fn compare_field(
     subject: &ResourceKey,
-    prior: &Observation,
-    current: &Observation,
+    (prior, current): (&Observation, &Observation),
     scopes: &[&ScopeKey],
     comparable: &BTreeMap<ScopeKey, BTreeSet<FieldId>>,
     field: FieldId,

@@ -5,8 +5,8 @@ use crate::support::{
 };
 use inventory_assessment::snapshot::s05::{
     BoundContext, CodecError, Endpoint, MAX_COMPONENTS, MAX_PATH_FIELDS, Reference,
-    ReferenceGrantKey, ReferenceGrants, ReferenceOutcome, ReferenceSection, ReferenceTerm,
-    Resolution, ResolutionStatus,
+    ReferenceGrantKey, ReferenceGrants, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+    ReferenceSection, ReferenceTerm, Resolution, ResolutionStatus,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, Observation, ResourceId};
@@ -63,9 +63,7 @@ fn graph_retains_verification_state_independently_of_claim_order()
 
 fn selected_reference(value: &str) -> Result<Reference<'_>, CodecError> {
     Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedFields,
         &[101],
         value,
@@ -191,21 +189,17 @@ fn section_preserves_resolved_ambiguous_and_unresolved_outcomes()
     let evidence = records.evidence(&entries)?;
     let resolved = ReferenceOutcome::resolved_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         selected,
         target,
-        &evidence,
-        &["evidence-a", "evidence-b"],
+        &(&evidence, &["evidence-a", "evidence-b"]),
     )?;
     let ambiguous = ReferenceOutcome::ambiguous_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         ambiguous_target,
         &[a, b],
-        &evidence,
-        &["evidence-a"],
+        &(&evidence, &["evidence-a"]),
     )?;
     assert!(!ambiguous.evidence_traceable());
     assert!(ambiguous.edge().is_none());
@@ -218,8 +212,7 @@ fn section_preserves_resolved_ambiguous_and_unresolved_outcomes()
 
     let unresolved = ReferenceOutcome::unresolved(
         source,
-        "attached-to",
-        EdgeSource::InferredExact,
+        &ReferenceRelation::new("attached-to", EdgeSource::InferredExact),
         selected_reference("i-missing-value")?,
         &["evidence-a"],
     )?;
@@ -301,8 +294,7 @@ fn compound_targets_keep_every_constraint_and_reject_contradictions()
     let target = reference()?.with_components(vec![bound.clone(), canonical.clone()])?;
     let unresolved = ReferenceOutcome::unresolved(
         endpoint("i-source")?,
-        "uses",
-        EdgeSource::Model,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
         target.clone(),
         &["one"],
     )?;
@@ -337,8 +329,7 @@ fn compound_targets_keep_every_constraint_and_reject_contradictions()
     let build = |next_target| {
         ReferenceOutcome::resolved(
             endpoint("i-source")?,
-            "uses",
-            EdgeSource::Model,
+            &ReferenceRelation::new("uses", EdgeSource::Model),
             next_target,
             endpoint("i-other")?,
             &["one"],
@@ -401,8 +392,7 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
     let target = reference()?.with_components(vec![conflict.clone()])?;
     let unresolved = ReferenceOutcome::unresolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target.clone(),
         &["evidence-a", "evidence-b"],
     )?;
@@ -427,8 +417,7 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
         let resolved_target = reference()?.with_components(vec![term])?;
         let outcome = ReferenceOutcome::unresolved(
             endpoint("i-source")?,
-            "attached-to",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
             resolved_target,
             &["evidence-a", "evidence-b"],
         )?;
@@ -459,8 +448,7 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
     assert_eq!(
         ReferenceOutcome::resolved(
             source,
-            "attached-to",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
             target.clone(),
             endpoint("i-target")?,
             &["evidence-a", "evidence-b"],
@@ -470,8 +458,7 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
     assert_eq!(
         ReferenceOutcome::ambiguous(
             source,
-            "attached-to",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
             target,
             &candidates,
             &["evidence-a", "evidence-b"],
@@ -493,8 +480,7 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
     let consistent = reference()?.with_components(vec![distinct_path])?;
     let neighbor = ReferenceOutcome::resolved(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         consistent,
         endpoint("i-target")?,
         &["evidence-a", "evidence-b"],
@@ -537,8 +523,7 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
     let separate_namespace = reference()?.with_components(vec![other_mode])?;
     let outcome = ReferenceOutcome::resolved(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         separate_namespace,
         endpoint("i-target")?,
         &["evidence-a", "evidence-b"],
@@ -593,8 +578,7 @@ fn shared_key_preserves_order_relation_and_nonprimary_endpoint()
     let invalid_keys = |keys: &[&str]| {
         ReferenceOutcome::resolved(
             endpoint("i-source")?,
-            "attached-to",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
             reference()?,
             endpoint("i-target")?,
             keys,
@@ -614,16 +598,14 @@ fn shared_key_preserves_order_relation_and_nonprimary_endpoint()
     let alternate = Endpoint::new(ACCOUNT, REGION, OTHER_KIND, "subnet-1")?;
     let first = ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference()?,
         endpoint("i-target")?,
         &["evidence-a", "evidence-b"],
     )?;
     let second = ReferenceOutcome::resolved(
         endpoint("i-next")?,
-        "inside",
-        EdgeSource::InferredExact,
+        &ReferenceRelation::new("inside", EdgeSource::InferredExact),
         selected_reference("subnet-value")?,
         alternate,
         &["aaa", "bbb", "evidence-b"],
@@ -737,24 +719,21 @@ fn exact_grants_separate_unique_ids_from_same_id_cross_kind_ambiguity()
     let section = ReferenceSection::new(vec![
         ReferenceOutcome::ambiguous(
             from,
-            "attached-to",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
             selector.clone(),
             &[ambiguous_instance, ambiguous_subnet],
             &["evidence-a", "evidence-b"],
         )?,
         ReferenceOutcome::resolved(
             from,
-            "attached-to",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
             selector.clone(),
             first_target,
             &["evidence-a", "evidence-b"],
         )?,
         ReferenceOutcome::resolved(
             from,
-            "attached-to",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
             selector,
             second_target,
             &["evidence-a", "evidence-b"],
@@ -797,9 +776,7 @@ fn exact_grants_separate_unique_ids_from_same_id_cross_kind_ambiguity()
 #[test]
 fn canonical_targets_require_exact_endpoint_id() -> Result<(), Box<dyn std::error::Error>> {
     let canonical = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::CanonicalId,
         &[],
         "i-canonical",
@@ -807,8 +784,7 @@ fn canonical_targets_require_exact_endpoint_id() -> Result<(), Box<dyn std::erro
     )?;
     let matching = ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         canonical.clone(),
         endpoint("i-canonical")?,
         &["evidence-a"],
@@ -833,8 +809,7 @@ fn canonical_targets_require_exact_endpoint_id() -> Result<(), Box<dyn std::erro
     assert_eq!(
         ReferenceOutcome::resolved(
             endpoint("i-source")?,
-            "attached-to",
-            EdgeSource::Model,
+            &ReferenceRelation::new("attached-to", EdgeSource::Model),
             canonical.clone(),
             endpoint("i-other")?,
             &["evidence-a"],
@@ -844,8 +819,7 @@ fn canonical_targets_require_exact_endpoint_id() -> Result<(), Box<dyn std::erro
     assert_eq!(
         ReferenceOutcome::ambiguous(
             endpoint("i-source")?,
-            "attached-to",
-            EdgeSource::Model,
+            &ReferenceRelation::new("attached-to", EdgeSource::Model),
             canonical,
             &[endpoint("i-canonical")?, endpoint("i-other")?],
             &["evidence-a"],
@@ -855,9 +829,7 @@ fn canonical_targets_require_exact_endpoint_id() -> Result<(), Box<dyn std::erro
 
     assert_eq!(
         Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::CanonicalId,
             &[1],
             "i-canonical",
@@ -872,8 +844,7 @@ fn canonical_targets_require_exact_endpoint_id() -> Result<(), Box<dyn std::erro
 fn ambiguous_target_remains_unresolved_without_edge() -> Result<(), Box<dyn std::error::Error>> {
     let outcome = ReferenceOutcome::ambiguous(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         reference()?,
         &[endpoint("i-a")?, endpoint("i-b")?],
         &["evidence-a", "evidence-b"],
@@ -896,12 +867,10 @@ fn ambiguous_target_remains_unresolved_without_edge() -> Result<(), Box<dyn std:
     let evidence = records.evidence(&entries)?;
     let verified = ReferenceOutcome::ambiguous_with_evidence(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         reference()?,
         &[endpoint("i-a")?, endpoint("i-b")?],
-        &evidence,
-        &["evidence-a", "evidence-b"],
+        &(&evidence, &["evidence-a", "evidence-b"]),
     )?;
     assert_eq!(verified, outcome);
     assert_eq!(verified.resolution(), ResolutionStatus::VerifiedAmbiguous);
@@ -925,8 +894,7 @@ fn ambiguous_target_remains_unresolved_without_edge() -> Result<(), Box<dyn std:
 
     let wrong_candidate = ReferenceOutcome::ambiguous(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         reference()?,
         &[endpoint("i-a")?, endpoint("i-c")?],
         &["evidence-a", "evidence-b"],
@@ -939,8 +907,7 @@ fn ambiguous_target_remains_unresolved_without_edge() -> Result<(), Box<dyn std:
     assert_eq!(
         ReferenceOutcome::ambiguous(
             endpoint("i-source")?,
-            "attached-to",
-            EdgeSource::Model,
+            &ReferenceRelation::new("attached-to", EdgeSource::Model),
             reference()?,
             &[endpoint("i-b")?, endpoint("i-a")?],
             &["evidence-a"],
@@ -950,8 +917,7 @@ fn ambiguous_target_remains_unresolved_without_edge() -> Result<(), Box<dyn std:
     assert_eq!(
         ReferenceOutcome::ambiguous(
             endpoint("i-source")?,
-            "attached-to",
-            EdgeSource::Model,
+            &ReferenceRelation::new("attached-to", EdgeSource::Model),
             reference()?,
             &[endpoint("i-a")?, endpoint("i-a")?],
             &["evidence-a"],
@@ -961,8 +927,7 @@ fn ambiguous_target_remains_unresolved_without_edge() -> Result<(), Box<dyn std:
     assert_eq!(
         ReferenceOutcome::ambiguous(
             endpoint("i-source")?,
-            "attached-to",
-            EdgeSource::Model,
+            &ReferenceRelation::new("attached-to", EdgeSource::Model),
             reference()?,
             &[endpoint("i-a")?],
             &["evidence-a"],
@@ -972,8 +937,7 @@ fn ambiguous_target_remains_unresolved_without_edge() -> Result<(), Box<dyn std:
     assert_eq!(
         ReferenceOutcome::ambiguous(
             endpoint("i-source")?,
-            "attached-to",
-            EdgeSource::Model,
+            &ReferenceRelation::new("attached-to", EdgeSource::Model),
             reference()?,
             &[],
             &["evidence-a"],

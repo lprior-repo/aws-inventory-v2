@@ -1,4 +1,5 @@
 #![allow(dead_code)]
+use std::io::Write as _;
 #[derive(Debug, PartialEq, Eq)]
 enum RuntimeCatalogError {
     Selection(String),
@@ -225,6 +226,12 @@ fn guards() {
         RuntimeCatalogError::Capability
     );
 }
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
 fn main() {
     if std::env::args().any(|arg| arg == "--guards") {
         guards();
@@ -253,6 +260,6 @@ fn main() {
                 .collect::<Vec<_>>()
         );
         let value = ids.into_iter().fold(0u16, |acc, idx| acc | 1 << idx);
-        println!("{mask},{value}");
+        emit(format_args!("{mask},{value}"));
     }
 }

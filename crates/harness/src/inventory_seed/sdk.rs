@@ -29,31 +29,37 @@ fn insert_path(
     path: &[FieldId],
     value: Value,
 ) -> Result<(), SeedError> {
-    let Some((field, rest)) = path.split_first() else {
+    if path.is_empty() {
+        return Err(SeedError::Invalid("seed input field path is empty"));
+    }
+    let mut current = map;
+    for field in path.iter().take(path.len().saturating_sub(1)) {
+        let key = Key::Field(*field);
+        let nested = current
+            .entry(key)
+            .or_insert_with(|| Value::Map(BTreeMap::new()));
+        match nested {
+            Value::Map(map_nested) => current = map_nested,
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Text(_)
+            | Value::Bytes(_)
+            | Value::Time(_)
+            | Value::List(_) => {
+                return Err(SeedError::Invalid("seed input field paths conflict"));
+            }
+        }
+    }
+    let Some(field) = path.last() else {
         return Err(SeedError::Invalid("seed input field path is empty"));
     };
     let key = Key::Field(*field);
-    if rest.is_empty() {
-        return map
-            .insert(key, value)
-            .is_none()
-            .then_some(())
-            .ok_or(SeedError::Invalid("seed input field path is duplicated"));
+    if current.insert(key, value).is_some() {
+        return Err(SeedError::Invalid("seed input field path is duplicated"));
     }
-    let nested = map
-        .entry(key)
-        .or_insert_with(|| Value::Map(BTreeMap::new()));
-    match nested {
-        Value::Map(map_nested) => insert_path(map_nested, rest, value),
-        Value::Null
-        | Value::Bool(_)
-        | Value::Int(_)
-        | Value::Float(_)
-        | Value::Text(_)
-        | Value::Bytes(_)
-        | Value::Time(_)
-        | Value::List(_) => Err(SeedError::Invalid("seed input field paths conflict")),
-    }
+    Ok(())
 }
 
 pub(super) async fn call(

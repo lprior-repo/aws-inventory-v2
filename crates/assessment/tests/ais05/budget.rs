@@ -5,7 +5,7 @@ use crate::support::{
 use inventory_assessment::snapshot::s01::MAX_FILE_BYTES;
 use inventory_assessment::snapshot::s05::{
     BoundContext, CodecError, EndpointEvidence, MAX_SECTION_ENTRIES, Reference, ReferenceOutcome,
-    ReferenceSection,
+    ReferenceRelation, ReferenceScope, ReferenceSection,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, Observation};
@@ -110,8 +110,7 @@ fn unused_contexts_do_not_spend_aggregate_scan_budget_but_required_contexts_do()
     ];
     let selected_claim = ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference()?,
         endpoint("i-target")?,
         &["evidence-a", "evidence-b"],
@@ -128,9 +127,7 @@ fn unused_contexts_do_not_spend_aggregate_scan_budget_but_required_contexts_do()
     assert_edge_count(&selected_reloaded, MAX_SECTION_ENTRIES);
 
     let bound_target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::BoundContextFields,
         &[201],
         "bound-value",
@@ -138,8 +135,7 @@ fn unused_contexts_do_not_spend_aggregate_scan_budget_but_required_contexts_do()
     )?;
     let bound_claim = ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         bound_target,
         endpoint("i-target")?,
         &["evidence-a", "evidence-b"],

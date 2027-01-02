@@ -100,15 +100,17 @@ fn context_at(name: &str, ordinal: u32) -> TestResult<DiscoveryContext> {
         ..ContextProjectionPlan::default()
     };
     let frame = DiscoveryFrame::project(
-        ServiceId::parse("example")?,
-        OperationId::parse("ListThings0")?,
-        ordinal,
+        &inventory_core::inventory::DiscoveryFrameIdentity {
+            service: ServiceId::parse("example")?,
+            operation: OperationId::parse("ListThings0")?,
+            ordinal,
+            branch: Some("ACCOUNT"),
+        },
         &projection,
         &row,
         &empty,
         &empty,
-    )?
-    .with_branch(Some("ACCOUNT"))?;
+    )?;
     Ok(DiscoveryContext::empty().push(frame)?)
 }
 

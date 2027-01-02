@@ -3,8 +3,8 @@ use inventory_assessment::maps::layout::Position;
 use inventory_assessment::maps::scene::ExportScene;
 use inventory_assessment::snapshot::s01::SectionDirectory;
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, EvidenceEdge, Reference, ReferenceSection,
-    ReferenceTerm, Resolution, ResolutionStatus,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, EvidenceEdge, Reference, ReferenceRelation,
+    ReferenceScope, ReferenceSection, ReferenceTerm, Resolution, ResolutionStatus,
 };
 use inventory_core::inventory::EdgeSource;
 
@@ -91,9 +91,7 @@ fn mixed_verified_wires() -> Result<(Vec<u8>, Vec<u8>), Box<dyn std::error::Erro
     let from = endpoint("r-a")?;
     let to = endpoint("r-b")?;
     let target = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
         inventory_core::catalog::runtime::RelationTargetMode::CanonicalId,
         &[],
         "r-b",
@@ -101,8 +99,7 @@ fn mixed_verified_wires() -> Result<(Vec<u8>, Vec<u8>), Box<dyn std::error::Erro
     )?;
     let standalone_wire = ReferenceOutcome::resolved(
         from,
-        RELATION,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(RELATION, EdgeSource::ReviewedRule),
         target.clone(),
         to,
         EVIDENCE_KEYS,
@@ -111,16 +108,14 @@ fn mixed_verified_wires() -> Result<(Vec<u8>, Vec<u8>), Box<dyn std::error::Erro
     let mut claims = vec![
         ReferenceOutcome::resolved(
             from,
-            RELATION,
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new(RELATION, EdgeSource::ReviewedRule),
             target.clone(),
             to,
             EVIDENCE_KEYS,
         )?,
         ReferenceOutcome::resolved(
             from,
-            OTHER_RELATION,
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new(OTHER_RELATION, EdgeSource::ReviewedRule),
             target,
             to,
             EVIDENCE_KEYS,
@@ -199,8 +194,7 @@ fn assert_mixed_route_results(
             };
             ReferenceOutcome::resolved(
                 claim.from(),
-                claim.relation(),
-                claim.provenance(),
+                &ReferenceRelation::new(claim.relation(), claim.provenance()),
                 claim.target().clone(),
                 *endpoint,
                 claim.evidence_keys(),
@@ -255,9 +249,7 @@ fn standalone_edge_projection_stays_associated_across_mixed_route_permutations()
     let from = endpoint("r-a")?;
     let to = endpoint("r-b")?;
     let target = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
         inventory_core::catalog::runtime::RelationTargetMode::CanonicalId,
         &[],
         "r-b",
@@ -313,9 +305,7 @@ fn unresolved_routes_keep_distinct_targets_across_permuted_published_scenes()
     let nodes = [key("r-c")?, key("r-b")?, key("r-a")?];
     let permuted_nodes = [nodes[2].clone(), nodes[0].clone(), nodes[1].clone()];
     let base_target = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
         inventory_core::catalog::runtime::RelationTargetMode::SelectedFields,
         &[2, 4],
         "same-target",
@@ -336,15 +326,13 @@ fn unresolved_routes_keep_distinct_targets_across_permuted_published_scenes()
     let first_edges = [
         ReferenceOutcome::unresolved(
             endpoint("r-a")?,
-            "links",
-            EdgeSource::Model,
+            &ReferenceRelation::new("links", EdgeSource::Model),
             target_b,
             &["instance-id"],
         )?,
         ReferenceOutcome::unresolved(
             endpoint("r-a")?,
-            "links",
-            EdgeSource::Model,
+            &ReferenceRelation::new("links", EdgeSource::Model),
             target_a,
             &["instance-id"],
         )?,

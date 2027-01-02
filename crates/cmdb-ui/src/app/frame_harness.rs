@@ -23,24 +23,30 @@ impl App {
             self.explore_select(cx, id);
             return;
         }
-        if let Some(present_row) = row {
-            let previous = self
-                .table(cx)
-                .borrow::<crate::table::ResourceTable>()
-                .and_then(|table| table.selected_row())
-                .filter(|old| old.key != present_row.key);
-            let accepted = if self.topology_graph().is_some() {
-                self.request_graph_selection(cx, present_row)
-            } else {
-                self.request_selection(cx, present_row)
-            };
-            if accepted && let Some(present_previous) = previous {
-                if self.map_history.len() == 32 {
-                    self.map_history.pop_front();
-                }
-                self.map_history.push_back(present_previous);
-                self.sync_view(cx);
-            }
+        self.select_inventory_resource(cx, row);
+    }
+
+    fn select_inventory_resource(&mut self, cx: &mut Cx, row: Option<crate::data::Row>) {
+        let Some(present_row) = row else {
+            return;
+        };
+        let previous = self
+            .table(cx)
+            .borrow::<crate::table::ResourceTable>()
+            .and_then(|table| table.selected_row())
+            .filter(|old| old.key != present_row.key);
+        let accepted = self.request_resource_selection(cx, present_row);
+        if accepted && let Some(present_previous) = previous {
+            self.push_map_history(present_previous);
+            self.sync_view(cx);
+        }
+    }
+
+    fn request_resource_selection(&mut self, cx: &mut Cx, row: crate::data::Row) -> bool {
+        if self.topology_graph().is_some() {
+            self.request_graph_selection(cx, row)
+        } else {
+            self.request_selection(cx, row)
         }
     }
 
@@ -58,7 +64,7 @@ impl App {
                 self.set_view_mode(cx, super::ViewMode::Graph);
             }
             Err(error) => {
-                eprintln!("frame_harness unavailable: {error}");
+                crate::output::stderr(format_args!("frame_harness unavailable: {error}\n"));
                 cx.quit();
             }
         }

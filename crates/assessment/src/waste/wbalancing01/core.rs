@@ -414,7 +414,10 @@ pub struct Assessment<S> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[allow(clippy::large_enum_variant)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "matched assessments carry the full evidence payload"
+)]
 pub enum Classification<S> {
     Match(Assessment<S>),
     NoMatch,
@@ -599,8 +602,8 @@ fn same_signal_unit(left: SignalUnit, right: SignalUnit) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
-fn same_interval(left: Interval, right: Interval) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (*left == *right)))]
+fn same_interval(left: &Interval, right: &Interval) -> bool {
     left.start_ms == right.start_ms
         && left.end_ms == right.end_ms
         && left.complete == right.complete
@@ -646,7 +649,7 @@ fn price_fault<S: Copy + SubjectIdentity>(
     let Some(interval) = observation.interval else {
         return Some(UnpricedReason::IntervalMismatch);
     };
-    if !same_interval(price.interval, interval) {
+    if !same_interval(&price.interval, &interval) {
         return Some(UnpricedReason::IntervalMismatch);
     }
     if !matches!(price.unit, PriceUnit::LoadBalancerHours) {
@@ -879,6 +882,53 @@ pub fn assess_batch<S: Copy + Ord + SubjectIdentity>(
 }
 
 #[cfg(not(inventory_verus))]
+fn select_price<S: PartialEq + SubjectIdentity>(
+    observation: &Observation<S>,
+    prices: &[Price<S>],
+) -> PriceSelection<S> {
+    let mut selected = None;
+    let mut conflict = false;
+    for price in prices {
+        if !price_key(observation, price) {
+            continue;
+        }
+        match selected {
+            None => selected = Some(*price),
+            Some(previous) if previous != *price => conflict = true,
+            Some(_) => {}
+        }
+    }
+    if conflict {
+        PriceSelection::Conflict
+    } else {
+        match selected {
+            Some(price) => PriceSelection::One(price),
+            None => PriceSelection::Missing,
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn push_classification<S: Copy>(
+    items: &mut Vec<Item<S>>,
+    observation: Observation<S>,
+    classification: Classification<S>,
+) -> Result<(), BatchError> {
+    match classification {
+        Classification::Match(assessment) => push(items, Item::Assessed(Box::new(assessment))),
+        Classification::Unknown(reason) => push(
+            items,
+            Item::Unknown {
+                id: observation.id,
+                subject: observation.subject,
+                reason,
+            },
+        ),
+        Classification::NoMatch => Ok(()),
+    }
+}
+
+#[cfg(not(inventory_verus))]
 pub(super) fn assess_batch_by<S: Copy + PartialEq + SubjectIdentity>(
     observations: &[Observation<S>],
     prices: &[Price<S>],
@@ -913,40 +963,12 @@ pub(super) fn assess_batch_by<S: Copy + PartialEq + SubjectIdentity>(
             )?;
             continue;
         }
-        let mut selected = None;
-        let mut conflict = false;
-        for price in prices {
-            if !price_key(observation, price) {
-                continue;
-            }
-            match selected {
-                None => selected = Some(*price),
-                Some(previous) if previous != *price => conflict = true,
-                Some(_) => {}
-            }
-        }
-        let selection = if conflict {
-            PriceSelection::Conflict
-        } else {
-            match selected {
-                Some(price) => PriceSelection::One(price),
-                None => PriceSelection::Missing,
-            }
-        };
-        match classify_selection(*observation, selection) {
-            Classification::Match(assessment) => {
-                push(&mut items, Item::Assessed(Box::new(assessment)))?
-            }
-            Classification::Unknown(reason) => push(
-                &mut items,
-                Item::Unknown {
-                    id: observation.id,
-                    subject: observation.subject,
-                    reason,
-                },
-            )?,
-            Classification::NoMatch => {}
-        }
+        let selection = select_price(observation, prices);
+        push_classification(
+            &mut items,
+            *observation,
+            classify_selection(*observation, selection),
+        )?;
     }
     items.sort_unstable_by(|left, right| {
         compare_subjects(left.subject(), right.subject()).then_with(|| left.id().cmp(&right.id()))

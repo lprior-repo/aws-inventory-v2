@@ -1,5 +1,6 @@
 use super::*;
 use inventory_assessment::maps::path_report::{PathReportPublication, SelectedPathEndpoints};
+use inventory_assessment::snapshot::s05::{ReferenceRelation, ReferenceScope};
 
 #[test]
 fn published_path_report_renders_partial_bound_and_recovery_exactly()
@@ -176,9 +177,7 @@ fn verified_ambiguous_edge_for_report()
     let candidate = endpoint("candidate")?;
     let target_endpoint = endpoint("target")?;
     let target = Reference::new(
-        source.account(),
-        source.region(),
-        source.kind(),
+        &ReferenceScope::new(source.account(), source.region(), source.kind()),
         RelationTargetMode::SelectedFields,
         &[101],
         "ambiguous-value",
@@ -186,8 +185,7 @@ fn verified_ambiguous_edge_for_report()
     )?;
     let ambiguous = ReferenceOutcome::ambiguous(
         source,
-        "references",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("references", EdgeSource::ReviewedRule),
         target.clone(),
         &[candidate, target_endpoint],
         &["ambiguous-proof"],

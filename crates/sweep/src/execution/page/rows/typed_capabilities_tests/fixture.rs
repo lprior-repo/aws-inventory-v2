@@ -1,8 +1,19 @@
 use super::*;
 use std::sync::LazyLock;
 
-static CATALOG: LazyLock<Result<Vec<u8>, String>> =
-    LazyLock::new(|| compile().map_err(|error| error.to_string()));
+#[derive(Clone, Debug)]
+struct CatalogError(String);
+
+impl std::fmt::Display for CatalogError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CatalogError {}
+
+static CATALOG: LazyLock<Result<Vec<u8>, CatalogError>> =
+    LazyLock::new(|| compile().map_err(|error| CatalogError(error.to_string())));
 
 pub(super) fn bytes() -> TestResult<&'static [u8]> {
     CATALOG

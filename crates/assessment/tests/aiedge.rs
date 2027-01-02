@@ -25,7 +25,7 @@ use inventory_assessment::snapshot::s01::{
 };
 use inventory_assessment::snapshot::s05::{
     CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
-    Resolution, ResolutionStatus,
+    ReferenceRelation, ReferenceScope, Resolution, ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -59,9 +59,7 @@ fn scoped_endpoint<'a>(
 
 fn target_for(endpoint: Endpoint<'_>) -> Result<Reference<'_>, CodecError> {
     Reference::new(
-        endpoint.account(),
-        endpoint.region(),
-        endpoint.kind(),
+        &ReferenceScope::new(endpoint.account(), endpoint.region(), endpoint.kind()),
         RelationTargetMode::SelectedFields,
         &[101],
         endpoint.id(),
@@ -71,9 +69,7 @@ fn target_for(endpoint: Endpoint<'_>) -> Result<Reference<'_>, CodecError> {
 
 fn target<'a>() -> Result<Reference<'a>, CodecError> {
     Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedFields,
         &[101],
         "target-value",
@@ -239,12 +235,10 @@ fn verified_self_reference(source: Endpoint<'_>) -> Result<ReferenceOutcome<'_>,
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target()?,
         source,
-        &evidence,
-        KEYS,
+        &(&evidence, KEYS),
     )?)
 }
 
@@ -253,9 +247,11 @@ fn verified_relationship<'a>(
     target_endpoint: Endpoint<'a>,
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     let target = Reference::new(
-        target_endpoint.account(),
-        target_endpoint.region(),
-        target_endpoint.kind(),
+        &ReferenceScope::new(
+            target_endpoint.account(),
+            target_endpoint.region(),
+            target_endpoint.kind(),
+        ),
         RelationTargetMode::CanonicalId,
         &[],
         target_endpoint.id(),
@@ -286,12 +282,10 @@ fn verified_relationship<'a>(
     let evidence = EndpointEvidenceSet::new_with_grants(&entries, &directory, &file, &pins)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target,
         target_endpoint,
-        &evidence,
-        KEYS,
+        &(&evidence, KEYS),
     )?)
 }
 
@@ -306,12 +300,10 @@ fn canonical_graph_requires_reference_completeness_for_isolation() -> Result<(),
     let native = NativeAuthorityEvidence::new(&census)?;
     let omitted = ReferenceOutcome::resolved_with_evidence(
         target_endpoint,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target()?,
         target_endpoint,
-        &census,
-        KEYS,
+        &(&census, KEYS),
     )?;
     let outcomes = [omitted];
     let nodes = [target_endpoint.resource_key()?];
@@ -452,8 +444,7 @@ fn canonical_graph_directional_states_preserve_verified_and_unverified_incidence
     let verified = verified_relationship(mixed_source, mixed_target)?;
     let explicit_unverified = ReferenceOutcome::resolved(
         mixed_target,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target_for(mixed_other)?,
         mixed_other,
         KEYS,
@@ -515,12 +506,10 @@ fn canonical_graph_preserves_native_verified_neighbors_directionally() -> Result
     let native = NativeAuthorityEvidence::new(&census)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         target_endpoint,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target()?,
         target_endpoint,
-        &census,
-        KEYS,
+        &(&census, KEYS),
     )?;
     assert_eq!(outcome.resolution(), ResolutionStatus::VerifiedResolved);
     let outcomes = [outcome];
@@ -572,12 +561,10 @@ fn canonical_graph_preserves_ambiguous_incidence_without_inventing_candidates()
     let native = NativeAuthorityEvidence::new(&census)?;
     let claim = ReferenceOutcome::ambiguous_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target()?,
         &[first, omitted],
-        &census,
-        KEYS,
+        &(&census, KEYS),
     )?;
     assert_eq!(claim.resolution(), ResolutionStatus::VerifiedAmbiguous);
     let outcomes = [claim];
@@ -644,8 +631,7 @@ fn canonical_graph_keeps_full_endpoint_identity_for_shared_ids() -> Result<(), B
         .map(|source| {
             ReferenceOutcome::unresolved(
                 *source,
-                "attached-to",
-                EdgeSource::InferredExact,
+                &ReferenceRelation::new("attached-to", EdgeSource::InferredExact),
                 target_for(*source)?,
                 KEYS,
             )
@@ -732,8 +718,7 @@ fn unverified_claim_is_observed_not_isolated() -> Result<(), Box<dyn Error>> {
     let target_endpoint = endpoint("i-unverified-claim")?;
     let claim = ReferenceOutcome::resolved(
         target_endpoint,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target()?,
         target_endpoint,
         KEYS,

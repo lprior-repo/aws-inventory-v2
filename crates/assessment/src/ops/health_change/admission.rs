@@ -150,31 +150,31 @@ impl BatchBudget {
     }
 }
 
-pub(super) fn validate_record(
-    event_arn: &str,
-    source_id: &str,
-    region: &Region,
-    start: &str,
-    end: Option<&str>,
-    resources: Option<&[ResourceKey]>,
-) -> Result<(), HealthEvidenceError> {
-    let mut budget = EventBudget::new(event_arn, source_id, region, Some(start), end)?;
-    if let Some(present_resources) = resources {
+pub(super) fn validate_record(record: &HealthEventRecord) -> Result<(), HealthEvidenceError> {
+    let mut budget = EventBudget::new(
+        &record.event_arn,
+        &record.source_id,
+        &record.region,
+        Some(&record.start),
+        record.end.as_deref(),
+    )?;
+    if let Some(present_resources) = record.affected_resources.as_deref() {
         budget.admit_targets(present_resources)?;
     }
     Ok(())
 }
 
 pub(super) fn validate_scheduled_change(
-    event_arn: &str,
-    source_id: &str,
-    region: &Region,
-    start: i64,
-    end: Option<i64>,
-    resources: Option<&[ResourceKey]>,
+    change: &RetainedChange,
 ) -> Result<(), HealthEvidenceError> {
-    let mut budget = EventBudget::new_parsed(event_arn, source_id, region, start, end)?;
-    if let Some(present_resources) = resources {
+    let mut budget = EventBudget::new_parsed(
+        &change.arn,
+        &change.source,
+        &change.region,
+        change.start.value(),
+        change.end.map(EpochMillis::value),
+    )?;
+    if let Some(present_resources) = change.targets.as_deref() {
         budget.admit_targets(present_resources)?;
     }
     Ok(())
@@ -221,7 +221,9 @@ fn resource_byte_len(resource: &ResourceKey) -> Option<usize> {
 
 #[cfg(test)]
 mod retained_storage_tests {
-    use super::super::{ScheduledChange, parse_health_batch_report};
+    use super::super::{
+        HealthEventRecordInput, ScheduledChange, ScheduledChangeInput, parse_health_batch_report,
+    };
     use super::{
         EpochMillis, HealthEventCategory, HealthEventRecord, HealthEventStatus,
         MAX_AFFECTED_RESOURCES, MAX_HEALTH_EVENT_EVIDENCE_BYTES, Region, ResourceKey,
@@ -245,15 +247,15 @@ mod retained_storage_tests {
 
     #[test]
     fn batch_output_discards_spare_identity_and_source_capacity() {
-        let record = HealthEventRecord::new(
-            oversized_string(ARN),
-            oversized_string(SOURCE),
-            HealthEventCategory::ScheduledChange,
-            HealthEventStatus::Scheduled,
-            Region::Global,
-            START.to_owned(),
-            None,
-        )
+        let record = HealthEventRecord::new(HealthEventRecordInput {
+            event_arn: oversized_string(ARN),
+            source_id: oversized_string(SOURCE),
+            category: HealthEventCategory::ScheduledChange,
+            status: HealthEventStatus::Scheduled,
+            region: Region::Global,
+            start: START.to_owned(),
+            end: None,
+        })
         .expect("valid record with small evidence payload")
         .try_with_affected_resources(std::iter::repeat_with(singleton_target).take(2_049))
         .expect("targets fit the record budget");
@@ -285,15 +287,15 @@ mod retained_storage_tests {
         let target = singleton_target();
         let mut targets = Vec::with_capacity(MAX_AFFECTED_RESOURCES + 1);
         targets.push(target.clone());
-        let change = ScheduledChange::new(
-            ARN.to_owned(),
-            oversized_string(SOURCE),
-            HealthEventStatus::Scheduled,
-            Some(targets),
-            Region::Global,
-            EpochMillis::new(1_933_156_800_000).expect("valid start"),
-            None,
-        )
+        let change = ScheduledChange::new(ScheduledChangeInput {
+            event_arn: ARN.to_owned(),
+            source_id: oversized_string(SOURCE),
+            status: HealthEventStatus::Scheduled,
+            affected_resources: Some(targets),
+            region: Region::Global,
+            start: EpochMillis::new(1_933_156_800_000).expect("valid start"),
+            end: None,
+        })
         .expect("one target fits even when the caller reserved too many slots");
 
         assert_compact_text(change.0.source, SOURCE);

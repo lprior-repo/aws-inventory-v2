@@ -266,6 +266,10 @@ pub(super) struct ExpansionError {
     pub(super) message: String,
 }
 
+fn legend_id<'a>(ids: &'a [&'a [LiveId]; LEGEND_ROWS], index: usize) -> &'a [LiveId] {
+    ids.get(index).copied().unwrap_or(&[])
+}
+
 pub(super) struct ExploreAnswer {
     purpose: Purpose,
     hood: Hood,
@@ -370,7 +374,7 @@ impl App {
             if row.finger_hover_in(actions).is_some() {
                 let text = kind.text();
                 let cut = crate::tips::label_is_cut_short(cx, &kind);
-                let request = neighbour_tip_request(cut, &text, row.area().rect(cx));
+                let request = neighbour_tip_request(cut, &text, || row.area().rect(cx));
                 self.apply_tip(cx, request);
                 continue;
             }
@@ -623,7 +627,7 @@ impl App {
         }
         self.refresh(cx);
     }
-    fn push_map_history(&mut self, present_previous: Row) {
+    pub(super) fn push_map_history(&mut self, present_previous: Row) {
         if self.map_history.len() == HISTORY_CAP {
             self.map_history.pop_front();
         }
@@ -895,7 +899,11 @@ impl App {
         };
         self.worker.as_ref().map_or_else(
             || Err("inventory worker is not running".to_owned()),
-            |worker| worker.expand_explored(node, true, Some(ticket)),
+            |worker| {
+                worker
+                    .expand_explored(node, true, Some(ticket))
+                    .map_err(String::from)
+            },
         )
     }
 
@@ -913,7 +921,7 @@ impl App {
         };
         self.worker.as_ref().map_or_else(
             || Err("inventory worker is not running".to_owned()),
-            |worker| worker.page(node, group, ticket),
+            |worker| worker.page(node, group, ticket).map_err(String::from),
         )
     }
 
@@ -1361,17 +1369,13 @@ impl App {
     fn sync_kind_rows(&mut self, cx: &mut Cx, rows: &[LegendRow]) -> usize {
         for (index, row) in rows.iter().enumerate().take(LEGEND_ROWS) {
             self.ui
-                .widget(cx, LEGEND_KIND_ROW_IDS.get(index).copied().unwrap_or(&[]))
+                .widget(cx, legend_id(&LEGEND_KIND_ROW_IDS, index))
                 .set_visible(cx, true);
             let name = panel::kind_label(&row.name);
             let colour = badge_colour(&row.name);
-            let mut swatch = self
-                .ui
-                .view(cx, LEGEND_SWATCH_IDS.get(index).copied().unwrap_or(&[]));
+            let mut swatch = self.ui.view(cx, legend_id(&LEGEND_SWATCH_IDS, index));
             script_apply_eval!(cx, swatch, { draw_bg +: { color: #(colour) } });
-            let mut label = self
-                .ui
-                .label(cx, LEGEND_KIND_NAME_IDS.get(index).copied().unwrap_or(&[]));
+            let mut label = self.ui.label(cx, legend_id(&LEGEND_KIND_NAME_IDS, index));
             label.set_text(cx, &name);
             if row.hidden {
                 script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_faint } });
@@ -1379,15 +1383,15 @@ impl App {
                 script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_secondary } });
             }
             self.ui
-                .label(cx, LEGEND_KIND_COUNT_IDS.get(index).copied().unwrap_or(&[]))
+                .label(cx, legend_id(&LEGEND_KIND_COUNT_IDS, index))
                 .set_text(cx, &row.count.to_string());
             self.ui
-                .button(cx, LEGEND_KIND_IDS.get(index).copied().unwrap_or(&[]))
+                .button(cx, legend_id(&LEGEND_KIND_IDS, index))
                 .set_text(cx, if row.hidden { "Show" } else { "Hide" });
         }
         for index in rows.len()..LEGEND_ROWS {
             self.ui
-                .widget(cx, LEGEND_KIND_ROW_IDS.get(index).copied().unwrap_or(&[]))
+                .widget(cx, legend_id(&LEGEND_KIND_ROW_IDS, index))
                 .set_visible(cx, false);
         }
         rows.len().saturating_sub(LEGEND_ROWS)
@@ -1397,18 +1401,14 @@ impl App {
         for index in 0..LEGEND_ROWS {
             let row = rows.get(index);
             self.ui
-                .widget(
-                    cx,
-                    LEGEND_RELATION_ROW_IDS.get(index).copied().unwrap_or(&[]),
-                )
+                .widget(cx, legend_id(&LEGEND_RELATION_ROW_IDS, index))
                 .set_visible(cx, row.is_some());
             let Some(present_row) = row else {
                 continue;
             };
-            let mut label = self.ui.label(
-                cx,
-                LEGEND_RELATION_NAME_IDS.get(index).copied().unwrap_or(&[]),
-            );
+            let mut label = self
+                .ui
+                .label(cx, legend_id(&LEGEND_RELATION_NAME_IDS, index));
             label.set_text(cx, &present_row.name);
             if present_row.hidden {
                 script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_faint } });
@@ -1416,23 +1416,24 @@ impl App {
                 script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_secondary } });
             }
             self.ui
-                .label(
-                    cx,
-                    LEGEND_RELATION_COUNT_IDS.get(index).copied().unwrap_or(&[]),
-                )
+                .label(cx, legend_id(&LEGEND_RELATION_COUNT_IDS, index))
                 .set_text(cx, &present_row.count.to_string());
             self.ui
-                .button(cx, LEGEND_RELATION_IDS.get(index).copied().unwrap_or(&[]))
+                .button(cx, legend_id(&LEGEND_RELATION_IDS, index))
                 .set_text(cx, if present_row.hidden { "Show" } else { "Hide" });
         }
         rows.len().saturating_sub(LEGEND_ROWS)
     }
 }
 
-fn neighbour_tip_request(cut: bool, text: &str, rect: Rect) -> crate::tips::TipRequest {
+fn neighbour_tip_request(
+    cut: bool,
+    text: &str,
+    rect: impl FnOnce() -> Rect,
+) -> crate::tips::TipRequest {
     match crate::tips::group_tip(cut, &[text]) {
         Some(tip) => crate::tips::TipRequest::Show {
-            rect,
+            rect: rect(),
             text: tip,
             side: TooltipPosition::Left,
         },

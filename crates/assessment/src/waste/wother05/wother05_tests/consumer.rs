@@ -79,14 +79,14 @@ fn scoped_envelope(
             AmountBasis::Absent,
         ),
     };
-    Ok(Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        coverage,
-        reason,
-        1_735_689_600_000,
-        1000,
-        basis,
-    )?)
+    Ok(Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: basis,
+    })?)
 }
 
 fn wother_finding(
@@ -107,15 +107,15 @@ fn wother_finding_in_account(
     micros: Option<i128>,
 ) -> Result<Finding, Box<dyn std::error::Error>> {
     let source = definition(check).kind.as_str();
-    Ok(Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        subject.as_bytes(),
-        source.as_bytes(),
-        EvidenceReference::from_bytes(reference),
-        42,
-        scoped_envelope(account, micros)?,
-    )?)
+    Ok(Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: subject.as_bytes(),
+        evidence_source: source.as_bytes(),
+        evidence_reference: EvidenceReference::from_bytes(reference),
+        period: 42,
+        envelope: scoped_envelope(account, micros)?,
+    })?)
 }
 
 fn savings_view<'a>(

@@ -8,6 +8,8 @@ repository = "https://github.com/lprior-repo/aws-inventory-v2"
 keywords = ["aws", "inventory"]
 categories = ["development-tools::testing"]
 
+[workspace]
+
 [[bin]]
 name = "assessment-aiu04-verus"
 path = "verify.rs"

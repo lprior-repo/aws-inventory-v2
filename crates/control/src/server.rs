@@ -157,7 +157,8 @@ async fn connection(
     } else {
         let mut version = [0_u8; 1];
         stream.read_exact(&mut version).await?;
-        if version[0] != crate::PROTOCOL_VERSION_BYTE {
+        let [present] = version;
+        if present != crate::PROTOCOL_VERSION_BYTE {
             return Err(Error::Unauthorized);
         }
         stream.write_all(&[crate::PROTOCOL_VERSION_BYTE]).await?;

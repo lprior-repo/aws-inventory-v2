@@ -8,7 +8,8 @@ use inventory_assessment::ops::service_retirement::{
     FeatureVersion, RetirementNotice, RetirementNoticeRecord, ServiceName, parse_retirement_notice,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidenceSet, Reference, ReferenceOutcome, ResolutionStatus,
+    Endpoint, EndpointEvidenceSet, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+    ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -89,9 +90,7 @@ fn reference_in_account<'a>(
     region: &'a str,
 ) -> Result<Reference<'a>, Box<dyn Error>> {
     Ok(Reference::new(
-        account,
-        region,
-        TARGET_KIND,
+        &ReferenceScope::new(account, region, TARGET_KIND),
         RelationTargetMode::CanonicalId,
         &[],
         id,
@@ -134,12 +133,10 @@ fn verified_outcome<'a>(
     let evidence = EndpointEvidenceSet::new_with_grants(&entries, &directory, &file, &pins)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target_ref,
         target,
-        &evidence,
-        EVIDENCE_KEYS,
+        &(&evidence, EVIDENCE_KEYS),
     )?)
 }
 
@@ -150,9 +147,7 @@ fn unverified_ambiguous_outcome<'a>(
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     candidates.sort_unstable();
     let target_ref = Reference::new(
-        source.account(),
-        source.region(),
-        TARGET_KIND,
+        &ReferenceScope::new(source.account(), source.region(), TARGET_KIND),
         RelationTargetMode::SelectedFields,
         &[42],
         "unverified-target",
@@ -160,8 +155,7 @@ fn unverified_ambiguous_outcome<'a>(
     )?;
     Ok(ReferenceOutcome::ambiguous(
         source,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target_ref,
         &candidates,
         EVIDENCE_KEYS,
@@ -174,9 +168,7 @@ fn ambiguous_outcome<'a>(
     candidate_kind: &'a str,
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     let target_ref = Reference::new(
-        source.account(),
-        source.region(),
-        TARGET_KIND,
+        &ReferenceScope::new(source.account(), source.region(), TARGET_KIND),
         RelationTargetMode::SelectedFields,
         &[42],
         "shared-target",
@@ -211,12 +203,10 @@ fn ambiguous_outcome<'a>(
     inner_candidates.sort_unstable();
     Ok(ReferenceOutcome::ambiguous_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target_ref,
         &inner_candidates,
-        &evidence,
-        EVIDENCE_KEYS,
+        &(&evidence, EVIDENCE_KEYS),
     )?)
 }
 
@@ -696,12 +686,10 @@ fn complete_scope_mapping_mismatch_then_correction_is_fresh() -> TestResult {
     let native = NativeAuthorityEvidence::new(&evidence)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target_ref,
         target,
-        &evidence,
-        EVIDENCE_KEYS,
+        &(&evidence, EVIDENCE_KEYS),
     )?;
     let outcomes = [outcome];
     let mut nodes = [key(source)?, key(target)?];
@@ -924,8 +912,7 @@ fn verified_ambiguity_is_preserved_with_unrelated_claims() -> TestResult {
     let unrelated_target_ref = reference(unrelated_target.id(), unrelated_target.region())?;
     let unrelated = ReferenceOutcome::resolved(
         source,
-        "unrelated-link",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("unrelated-link", EdgeSource::ReviewedRule),
         unrelated_target_ref,
         unrelated_target,
         EVIDENCE_KEYS,
@@ -1285,8 +1272,7 @@ fn unresolved_observation_replaces_success_and_restoration_is_fresh() -> TestRes
     let unresolved_target = reference("vol-1", REGION)?;
     let unresolved = ReferenceOutcome::unresolved(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         unresolved_target,
         EVIDENCE_KEYS,
     )?;
@@ -1352,8 +1338,7 @@ fn unverified_claim_and_partial_snapshot_never_clear_absence() -> TestResult {
     let target_ref = reference("vol-1", REGION)?;
     let unverified = ReferenceOutcome::resolved(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target_ref,
         target,
         EVIDENCE_KEYS,

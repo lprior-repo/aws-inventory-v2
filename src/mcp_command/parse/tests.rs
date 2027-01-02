@@ -33,15 +33,20 @@ fn has_as_of_ms_detects_presence_even_when_null() {
 
 #[test]
 fn query_id_requires_text() {
-    assert_eq!(query_id(&json!({"query_id": "Q1"})), Ok("Q1"));
-    assert_eq!(query_id(&json!({})), Err("query_id is required".to_owned()));
+    assert_eq!(query_id(&json!({"query_id": "Q1"})).ok(), Some("Q1"));
     assert_eq!(
-        query_id(&json!({"query_id": 1})),
-        Err("query_id is required".to_owned())
+        query_id(&json!({})).unwrap_err().to_string(),
+        "query_id is required"
     );
     assert_eq!(
-        query_id(&json!({"query_id": null})),
-        Err("query_id is required".to_owned())
+        query_id(&json!({"query_id": 1})).unwrap_err().to_string(),
+        "query_id is required"
+    );
+    assert_eq!(
+        query_id(&json!({"query_id": null}))
+            .unwrap_err()
+            .to_string(),
+        "query_id is required"
     );
 }
 
@@ -184,8 +189,8 @@ fn parse_node_and_endpoints_validate_shape_and_keys() {
     });
 
     assert_eq!(
-        parse_node(&valid_from),
-        Ok(GraphNode {
+        parse_node(&valid_from).ok(),
+        Some(GraphNode {
             account: "123456789012".to_owned(),
             region: "us-east-1".to_owned(),
             kind: "AWS::EC2::Instance".to_owned(),
@@ -193,22 +198,30 @@ fn parse_node_and_endpoints_validate_shape_and_keys() {
         })
     );
     assert_eq!(
-        parse_node(&json!({"region": "us-east-1", "kind": "AWS::EC2::Instance", "id": "i-1"})),
-        Err("path endpoint field account must be text".to_owned())
+        parse_node(&json!({"region": "us-east-1", "kind": "AWS::EC2::Instance", "id": "i-1"}))
+            .unwrap_err()
+            .to_string(),
+        "path endpoint field account must be text"
     );
     assert_eq!(
-        parse_node(&json!({"account": "123456789012", "kind": "AWS::EC2::Instance", "id": "i-1"})),
-        Err("path endpoint field region must be text".to_owned())
+        parse_node(&json!({"account": "123456789012", "kind": "AWS::EC2::Instance", "id": "i-1"}))
+            .unwrap_err()
+            .to_string(),
+        "path endpoint field region must be text"
     );
     assert_eq!(
-        parse_node(&json!({"account": "123456789012", "region": "us-east-1", "id": "i-1"})),
-        Err("path endpoint field kind must be text".to_owned())
+        parse_node(&json!({"account": "123456789012", "region": "us-east-1", "id": "i-1"}))
+            .unwrap_err()
+            .to_string(),
+        "path endpoint field kind must be text"
     );
     assert_eq!(
         parse_node(
             &json!({"account": "123456789012", "region": "us-east-1", "kind": "AWS::EC2::Instance"})
-        ),
-        Err("path endpoint field id must be text".to_owned())
+        )
+        .unwrap_err()
+        .to_string(),
+        "path endpoint field id must be text"
     );
     assert!(
         parse_node(&json!({
@@ -221,12 +234,16 @@ fn parse_node_and_endpoints_validate_shape_and_keys() {
     );
 
     assert_eq!(
-        parse_path_endpoints(&json!({"to": valid_to})),
-        Err("from is required".to_owned())
+        parse_path_endpoints(&json!({"to": valid_to}))
+            .unwrap_err()
+            .to_string(),
+        "from is required"
     );
     assert_eq!(
-        parse_path_endpoints(&json!({"from": valid_from})),
-        Err("to is required".to_owned())
+        parse_path_endpoints(&json!({"from": valid_from}))
+            .unwrap_err()
+            .to_string(),
+        "to is required"
     );
     let parsed = parse_path_endpoints(&json!({"from": valid_from, "to": valid_to}));
     assert!(parsed.is_ok());
@@ -255,8 +272,8 @@ proptest! {
         });
         let node = parse_node(&value);
         prop_assert_eq!(
-            node,
-            Ok(GraphNode {
+            node.ok(),
+            Some(GraphNode {
                 account,
                 region,
                 kind,

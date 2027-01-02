@@ -8,7 +8,8 @@ use crate::evidence::view::{
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use crate::report::csv::savings::{
-    BillingPeriod, SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
+    BillingPeriod, SAVINGS_CSV_HEADER, SavingsInputError, UNKNOWN_SAVINGS_COVERAGE,
+    encode_savings_csv,
 };
 use crate::waste::test_fixtures::{resource_key, safe_report_with_consent};
 use inventory_core::inventory::{AccountId, ResourceKey};
@@ -105,9 +106,10 @@ fn index_input_named(subject: &str, quantity: i128, index_name: &str) -> DynamoD
 }
 
 fn at<T>(values: &[T], index: usize) -> &T {
-    values
-        .get(index)
-        .unwrap_or_else(|| panic!("missing test value at index {index}"))
+    match values.get(index) {
+        Some(value) => value,
+        None => panic!("missing test value at index {index}"),
+    }
 }
 
 fn request(inputs: Vec<DynamoDbInput>, rates: DynamoDbRates) -> DynamoDbRequest {
@@ -124,9 +126,9 @@ fn assess_against(
 ) -> DynamoDbAssessment {
     let findings = authoritative
         .iter()
-        .map(|input| {
-            consumer::dynamodb_finding_for_input(input)
-                .unwrap_or_else(|_| panic!("valid authoritative finding"))
+        .map(|input| match consumer::dynamodb_finding_for_input(input) {
+            Ok(finding) => finding,
+            Err(_) => panic!("valid authoritative finding"),
         })
         .collect::<Vec<_>>();
     let keys = authoritative
@@ -134,8 +136,10 @@ fn assess_against(
         .map(|input| input.binding.resource.clone())
         .collect::<Vec<_>>();
     let finding_refs = findings.iter().collect::<Vec<_>>();
-    let view = consumer::view_for(&finding_refs, &keys)
-        .unwrap_or_else(|_| panic!("valid authoritative view"));
+    let view = match consumer::view_for(&finding_refs, &keys) {
+        Ok(view) => view,
+        Err(_) => panic!("valid authoritative view"),
+    };
     assess_dynamodb(&view, request)
 }
 
@@ -151,28 +155,33 @@ fn dynamodb_binding(
     period: u64,
     evidence: &mut DynamoDbEvidence,
 ) -> DynamoDbBinding {
-    let resource =
-        resource_key(kind, subject).unwrap_or_else(|_| panic!("valid dynamodb resource"));
+    let resource = match resource_key(kind, subject) {
+        Ok(resource) => resource,
+        Err(_) => panic!("valid dynamodb resource"),
+    };
     evidence.deployed_resource_digest = Some(*resource.digest().as_bytes());
-    let evidence_reference = evidence_reference(
+    let evidence_reference = match evidence_reference(
         evidence,
         &resource,
         b"aws/123456789012",
         source.as_bytes(),
         period,
-    )
-    .unwrap_or_else(|| panic!("DynamoDB evidence binds to deployed resource"));
+    ) {
+        Some(reference) => reference,
+        None => panic!("DynamoDB evidence binds to deployed resource"),
+    };
     let finding_subject = subject;
-    let stable_id = consumer::dynamodb_finding_with_reference(
+    let stable_id = match consumer::dynamodb_finding_with_reference(
         check.as_str().as_bytes(),
         finding_subject,
         source.as_bytes(),
         AmountBasis::Gross { usd_micros: 1 },
         evidence_reference,
         period,
-    )
-    .unwrap_or_else(|_| panic!("valid dynamodb stable identity"))
-    .stable_id();
+    ) {
+        Ok(identity) => identity.stable_id(),
+        Err(_) => panic!("valid dynamodb stable identity"),
+    };
     DynamoDbBinding {
         resource,
         source: source.to_string(),
@@ -981,6 +990,107 @@ mod consumer {
     }
 
     #[test]
+    fn priced_savings_require_usd_monthly_metadata() {
+        let input = table_input("tb-metadata", 200);
+        let finding = consumer::dynamodb_finding_for_input(&input)
+            .unwrap_or_else(|_| panic!("metadata finding"));
+        let keys = [input.binding.resource.clone()];
+        let findings = [&finding];
+        let view = consumer::view_for(&findings, &keys).unwrap_or_else(|_| panic!("metadata view"));
+        let finding_view = view
+            .findings()
+            .next()
+            .unwrap_or_else(|| panic!("metadata finding view"));
+        let price_index =
+            consumer::quoted_test_index(finding_view, "0.000001", "0.000001", "USD", "2024-01-01")
+                .unwrap_or_else(|_| panic!("metadata price index"));
+        let selectors = [consumer::capacity_selector(
+            input.check,
+            input.binding.stable_id,
+            true,
+            false,
+        )];
+        let priced_request = request(vec![input.clone()], DynamoDbRates::unpriced());
+        let assessment =
+            assess_dynamodb_with_quotes(&view, &priced_request, &price_index, &selectors);
+        let recommendations = current_recommendations(&view, &assessment);
+        assert_eq!(recommendations.len(), 1);
+        let recommendation = recommendations
+            .first()
+            .unwrap_or_else(|| panic!("metadata recommendation"));
+        let amount = priced_amount_text(recommendation);
+        assert_eq!(amount.as_deref(), Some("0.000200"));
+        assert!(
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                amount.as_deref(),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .unwrap_or_else(|_| panic!("USD/Monthly accepted"))
+            .is_some()
+        );
+        assert_eq!(
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                amount.as_deref(),
+                "EUR",
+                BillingPeriod::Annual,
+            ),
+            Err(SavingsInputError::InvalidCurrency)
+        );
+        assert_eq!(
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                amount.as_deref(),
+                "USD",
+                BillingPeriod::Annual,
+            ),
+            Err(SavingsInputError::InvalidAmount)
+        );
+        assert_eq!(
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                Some("999.00"),
+                "EUR",
+                BillingPeriod::Annual,
+            ),
+            Err(SavingsInputError::InvalidAmount)
+        );
+        let unpriced_request = request(vec![input], DynamoDbRates::unpriced());
+        let unpriced_assessment =
+            assess_dynamodb_with_quotes(&view, &unpriced_request, &price_index, &[]);
+        let unpriced = current_recommendations(&view, &unpriced_assessment);
+        assert_eq!(unpriced.len(), 1);
+        assert_eq!(
+            unpriced[0].outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingRate,
+            }
+        );
+        assert!(
+            savings_input(
+                &view,
+                &unpriced_assessment,
+                &unpriced[0],
+                None,
+                "EUR",
+                BillingPeriod::Annual,
+            )
+            .unwrap_or_else(|_| panic!("unpriced is not an error"))
+            .is_none()
+        );
+    }
+
+    #[test]
     fn unused_index_projects_its_own_known_savings_row() {
         let csv = project_savings(
             CheckId::UnusedSecondaryIndex,
@@ -1201,6 +1311,167 @@ mod consumer {
         );
         assert!(current_recommendations(&table_view, &active).is_empty());
     }
+
+    fn with_savings_recommendation<T>(
+        rates: DynamoDbRates,
+        check: impl FnOnce(&AssessmentView<'_>, &DynamoDbAssessment, &SavingsRecommendation<'_>) -> T,
+    ) -> T {
+        let mut input = table_input("tb-0abc1234", 100);
+        input.binding = dynamodb_binding(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            "cur://dynamodb",
+            19,
+            &mut input.evidence,
+        );
+        let finding =
+            dynamodb_finding_for_input(&input).unwrap_or_else(|_| panic!("bound table finding"));
+        let keys = [input.binding.resource.clone()];
+        let findings = [&finding];
+        let view = view_for(&findings, &keys).unwrap_or_else(|_| panic!("table view"));
+        let current = view
+            .findings()
+            .next()
+            .unwrap_or_else(|| panic!("current table finding"));
+        let bound = DynamoDbInput::from_finding(input.check, input.evidence, current)
+            .unwrap_or_else(|| panic!("table input binds to current finding"));
+        let assessment = assess_dynamodb(&view, &request(vec![bound], rates));
+        let recommendation = current_recommendations(&view, &assessment)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("current table recommendation"));
+        check(&view, &assessment, &recommendation)
+    }
+
+    fn with_priced_savings_recommendation<T>(
+        check: impl FnOnce(
+            &AssessmentView<'_>,
+            &DynamoDbAssessment,
+            &SavingsRecommendation<'_>,
+            &str,
+        ) -> T,
+    ) -> T {
+        let input = table_input("tb-0abc1234", 100);
+        let finding =
+            dynamodb_finding_for_input(&input).unwrap_or_else(|_| panic!("bound table finding"));
+        let keys = [input.binding.resource.clone()];
+        let findings = [&finding];
+        let view = view_for(&findings, &keys).unwrap_or_else(|_| panic!("table view"));
+        let current = view
+            .findings()
+            .next()
+            .unwrap_or_else(|| panic!("current table finding"));
+        let bound = DynamoDbInput::from_finding(input.check, input.evidence, current)
+            .unwrap_or_else(|| panic!("table input binds to current finding"));
+        let price_index = quoted_test_index(current, "0.000001", "0.000001", "USD", "2024-01-01")
+            .unwrap_or_else(|_| panic!("table quote index"));
+        let selectors = [capacity_selector(
+            bound.check,
+            bound.binding.stable_id,
+            bound.evidence.read_capacity_unit_hours.is_some(),
+            bound.evidence.write_capacity_unit_hours.is_some(),
+        )];
+        let assessment = assess_dynamodb_with_quotes(
+            &view,
+            &request(vec![bound], DynamoDbRates::unpriced()),
+            &price_index,
+            &selectors,
+        );
+        let recommendation = current_recommendations(&view, &assessment)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| panic!("current table recommendation"));
+        let amount =
+            priced_amount_text(&recommendation).unwrap_or_else(|| panic!("priced table amount"));
+        check(&view, &assessment, &recommendation, &amount)
+    }
+
+    #[test]
+    fn savings_input_rejects_non_usd_before_checking_the_period() {
+        with_priced_savings_recommendation(|view, assessment, recommendation, amount| {
+            for period in [BillingPeriod::Monthly, BillingPeriod::Annual] {
+                let error = savings_input(
+                    view,
+                    assessment,
+                    recommendation,
+                    Some(amount),
+                    "EUR",
+                    period,
+                )
+                .err();
+                assert_eq!(error, Some(SavingsInputError::InvalidCurrency));
+            }
+        });
+    }
+
+    #[test]
+    fn savings_input_rejects_usd_with_every_unsupported_period() {
+        with_priced_savings_recommendation(|view, assessment, recommendation, amount| {
+            for period in [
+                BillingPeriod::Hourly,
+                BillingPeriod::Daily,
+                BillingPeriod::Weekly,
+                BillingPeriod::Quarterly,
+                BillingPeriod::Annual,
+            ] {
+                let error = savings_input(
+                    view,
+                    assessment,
+                    recommendation,
+                    Some(amount),
+                    "USD",
+                    period,
+                )
+                .err();
+                assert_eq!(error, Some(SavingsInputError::InvalidAmount));
+            }
+        });
+    }
+
+    #[test]
+    fn unpriced_recommendation_has_no_savings_input_for_any_label() {
+        with_savings_recommendation(
+            DynamoDbRates::unpriced(),
+            |view, assessment, recommendation| {
+                assert_eq!(
+                    recommendation.outcome,
+                    SavingsOutcome::NotPriced {
+                        reason: NotAssessedReason::MissingRate,
+                    }
+                );
+                let input = savings_input(
+                    view,
+                    assessment,
+                    recommendation,
+                    None,
+                    "EUR",
+                    BillingPeriod::Annual,
+                )
+                .unwrap_or_else(|_| panic!("unpriced table is not an error"));
+                assert!(input.is_none());
+            },
+        );
+    }
+
+    #[test]
+    fn savings_input_accepts_usd_with_monthly_period() {
+        with_priced_savings_recommendation(|view, assessment, recommendation, amount| {
+            let input = savings_input(
+                view,
+                assessment,
+                recommendation,
+                Some(amount),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .unwrap_or_else(|_| panic!("USD monthly savings input"))
+            .unwrap_or_else(|| panic!("priced savings row"));
+            assert_eq!(input.amount().map(|value| value.as_str()), Some(amount));
+            assert_eq!(input.currency().as_str(), "USD");
+            assert_eq!(input.billing_period(), BillingPeriod::Monthly);
+        });
+    }
 }
 
 #[test]
@@ -1261,28 +1532,38 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
     let first = index_input_named(table_id, 100, "gsi-by-customer");
     let second = index_input_named(table_id, 250, "gsi-by-status");
     let findings = [
-        consumer::dynamodb_finding_for_input(&first)
-            .unwrap_or_else(|_| panic!("first GSI finding")),
-        consumer::dynamodb_finding_for_input(&second)
-            .unwrap_or_else(|_| panic!("second GSI finding")),
+        match consumer::dynamodb_finding_for_input(&first) {
+            Ok(finding) => finding,
+            Err(_) => panic!("first GSI finding"),
+        },
+        match consumer::dynamodb_finding_for_input(&second) {
+            Ok(finding) => finding,
+            Err(_) => panic!("second GSI finding"),
+        },
     ];
     let keys = [
         first.binding.resource.clone(),
         second.binding.resource.clone(),
     ];
     let finding_refs = findings.iter().collect::<Vec<_>>();
-    let view = consumer::view_for(&finding_refs, &keys)
-        .unwrap_or_else(|_| panic!("two GSI findings on parent table"));
-    let index = consumer::quoted_test_index(
-        view.findings()
-            .next()
-            .unwrap_or_else(|| panic!("current GSI finding")),
+    let view = match consumer::view_for(&finding_refs, &keys) {
+        Ok(view) => view,
+        Err(_) => panic!("two GSI findings on parent table"),
+    };
+    let current_finding = match view.findings().next() {
+        Some(finding) => finding,
+        None => panic!("current GSI finding"),
+    };
+    let index = match consumer::quoted_test_index(
+        current_finding,
         "0.000001",
         "0.000001",
         "USD",
         "2024-01-01",
-    )
-    .unwrap_or_else(|_| panic!("DynamoDB price fixture"));
+    ) {
+        Ok(index) => index,
+        Err(_) => panic!("DynamoDB price fixture"),
+    };
     let selectors = [
         consumer::capacity_selector(first.check, first.binding.stable_id, true, false),
         consumer::capacity_selector(second.check, second.binding.stable_id, true, false),
@@ -1296,12 +1577,14 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
     assert_eq!(assessment.publication().len(), 2);
     assert_eq!(assessment.priced_total_monthly_savings(), 350);
     let mut item_iter = assessment.items().iter();
-    let first_item = item_iter
-        .next()
-        .unwrap_or_else(|| panic!("first assessment item"));
-    let second_item = item_iter
-        .next()
-        .unwrap_or_else(|| panic!("second assessment item"));
+    let first_item = match item_iter.next() {
+        Some(item) => item,
+        None => panic!("first assessment item"),
+    };
+    let second_item = match item_iter.next() {
+        Some(item) => item,
+        None => panic!("second assessment item"),
+    };
     assert!(item_iter.next().is_none());
     assert_eq!(first_item.binding.resource, second_item.binding.resource);
     assert_eq!(
@@ -1338,16 +1621,18 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
             input.evidence.read_capacity_unit_hours,
         );
         let amount = priced_amount_text(recommendation);
-        let projected = savings_input(
+        let projected = match savings_input(
             &view,
             &assessment,
             recommendation,
             amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
-        )
-        .unwrap_or_else(|_| panic!("GSI recommendation projection"))
-        .unwrap_or_else(|| panic!("priced GSI report row"));
+        ) {
+            Ok(Some(projected)) => projected,
+            Ok(None) => panic!("priced GSI report row"),
+            Err(_) => panic!("GSI recommendation projection"),
+        };
         assert_eq!(projected.finding_id(), item.binding.stable_id);
     }
     let amounts = recommendations
@@ -1358,22 +1643,28 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
         .iter()
         .zip(amounts.iter())
         .map(|(recommendation, amount)| {
-            savings_input(
+            match savings_input(
                 &view,
                 &assessment,
                 recommendation,
                 amount.as_deref(),
                 "USD",
                 BillingPeriod::Monthly,
-            )
-            .unwrap_or_else(|_| panic!("correct GSI recommendation projection"))
-            .unwrap_or_else(|| panic!("priced GSI report row"))
+            ) {
+                Ok(Some(projected)) => projected,
+                Ok(None) => panic!("priced GSI report row"),
+                Err(_) => panic!("correct GSI recommendation projection"),
+            }
         })
         .collect::<Vec<_>>();
-    let safe = safe_report_with_consent(&view, true)
-        .unwrap_or_else(|_| panic!("consented GSI report view"));
-    let csv = encode_savings_csv(&view, &safe, &savings_inputs)
-        .unwrap_or_else(|_| panic!("both GSI savings rows"));
+    let safe = match safe_report_with_consent(&view, true) {
+        Ok(safe) => safe,
+        Err(_) => panic!("consented GSI report view"),
+    };
+    let csv = match encode_savings_csv(&view, &safe, &savings_inputs) {
+        Ok(csv) => csv,
+        Err(_) => panic!("both GSI savings rows"),
+    };
     assert_eq!(
         csv,
         format!(
@@ -2077,11 +2368,16 @@ fn scalar_rates_without_quote_authority_never_publish() {
 fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
     let rates = DynamoDbRates::resolved(10_000);
     let valid = table_input("tb-0commit123", 100);
-    let finding =
-        consumer::dynamodb_finding_for_input(&valid).unwrap_or_else(|_| panic!("bound finding"));
+    let finding = match consumer::dynamodb_finding_for_input(&valid) {
+        Ok(finding) => finding,
+        Err(_) => panic!("bound finding"),
+    };
     let keys = [valid.binding.resource.clone()];
     let findings = [&finding];
-    let view = consumer::view_for(&findings, &keys).unwrap_or_else(|_| panic!("bound view"));
+    let view = match consumer::view_for(&findings, &keys) {
+        Ok(view) => view,
+        Err(_) => panic!("bound view"),
+    };
 
     assert!(
         DynamoDbInput::from_finding(
@@ -2090,94 +2386,118 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
                 deployed_resource_digest: None,
                 ..valid.evidence
             },
-            view.findings()
-                .next()
-                .unwrap_or_else(|| panic!("current finding")),
+            match view.findings().next() {
+                Some(finding) => finding,
+                None => panic!("current finding"),
+            },
         )
         .is_none()
     );
-    let wrong_period_finding = consumer::dynamodb_finding_with_reference(
+    let wrong_period_finding = match consumer::dynamodb_finding_with_reference(
         CheckId::IdleProvisionedTable.as_str().as_bytes(),
         "tb-0commit123",
         b"cur://dynamodb",
         AmountBasis::Gross { usd_micros: 1 },
         valid.binding.evidence_reference,
         valid.binding.period + 1,
-    )
-    .unwrap_or_else(|_| panic!("finding with changed period"));
+    ) {
+        Ok(finding) => finding,
+        Err(_) => panic!("finding with changed period"),
+    };
     let wrong_period_findings = [&wrong_period_finding];
-    let wrong_period_view = consumer::view_for(&wrong_period_findings, &keys)
-        .unwrap_or_else(|_| panic!("changed-period view remains structurally valid"));
+    let wrong_period_view = match consumer::view_for(&wrong_period_findings, &keys) {
+        Ok(view) => view,
+        Err(_) => panic!("changed-period view remains structurally valid"),
+    };
+    let wrong_period_current = match wrong_period_view.findings().next() {
+        Some(finding) => finding,
+        None => panic!("changed-period finding"),
+    };
     assert!(
         DynamoDbInput::from_finding(
             CheckId::IdleProvisionedTable,
             valid.evidence,
-            wrong_period_view
-                .findings()
-                .next()
-                .unwrap_or_else(|| panic!("changed-period finding")),
+            wrong_period_current,
         )
         .is_none()
     );
     let mut foreign_evidence = valid.evidence;
+    let foreign_account = match AccountId::parse("999999999999") {
+        Ok(account) => account,
+        Err(_) => panic!("foreign account"),
+    };
     let foreign_resource = ResourceKey {
-        account: AccountId::parse("999999999999").unwrap_or_else(|_| panic!("foreign account")),
+        account: foreign_account,
         region: valid.binding.resource.region.clone(),
         kind: valid.binding.resource.kind.clone(),
         id: valid.binding.resource.id.clone(),
     };
     foreign_evidence.deployed_resource_digest = Some(*foreign_resource.digest().as_bytes());
-    let foreign_reference = evidence_reference(
+    let foreign_reference = match evidence_reference(
         &foreign_evidence,
         &foreign_resource,
         b"aws/999999999999",
         valid.binding.source.as_bytes(),
         valid.binding.period,
-    )
-    .unwrap_or_else(|| panic!("bound foreign finding commitment"));
-    let foreign_finding = Finding::new(
-        CheckId::IdleProvisionedTable.as_str().as_bytes(),
-        b"1",
-        b"tb-0commit123",
-        b"cur://dynamodb",
-        foreign_reference,
-        valid.binding.period,
-        Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/999999999999")
-                .unwrap_or_else(|_| panic!("foreign scope")),
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )
-        .unwrap_or_else(|_| panic!("valid foreign envelope")),
-    )
-    .unwrap_or_else(|_| panic!("foreign scoped finding"));
+    ) {
+        Some(reference) => reference,
+        None => panic!("bound foreign finding commitment"),
+    };
+    let foreign_context = match EvidenceContext::known(Eligibility::Eligible, b"aws/999999999999") {
+        Ok(context) => context,
+        Err(_) => panic!("foreign scope"),
+    };
+    let foreign_envelope = match Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: foreign_context,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    }) {
+        Ok(envelope) => envelope,
+        Err(_) => panic!("valid foreign envelope"),
+    };
+    let foreign_finding = match Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: CheckId::IdleProvisionedTable.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: b"tb-0commit123",
+        evidence_source: b"cur://dynamodb",
+        evidence_reference: foreign_reference,
+        period: valid.binding.period,
+        envelope: foreign_envelope,
+    }) {
+        Ok(finding) => finding,
+        Err(_) => panic!("foreign scoped finding"),
+    };
     let foreign_keys = [foreign_resource.clone()];
     let foreign_findings = [&foreign_finding];
-    let foreign_view = consumer::view_for(&foreign_findings, &foreign_keys)
-        .unwrap_or_else(|_| panic!("foreign view remains structurally valid"));
+    let foreign_view = match consumer::view_for(&foreign_findings, &foreign_keys) {
+        Ok(view) => view,
+        Err(_) => panic!("foreign view remains structurally valid"),
+    };
     assert!(
         DynamoDbInput::from_finding(
             CheckId::IdleProvisionedTable,
             valid.evidence,
-            foreign_view
-                .findings()
-                .next()
-                .unwrap_or_else(|| panic!("foreign current finding")),
+            match foreign_view.findings().next() {
+                Some(finding) => finding,
+                None => panic!("foreign current finding"),
+            },
         )
         .is_none()
     );
     let mut cross_resource = valid.clone();
     cross_resource.evidence.deployed_resource_digest = Some([99; 32]);
+    let current_finding = match view.findings().next() {
+        Some(finding) => finding,
+        None => panic!("current finding"),
+    };
     assert!(
         DynamoDbInput::from_finding(
             CheckId::IdleProvisionedTable,
             cross_resource.evidence,
-            view.findings()
-                .next()
-                .unwrap_or_else(|| panic!("current finding")),
+            current_finding,
         )
         .is_none()
     );
@@ -2219,12 +2539,16 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
         19,
         &mut active.evidence,
     );
-    let active_finding =
-        consumer::dynamodb_finding_for_input(&active).unwrap_or_else(|_| panic!("active finding"));
+    let active_finding = match consumer::dynamodb_finding_for_input(&active) {
+        Ok(finding) => finding,
+        Err(_) => panic!("active finding"),
+    };
     let active_keys = [active.binding.resource.clone()];
     let active_findings = [&active_finding];
-    let active_view = consumer::view_for(&active_findings, &active_keys)
-        .unwrap_or_else(|_| panic!("active view"));
+    let active_view = match consumer::view_for(&active_findings, &active_keys) {
+        Ok(view) => view,
+        Err(_) => panic!("active view"),
+    };
     let active_assessment = assess_dynamodb(&active_view, &request(vec![active], rates));
     assert!(active_assessment.publication().is_empty());
     assert!(current_recommendations(&active_view, &active_assessment).is_empty());
@@ -2246,8 +2570,10 @@ fn invalid_binding_never_reaches_publication() {
     let policy = DynamoDbPolicy::default_policy();
     let rates = DynamoDbRates::resolved(10_000);
     let mut input = table_input("tb-0ghost000", 100);
-    input.binding.resource = resource_key("AWS::DynamoDB::Table", "tb-0ghost000")
-        .unwrap_or_else(|_| panic!("resource key"));
+    input.binding.resource = match resource_key("AWS::DynamoDB::Table", "tb-0ghost000") {
+        Ok(resource) => resource,
+        Err(_) => panic!("resource key"),
+    };
     let request = DynamoDbRequest {
         inputs: vec![input],
         rates,

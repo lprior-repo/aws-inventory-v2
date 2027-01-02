@@ -8,148 +8,154 @@ use wbackup03::*;
 verus! {
 
 fn witness_stale_ami_accepted_actual_output() {
-    let result = classify_stale_ami_chain(
-        Observed::Known(20000 - 91),
-        Observed::Known(20000 - 91),
-        Observed::Known(false),
-        (Observed::Known(19316), Observed::Known(20000)),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami_chain(&StaleAmiChainInput {
+        chain: StaleAmiChainObservations {
+            newest_epoch_day: Observed::Known(20000 - 91),
+            window_start: Observed::Known(19316),
+            window_end: Observed::Known(20000),
+            chain_complete: Observed::Known(true),
+            chain_nonempty: Observed::Known(true),
+            protection: Observed::Known(ProtectionState::Unprotected),
+        },
+        newest_ami_creation_epoch_day: Observed::Known(20000 - 91),
+        live_launch_template_reference: Observed::Known(false),
+    });
     assert(result == CoreOutcome::Waste { age_days: 91 });
 }
 
 fn witness_stale_ami_adverse_actual_output() {
-    let result = classify_stale_ami_chain(
-        Observed::Known(20000 - 90),
-        Observed::Known(20000 - 90),
-        Observed::Known(false),
-        (Observed::Known(19316), Observed::Known(20000)),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami_chain(&StaleAmiChainInput {
+        chain: StaleAmiChainObservations {
+            newest_epoch_day: Observed::Known(20000 - 90),
+            window_start: Observed::Known(19316),
+            window_end: Observed::Known(20000),
+            chain_complete: Observed::Known(true),
+            chain_nonempty: Observed::Known(true),
+            protection: Observed::Known(ProtectionState::Unprotected),
+        },
+        newest_ami_creation_epoch_day: Observed::Known(20000 - 90),
+        live_launch_template_reference: Observed::Known(false),
+    });
     assert(result == CoreOutcome::BelowAgeThreshold { newest_age_days: 90 });
 }
 
 fn witness_stale_ami_original_accepted_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(20000 - 91),
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000 - 91),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::Waste { age_days: 91 });
 }
 
 fn witness_stale_ami_original_adverse_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(20000 - 90),
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000 - 90),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::BelowAgeThreshold { newest_age_days: 90 });
 }
 
 fn witness_stale_ami_empty_chain_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(20000),
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(false),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(false),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingNewestSnapshot);
 }
 
 fn witness_stale_ami_arithmetic_overflow_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(i64::MIN),
-        Observed::Known(0),
-        Observed::Known(i64::MAX),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(i64::MIN),
+        window_start: Observed::Known(0),
+        window_end: Observed::Known(i64::MAX),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::ArithmeticOverflow);
 }
 
 fn witness_stale_ami_short_lookback_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(20000 - 91),
-        Observed::Known(20000 - 90),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000 - 91),
+        window_start: Observed::Known(20000 - 90),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::IncompleteChainCoverage { window_end_epoch_day: 20000 });
 }
 
 fn witness_stale_ami_missing_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(20000 - 91),
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Missing,
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000 - 91),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Missing,
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingChainCompleteness);
-    let result = classify_stale_ami(
-        Observed::Missing,
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Missing,
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingNewestSnapshot);
-    let result = classify_stale_ami(
-        Observed::Known(20000 - 91),
-        Observed::Known(19316),
-        Observed::Missing,
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000 - 91),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Missing,
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingChainWindowEnd);
-    let result = classify_stale_ami(
-        Observed::Missing,
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Missing,
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingNewestSnapshot);
-    let result = classify_stale_ami(
-        Observed::Known(20000 - 91),
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Missing,
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000 - 91),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Missing,
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingChainEntries);
 }
 
 fn witness_stale_ami_incomplete_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(20000 - 91),
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Known(false),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000 - 91),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(false),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::IncompleteChainCoverage { window_end_epoch_day: 20000 });
 }
 
@@ -175,15 +181,15 @@ fn witness_duplicate_accepted_actual_output() {
         assert(duplicate_rule_pair_count_spec(input.0@, input.1@, input.2@) == (true, 2int));
     }
     assert(accepted_count.0 && accepted_count.1 == 2);
-    let classification = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(accepted_count.0),
-        Observed::Known(accepted_count.1),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let classification = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(accepted_count.0),
+        occurrence_count: Observed::Known(accepted_count.1),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(classification == CoreOutcome::Waste { age_days: 0 });
 }
 
@@ -324,38 +330,38 @@ fn witness_derive_mixed_active_inactive_counts() {
 }
 
 fn witness_duplicate_short_window_actual_output() {
-    let result = classify_duplicate_schedules(
-        Observed::Known(20000 - 29),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(20000 - 29),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::IncompletePlanCoverage { window_end_epoch_day: 20000 });
-    let result = classify_duplicate_schedules(
-        Observed::Missing,
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Missing,
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingPlanWindowStart);
 }
 
 fn witness_duplicate_adverse_actual_output() {
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(1),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(1),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::UniqueSchedule { occurrence_count: 1 });
 }
 
@@ -365,15 +371,15 @@ fn proof_duplicate_classifier_matches_spec() {
         vec![vec![100u8], vec![100u8]],
         vec![vec![101u8], vec![101u8]],
     );
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(derived.0),
-        Observed::Known(derived.1),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(derived.0),
+        occurrence_count: Observed::Known(derived.1),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == classify_duplicate_schedules_spec(
         Observed::Known(19_970i64),
         Observed::Known(20000),
@@ -431,126 +437,126 @@ fn witness_duplicate_nonmatching_actual_output() {
         assert(duplicate_rule_pair_count_spec(input.0@, input.1@, input.2@) == (false, 2int));
     }
     assert(!nonmatching_count.0 && nonmatching_count.1 == 2);
-    let classification = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(nonmatching_count.0),
-        Observed::Known(nonmatching_count.1),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let classification = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(nonmatching_count.0),
+        occurrence_count: Observed::Known(nonmatching_count.1),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(classification == CoreOutcome::DistinctScheduleValue);
 }
 
 fn witness_duplicate_missing_actual_output() {
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Missing,
-        Observed::Known(2),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Missing,
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingSchedulePairs);
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Missing,
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Missing,
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingBackupPlanWindowEnd);
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Missing,
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Missing,
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingBackupPlanEntries);
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Missing,
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Missing,
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingBackupPlanSchedules);
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Missing,
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Missing,
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingSchedulePairs);
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Partial,
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Partial,
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingSchedulePairs);
 }
 
 fn witness_duplicate_incomplete_actual_output() {
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(false),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(false),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::IncompletePlanCoverage { window_end_epoch_day: 20000 });
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(false),
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(false),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::IncompleteScheduleCoverage { window_end_epoch_day: 20000 });
 }
 
 fn witness_active_counterexample_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(20001),
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20001),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::InvalidObservation {
         newest_epoch_day: 20001,
         lookback_epoch_day: 19316,
     });
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(0),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(0),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::InvalidObservation {
         newest_epoch_day: 0,
         lookback_epoch_day: 1,
@@ -558,78 +564,78 @@ fn witness_active_counterexample_actual_output() {
 }
 
 fn witness_protection_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(20000 - 90 - 1),
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::LegalHold),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000 - 90 - 1),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::LegalHold),
+    });
     assert(result == CoreOutcome::ExclusionProtected { state: ProtectionState::LegalHold });
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Known(ProtectionState::RetainedPolicy),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::RetainedPolicy),
+    });
     assert(result == CoreOutcome::ExclusionProtected { state: ProtectionState::RetainedPolicy });
 }
 
 fn witness_missing_interval_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(20000 - 91),
-        Observed::Known(19316),
-        Observed::Missing,
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000 - 91),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Missing,
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingChainWindowEnd);
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Missing,
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Missing,
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingBackupPlanWindowEnd);
-    let result = classify_duplicate_schedules(
-        Observed::Missing,
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Known(ProtectionState::Unprotected),
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Missing,
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Known(ProtectionState::Unprotected),
+    });
     assert(result == CoreOutcome::MissingPlanWindowStart);
 }
 
 fn witness_missing_protection_actual_output() {
-    let result = classify_stale_ami(
-        Observed::Known(20000 - 91),
-        Observed::Known(19316),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Missing,
-    );
+    let result = classify_stale_ami(&StaleAmiChainObservations {
+        newest_epoch_day: Observed::Known(20000 - 91),
+        window_start: Observed::Known(19316),
+        window_end: Observed::Known(20000),
+        chain_complete: Observed::Known(true),
+        chain_nonempty: Observed::Known(true),
+        protection: Observed::Missing,
+    });
     assert(result == CoreOutcome::MissingProtectionState);
-    let result = classify_duplicate_schedules(
-        Observed::Known(19_970i64),
-        Observed::Known(20000),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(true),
-        Observed::Known(2),
-        Observed::Partial,
-    );
+    let result = classify_duplicate_schedules(&DuplicateScheduleObservations {
+        window_start: Observed::Known(19_970i64),
+        window_end: Observed::Known(20000),
+        entries_complete: Observed::Known(true),
+        schedules_complete: Observed::Known(true),
+        schedule_value: Observed::Known(true),
+        occurrence_count: Observed::Known(2),
+        protection: Observed::Partial,
+    });
     assert(result == CoreOutcome::MissingProtectionState);
 }
 

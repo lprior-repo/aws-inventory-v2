@@ -1,12 +1,13 @@
 use super::{
-    QuotaForecast, QuotaForecastPairing, QuotaUsageObservation, forecast_quota_exhaustion,
+    QuotaForecast, QuotaForecastInput, QuotaForecastPairing, QuotaPeriod, QuotaUsageObservation,
+    QuotaUsageObservationInput, forecast_quota_exhaustion,
 };
 use crate::evidence::fact::CoverageClass;
 use crate::ops::quota_usage_window::QuotaUsagePoint;
 use crate::ops::quota_value::{
     QuotaCode, QuotaQuantity, QuotaSnapshotRecord, QuotaUnit, QuotaValue, parse_quota_value,
 };
-use inventory_core::inventory::{AccountId, Region};
+use inventory_core::inventory::{AccountId, Region, ServiceId};
 use time::OffsetDateTime;
 
 fn timestamp(seconds: i64) -> Option<OffsetDateTime> {
@@ -25,6 +26,14 @@ fn quota(limit: &str) -> Option<QuotaValue> {
     .ok()
 }
 
+fn forecast_input(quota: &QuotaValue) -> Option<QuotaForecastInput<'_>> {
+    Some(QuotaForecastInput::new(
+        quota,
+        ServiceId::parse("ec2").ok()?,
+        QuotaPeriod::parse("2026-12").ok()?,
+    ))
+}
+
 fn evaluate(
     quota: Option<&QuotaValue>,
     observations: &[QuotaUsageObservation],
@@ -41,8 +50,13 @@ fn evaluate_with_coverage(
     end: i64,
     coverage: CoverageClass,
 ) -> Option<QuotaForecast> {
-    let pairing = quota
-        .map(|quota| QuotaForecastPairing::new(quota, observations))
+    let input = match quota {
+        Some(quota) => Some(forecast_input(quota)?),
+        None => None,
+    };
+    let pairing = input
+        .as_ref()
+        .map(|input| QuotaForecastPairing::new(input, observations))
         .transpose()
         .ok()?;
     forecast_quota_exhaustion(
@@ -55,13 +69,15 @@ fn evaluate_with_coverage(
 }
 
 fn point(seconds: i64, usage: &str) -> Option<QuotaUsageObservation> {
-    Some(QuotaUsageObservation::new(
-        AccountId::parse("123456789012").ok()?,
-        Region::parse("us-west-2").ok()?,
-        QuotaCode::parse("L-1").ok()?,
-        QuotaUnit::parse("Count").ok()?,
-        QuotaUsagePoint::new(timestamp(seconds)?, Some(QuotaQuantity::parse(usage).ok()?)),
-    ))
+    Some(QuotaUsageObservation::new(QuotaUsageObservationInput {
+        account: AccountId::parse("123456789012").ok()?,
+        region: Region::parse("us-west-2").ok()?,
+        code: QuotaCode::parse("L-1").ok()?,
+        unit: QuotaUnit::parse("Count").ok()?,
+        service: ServiceId::parse("ec2").ok()?,
+        period: QuotaPeriod::parse("2026-12").ok()?,
+        point: QuotaUsagePoint::new(timestamp(seconds)?, Some(QuotaQuantity::parse(usage).ok()?)),
+    }))
 }
 
 #[kani::proof]
@@ -149,13 +165,15 @@ fn unknown_usage_and_nonfresh_coverage_do_not_become_zero_or_forecast() {
 
     let incomplete = [
         point(10, "40").unwrap(),
-        QuotaUsageObservation::new(
-            AccountId::parse("123456789012").unwrap(),
-            Region::parse("us-west-2").unwrap(),
-            QuotaCode::parse("L-1").unwrap(),
-            QuotaUnit::parse("Count").unwrap(),
-            QuotaUsagePoint::new(timestamp(11).unwrap(), None),
-        ),
+        QuotaUsageObservation::new(QuotaUsageObservationInput {
+            account: AccountId::parse("123456789012").unwrap(),
+            region: Region::parse("us-west-2").unwrap(),
+            code: QuotaCode::parse("L-1").unwrap(),
+            unit: QuotaUnit::parse("Count").unwrap(),
+            service: ServiceId::parse("ec2").unwrap(),
+            period: QuotaPeriod::parse("2026-12").unwrap(),
+            point: QuotaUsagePoint::new(timestamp(11).unwrap(), None),
+        }),
     ];
     assert_eq!(
         evaluate(quota.as_ref(), &incomplete, 10, 11),
@@ -194,7 +212,15 @@ fn adjacent_decimal_values_forecast_and_invalid_values_remain_unknown() {
     kani::cover!(invalid_usage.is_none(), "over-precision usage is rejected");
     let incomplete = [
         point(100, "0.000001").unwrap(),
-        QuotaUsagePoint::new(timestamp(101).unwrap(), None),
+        QuotaUsageObservation::new(QuotaUsageObservationInput {
+            account: AccountId::parse("123456789012").unwrap(),
+            region: Region::parse("us-west-2").unwrap(),
+            code: QuotaCode::parse("L-1").unwrap(),
+            unit: QuotaUnit::parse("Count").unwrap(),
+            service: ServiceId::parse("ec2").unwrap(),
+            period: QuotaPeriod::parse("2026-12").unwrap(),
+            point: QuotaUsagePoint::new(timestamp(101).unwrap(), None),
+        }),
     ];
     assert_eq!(
         evaluate(quota.as_ref(), &incomplete, 100, 101),

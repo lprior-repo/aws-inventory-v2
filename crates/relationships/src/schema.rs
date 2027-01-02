@@ -148,10 +148,10 @@ fn service_of(kind: &str) -> &str {
     if kind.starts_with(crate::tags::TAG_KIND_PREFIX) {
         return "Tags";
     }
-    kind.strip_prefix("AWS::ApiOnly::").map_or_else(
-        || kind.split("::").nth(1).unwrap_or(""),
-        |rest| rest.split("::").next().unwrap_or(""),
-    )
+    match kind.strip_prefix("AWS::ApiOnly::") {
+        Some(rest) => rest.split("::").next().unwrap_or(""),
+        None => kind.split("::").nth(1).unwrap_or(""),
+    }
 }
 
 #[cfg(test)]

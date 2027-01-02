@@ -10,7 +10,8 @@ use std::fmt::Display;
 pub(super) const MAX_INPUT_BYTES: u64 = 64 * 1024 * 1024;
 
 pub(super) fn validate_input_size(byte_len: usize, source: impl Display) -> Result<()> {
-    if u64::try_from(byte_len).unwrap_or(u64::MAX) > MAX_INPUT_BYTES {
+    let converted_len = u64::try_from(byte_len).unwrap_or(u64::MAX);
+    if converted_len > MAX_INPUT_BYTES {
         bail!("{source} is larger than 64 MiB");
     }
     Ok(())

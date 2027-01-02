@@ -2,6 +2,13 @@ use super::INDEXED_CLAIM_LIMIT;
 use crate::inventory::{StoreError, SweepId, WorkLease};
 use sqlx::{Postgres, Row, Transaction};
 
+#[derive(Clone, Copy)]
+pub(super) struct ClaimRowOptions {
+    pub(super) lease_ms: i64,
+    pub(super) limit: i64,
+    pub(super) with_depth: bool,
+}
+
 macro_rules! standalone_claim_query {
     ($filter:literal,$depth:literal) => {
         concat!(
@@ -76,10 +83,13 @@ const BULK_WITH_DEPTH: &str = standalone_claim!("", true);
 pub(super) async fn standalone_rows(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
-    lease_ms: i64,
-    limit: i64,
-    with_depth: bool,
+    options: &ClaimRowOptions,
 ) -> Result<(Vec<WorkLease>, Option<u64>), StoreError> {
+    let ClaimRowOptions {
+        lease_ms,
+        limit,
+        with_depth,
+    } = *options;
     let statement = match (limit <= INDEXED_CLAIM_LIMIT, with_depth) {
         (true, false) => STANDALONE_CLAIM,
         (false, false) => STANDALONE_CLAIM_BULK,

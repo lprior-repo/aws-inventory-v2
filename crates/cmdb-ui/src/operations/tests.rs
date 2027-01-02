@@ -34,7 +34,11 @@ fn report(view: QueueView, rows: usize, matching: u64, total: u64) -> Operations
             setup_required: 0,
             access_denied: 0,
             rows: vec![row("inaccessible"); rows],
-            truncated: matching > u64::try_from(rows).unwrap_or(u64::MAX),
+            truncated: matching
+                > match u64::try_from(rows) {
+                    Ok(rows) => rows,
+                    Err(_) => u64::MAX,
+                },
         },
         counts: DatabaseCounts::default(),
         lod: LodSummary::default(),
@@ -94,13 +98,13 @@ fn outcome_breakdown_covers_each_stored_outcome() {
         failed: 5,
         unobserved: 6,
     };
-    assert_eq!(outcome_count(counts, OutcomeFilter::Complete), 1);
-    assert_eq!(outcome_count(counts, OutcomeFilter::Partial), 2);
-    assert_eq!(outcome_count(counts, OutcomeFilter::Inaccessible), 3);
-    assert_eq!(outcome_count(counts, OutcomeFilter::Unsupported), 4);
-    assert_eq!(outcome_count(counts, OutcomeFilter::Failed), 5);
-    assert_eq!(outcome_count(counts, OutcomeFilter::Unobserved), 6);
-    assert_eq!(outcome_count(counts, OutcomeFilter::All), 0);
+    assert_eq!(outcome_count(&counts, OutcomeFilter::Complete), 1);
+    assert_eq!(outcome_count(&counts, OutcomeFilter::Partial), 2);
+    assert_eq!(outcome_count(&counts, OutcomeFilter::Inaccessible), 3);
+    assert_eq!(outcome_count(&counts, OutcomeFilter::Unsupported), 4);
+    assert_eq!(outcome_count(&counts, OutcomeFilter::Failed), 5);
+    assert_eq!(outcome_count(&counts, OutcomeFilter::Unobserved), 6);
+    assert_eq!(outcome_count(&counts, OutcomeFilter::All), 0);
 }
 
 #[test]
@@ -1216,8 +1220,10 @@ fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_retur
 }
 
 fn first_result<T>(worker: &OperationsWorker, job: impl FnOnce(ResultEvent) -> T) -> TestResult<T> {
-    let deadline = std::time::Instant::now() + REPORT_TIMEOUT + Duration::from_secs(5);
-    loop {
+    let interval = Duration::from_millis(5);
+    let timeout = REPORT_TIMEOUT + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + timeout;
+    for _ in 0..poll_budget(timeout, interval) {
         let Ok(event) = worker.try_result() else {
             return Err("the worker stopped before sending a result".into());
         };
@@ -1225,11 +1231,16 @@ fn first_result<T>(worker: &OperationsWorker, job: impl FnOnce(ResultEvent) -> T
             if std::time::Instant::now() >= deadline {
                 return Err("the worker sent no result before the report timeout".into());
             }
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(interval);
             continue;
         };
         return Ok(job(present_event));
     }
+    Err("the worker sent no result before the report timeout".into())
+}
+
+fn poll_budget(timeout: Duration, interval: Duration) -> u128 {
+    timeout.as_millis() / interval.as_millis() + 2
 }
 
 #[test]
@@ -1254,8 +1265,10 @@ fn given_a_stack_size_the_system_allows_when_a_refresh_is_queued_then_the_worker
 
 fn accept_worker(listener: &std::net::TcpListener) -> TestResult<std::net::TcpStream> {
     listener.set_nonblocking(true)?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
+    let interval = Duration::from_millis(5);
+    let timeout = Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + timeout;
+    for _ in 0..poll_budget(timeout, interval) {
         match listener.accept() {
             Ok((stream, _peer)) => return Ok(stream),
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
@@ -1264,8 +1277,9 @@ fn accept_worker(listener: &std::net::TcpListener) -> TestResult<std::net::TcpSt
         if std::time::Instant::now() >= deadline {
             return Err("the worker did not connect within 5 seconds".into());
         }
-        std::thread::sleep(Duration::from_millis(5));
+        std::thread::sleep(interval);
     }
+    Err("the worker did not connect within 5 seconds".into())
 }
 
 #[test]

@@ -87,11 +87,13 @@ fn build_types(
             let name = format!("AWS::{service}::{resource}");
             types.push(type_row(
                 archive,
-                &name,
-                service,
-                resource,
-                added_names,
-                global,
+                TypeInput {
+                    name: &name,
+                    service,
+                    resource,
+                    added_names,
+                    global,
+                },
             )?);
             tally(&mut counts, service);
         }
@@ -99,26 +101,28 @@ fn build_types(
     Ok((types, counts))
 }
 
-fn type_row(
-    archive: &Archive,
-    name: &str,
-    service: &str,
-    resource: &str,
-    added_names: &BTreeSet<String>,
-    global: &BTreeSet<String>,
-) -> Result<Json, HarnessError> {
+struct TypeInput<'a> {
+    name: &'a str,
+    service: &'a str,
+    resource: &'a str,
+    added_names: &'a BTreeSet<String>,
+    global: &'a BTreeSet<String>,
+}
+
+fn type_row(archive: &Archive, input: TypeInput<'_>) -> Result<Json, HarnessError> {
     let entry = archive
-        .get(name)
-        .ok_or_else(|| HarnessError::invalid(format!("schema archive lacks {name}")))?;
-    let is_new = added_names.contains(name);
+        .get(input.name)
+        .ok_or_else(|| HarnessError::invalid(format!("schema archive lacks {}", input.name)))?;
     descriptor(
-        service,
-        resource,
-        name,
-        entry,
+        super::descriptor::DescriptorInput {
+            service: input.service,
+            resource: input.resource,
+            name: input.name,
+            entry,
+            is_new: input.added_names.contains(input.name),
+            global: input.global,
+        },
         &entry.schema,
-        is_new,
-        global,
     )
 }
 

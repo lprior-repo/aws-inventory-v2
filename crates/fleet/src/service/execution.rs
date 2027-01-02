@@ -1,12 +1,12 @@
 use inventory_control::{
-    Claim, ClaimProgress, ControlStore, Error, JobState, Lease, Report, Result, ServerSignals,
+    Claim, ClaimProgress, ControlStore, Error, JobState, Lease, Report, Result,
 };
 use inventory_fleet_core::{FleetPlan, Shard};
 use serde::Serialize;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use super::{ServiceSummary, monitor};
+use super::{ServiceContext, ServiceSummary, monitor};
 use crate::PgRunner;
 
 #[derive(Serialize)]
@@ -26,11 +26,14 @@ pub(super) async fn jobs(
     plan: &FleetPlan,
     shard: Shard,
     runner: &PgRunner<'_, '_>,
-    store: &ControlStore,
-    lease: &Lease,
-    signals: &ServerSignals,
-    abort: &CancellationToken,
+    context: &ServiceContext<'_>,
 ) -> Result<ServiceSummary> {
+    let ServiceContext {
+        store,
+        lease,
+        signals,
+        abort,
+    } = context;
     let mut summary = ServiceSummary::default();
     loop {
         if abort.is_cancelled() || signals.draining.is_cancelled() {
@@ -101,7 +104,46 @@ async fn execute(
         abort.cancel();
         return Err(Error::Protocol("database writer barrier failed"));
     }
-    let (state, code, report) = match result {
+    let (state, code, report) = report_result(
+        store,
+        claim,
+        ExecutionOutput {
+            runner,
+            result,
+            cancelled,
+            transport_before,
+            writer_before,
+        },
+    );
+    Ok(monitor::bounded(
+        store,
+        store.finish(lease, claim, state, code, report.as_ref()),
+    )
+    .await?
+    .state)
+}
+
+struct ExecutionOutput<'a, 'runner, 'catalog> {
+    runner: &'a PgRunner<'runner, 'catalog>,
+    result: std::result::Result<crate::FleetReport, crate::ParallelError>,
+    cancelled: bool,
+    transport_before: crate::TransportReport,
+    writer_before: Option<inventory_writer::WriterStats>,
+}
+
+fn report_result(
+    store: &ControlStore,
+    claim: &Claim,
+    output: ExecutionOutput<'_, '_, '_>,
+) -> (JobState, Option<&'static str>, Option<Report>) {
+    let ExecutionOutput {
+        runner,
+        result,
+        cancelled,
+        transport_before,
+        writer_before,
+    } = output;
+    match result {
         Ok(mut fleet) => {
             let state = successful_state(fleet.complete, cancelled);
             fleet.transport = None;
@@ -126,13 +168,7 @@ async fn execute(
             tracing::warn!(%error,"warm fleet execution failed");
             (JobState::Failed, Some("fleet_execution"), None)
         }
-    };
-    Ok(monitor::bounded(
-        store,
-        store.finish(lease, claim, state, code, report.as_ref()),
-    )
-    .await?
-    .state)
+    }
 }
 
 fn encode_report(

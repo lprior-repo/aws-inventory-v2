@@ -291,7 +291,7 @@ pub fn classify_absence(query: AbsenceQuery<'_, '_, '_>) -> AbsenceDecision {
     let Some(deployment) = present_absence.deployment else {
         return AbsenceDecision::Unknown(AbsenceReason::MissingDeployment);
     };
-    match validate_absence(ValidationEvidence {
+    let evidence = ValidationEvidence {
         resource,
         observation,
         expected_scope,
@@ -299,14 +299,15 @@ pub fn classify_absence(query: AbsenceQuery<'_, '_, '_>) -> AbsenceDecision {
         absence: present_absence,
         deployment,
         freshness,
-    }) {
+    };
+    match validate_absence(&evidence) {
         Ok(()) if observation.tags().is_empty() => AbsenceDecision::Permit,
         Ok(()) => AbsenceDecision::Unknown(AbsenceReason::ObservationMismatch),
         Err(reason) => AbsenceDecision::Unknown(reason),
     }
 }
 
-fn validate_absence(evidence: ValidationEvidence<'_, '_, '_>) -> Result<(), AbsenceReason> {
+fn validate_absence(evidence: &ValidationEvidence<'_, '_, '_>) -> Result<(), AbsenceReason> {
     let ValidationEvidence {
         resource,
         observation,

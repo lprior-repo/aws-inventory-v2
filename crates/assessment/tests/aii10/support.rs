@@ -6,7 +6,9 @@
 use std::error::Error;
 
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
-use inventory_assessment::snapshot::s05::{Endpoint, Reference};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 #[path = "../ais05/support.rs"]
 pub(crate) mod edge_support;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -22,18 +24,15 @@ pub(crate) fn with_unverified_graph<T>(
     let source = Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", "owner")?;
     let target = Endpoint::new("123456789012", "us-east-1", KIND, target_id)?;
     let reference = Reference::new(
-        target.account(),
-        target.region(),
-        target.kind(),
+        &ReferenceScope::new(target.account(), target.region(), target.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         target.id(),
         &[KIND],
     )?;
-    let edge = inventory_assessment::snapshot::s05::ReferenceOutcome::resolved(
+    let edge = ReferenceOutcome::resolved(
         source,
-        "owns",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("owns", EdgeSource::ReviewedRule),
         reference,
         target,
         EVIDENCE,
@@ -65,18 +64,22 @@ pub(crate) fn with_two_endpoint_graph<T>(
         second.2,
     )?;
     let first_reference = Reference::new(
-        first_target.account(),
-        first_target.region(),
-        first_target.kind(),
+        &ReferenceScope::new(
+            first_target.account(),
+            first_target.region(),
+            first_target.kind(),
+        ),
         RelationTargetMode::CanonicalId,
         &[],
         first_target.id(),
         &[KIND],
     )?;
     let second_reference = Reference::new(
-        second_target.account(),
-        second_target.region(),
-        second_target.kind(),
+        &ReferenceScope::new(
+            second_target.account(),
+            second_target.region(),
+            second_target.kind(),
+        ),
         RelationTargetMode::CanonicalId,
         &[],
         second_target.id(),
@@ -139,18 +142,14 @@ pub(crate) fn with_cross_kind_graph<T>(
     let instance_kind = "aws::ec2::Instance";
     let instance = Endpoint::new(account.as_str(), region.as_str(), instance_kind, "bucket-1")?;
     let bucket_reference = Reference::new(
-        bucket.account(),
-        bucket.region(),
-        bucket.kind(),
+        &ReferenceScope::new(bucket.account(), bucket.region(), bucket.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         bucket.id(),
         &[KIND],
     )?;
     let instance_reference = Reference::new(
-        instance.account(),
-        instance.region(),
-        instance.kind(),
+        &ReferenceScope::new(instance.account(), instance.region(), instance.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         instance.id(),
@@ -208,9 +207,7 @@ pub(crate) fn with_verified_graph_of_kind<T>(
     )?;
     let target = Endpoint::new(account.as_str(), region.as_str(), kind, target_id)?;
     let reference = Reference::new(
-        target.account(),
-        target.region(),
-        target.kind(),
+        &ReferenceScope::new(target.account(), target.region(), target.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         target.id(),

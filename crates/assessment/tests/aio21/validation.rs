@@ -1,5 +1,6 @@
 use super::support::*;
 use super::*;
+use inventory_assessment::snapshot::s05::ReferenceRelation;
 
 #[test]
 fn invalid_capacity_measure_does_not_contaminate_its_sibling_measure() -> Result<(), Box<dyn Error>>
@@ -193,12 +194,10 @@ fn verified_typed_relationships_retain_provenance_and_ambiguous_claims_stay_unre
     let target_ref = target_reference(target_endpoint, "vpc-target")?;
     let relationship = ReferenceOutcome::resolved_with_evidence(
         source_endpoint,
-        "uses",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("uses", EdgeSource::ReviewedRule),
         target_ref,
         target_endpoint,
-        &census,
-        EVIDENCE_KEYS,
+        &(&census, EVIDENCE_KEYS),
     )?;
     let relationships = [relationship];
     let complete_outcome = [ScopeOutcome::Complete];
@@ -239,8 +238,7 @@ fn verified_typed_relationships_retain_provenance_and_ambiguous_claims_stay_unre
 
     let unresolved = ReferenceOutcome::unresolved(
         source_endpoint,
-        "uses",
-        EdgeSource::Model,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
         target_reference(target_endpoint, "vpc-target")?,
         EVIDENCE_KEYS,
     )?;
@@ -306,12 +304,10 @@ fn verified_typed_relationships_retain_provenance_and_ambiguous_claims_stay_unre
 
     let ambiguous = ReferenceOutcome::ambiguous_with_evidence(
         source_endpoint,
-        "uses",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("uses", EdgeSource::ReviewedRule),
         ambiguous_target_reference(target_endpoint, "vpc-shared")?,
         &[target_endpoint, alternate_endpoint],
-        &census,
-        EVIDENCE_KEYS,
+        &(&census, EVIDENCE_KEYS),
     )?;
     let ambiguous_result = derive_capacity_inventory_with_census(
         std::slice::from_ref(observations.first().ok_or("missing capacity observation")?),

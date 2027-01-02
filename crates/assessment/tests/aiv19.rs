@@ -24,7 +24,9 @@ use inventory_assessment::maps::svg::{
     MAX_SVG_EDGES, MAX_SVG_LABEL_BYTES, MAX_SVG_NODES, MAX_SVG_OUTPUT_BYTES, RenderError,
     RenderLimits, render_svg,
 };
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 #[path = "ais05/support.rs"]
 mod svg_test_support;
@@ -81,9 +83,7 @@ fn edge<'a>(
     let from = endpoint(source)?;
     let to = endpoint(target)?;
     let reference = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
         RelationTargetMode::SelectedFields,
         &[101],
         target,
@@ -106,12 +106,9 @@ fn unresolved<'a>(
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     ReferenceOutcome::unresolved(
         endpoint(source)?,
-        relation,
-        EdgeSource::Model,
+        &ReferenceRelation::new(relation, EdgeSource::Model),
         Reference::new(
-            "123456789012",
-            "us-east-1",
-            "aws::ec2::instance",
+            &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
             RelationTargetMode::SelectedRootText,
             &[],
             target,
@@ -123,25 +120,25 @@ fn unresolved<'a>(
 
 fn finding(period: u64) -> Result<Finding, inventory_assessment::evidence::fact::FactError> {
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Partial,
-        ReasonCode::PartialCoverage,
-        123_456 + period,
-        901,
-        AmountBasis::Incremental {
+        coverage_class: CoverageClass::Partial,
+        reason_code: ReasonCode::PartialCoverage,
+        observed_at_ms: 123_456 + period,
+        confidence_permille: 901,
+        amount_basis: AmountBasis::Incremental {
             usd_micros: 230_000,
         },
-    )?;
-    Finding::new(
-        b"map<&>rule\"",
-        b"v\"1",
-        b"subject<&>\"",
-        b"snapshot<&>",
-        EvidenceReference::from_bytes(Sha256::digest(b"svg evidence").into()),
+    })?;
+    Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: b"map<&>rule\"",
+        rule_version: b"v\"1",
+        subject_key: b"subject<&>\"",
+        evidence_source: b"snapshot<&>",
+        evidence_reference: EvidenceReference::from_bytes(Sha256::digest(b"svg evidence").into()),
         period,
         envelope,
-    )
+    })
 }
 
 fn graph<'a>(
@@ -696,9 +693,7 @@ fn long_evidence_key_fixture()
         "links",
         EdgeSource::ReviewedRule,
         Reference::new(
-            "123456789012",
-            "us-east-1",
-            "aws::ec2::instance",
+            &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
             RelationTargetMode::SelectedFields,
             &[101],
             "source",
@@ -765,25 +760,27 @@ fn full_utf8_finding_fields_are_readable_and_fit_their_card()
     let version = vec![b'v'; 64];
     let subject = "界".repeat(80);
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Partial,
-        ReasonCode::PartialCoverage,
-        42,
-        901,
-        AmountBasis::Incremental {
+        coverage_class: CoverageClass::Partial,
+        reason_code: ReasonCode::PartialCoverage,
+        observed_at_ms: 42,
+        confidence_permille: 901,
+        amount_basis: AmountBasis::Incremental {
             usd_micros: 230_000,
         },
-    )?;
-    let finding = Finding::new(
-        &rule,
-        &version,
-        subject.as_bytes(),
-        b"source",
-        EvidenceReference::from_bytes(Sha256::digest(subject.as_bytes()).into()),
-        202612,
+    })?;
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: &rule,
+        rule_version: &version,
+        subject_key: subject.as_bytes(),
+        evidence_source: b"source",
+        evidence_reference: EvidenceReference::from_bytes(
+            Sha256::digest(subject.as_bytes()).into(),
+        ),
+        period: 202612,
         envelope,
-    )?;
+    })?;
     let graph = graph(
         &[],
         &[],
@@ -855,10 +852,23 @@ proptest! {
     fn finding_card_grows_to_fit_long_unicode_subject(raw in "[a-zA-Z0-9<&>\"']{1,48}") {
         let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let envelope = Envelope::new(context, CoverageClass::Partial, ReasonCode::PartialCoverage, 100, 901,
-            AmountBasis::Incremental { usd_micros: 230_000 }).map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let finding = Finding::new(b"rule", b"version", raw.as_bytes(), b"source",
-            EvidenceReference::from_bytes(Sha256::digest(raw.as_bytes()).into()), 202601, envelope)
+        let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context,
+            coverage_class: CoverageClass::Partial,
+            reason_code: ReasonCode::PartialCoverage,
+            observed_at_ms: 100,
+            confidence_permille: 901,
+            amount_basis: AmountBasis::Incremental { usd_micros: 230_000 },
+        }).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"rule",
+            rule_version: b"version",
+            subject_key: raw.as_bytes(),
+            evidence_source: b"source",
+            evidence_reference: EvidenceReference::from_bytes(Sha256::digest(raw.as_bytes()).into()),
+            period: 202601,
+            envelope,
+        })
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let graph = graph(&[], &[], std::slice::from_ref(&finding), SnapshotCoverage::Complete)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;

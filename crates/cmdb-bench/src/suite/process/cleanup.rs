@@ -141,66 +141,27 @@ fn registered_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<BTree
 }
 
 fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
-    let mut states = BTreeMap::new();
-    let mut issue = None;
     let ledger = scratch.join("db-names");
-    if ledger.is_file() {
-        let bytes = super::super::report::read_bounded(&ledger, 65_536)?;
-        let text = match std::str::from_utf8(&bytes) {
-            Ok(text) => text,
-            Err(error) => {
-                let valid = error.valid_up_to();
-                issue = Some(
-                    format!("database ledger contains invalid trailing bytes at {valid}").into(),
-                );
-                let prefix = bytes
-                    .get(..valid)
-                    .ok_or("invalid UTF-8 prefix boundary in database ledger")?;
-                std::str::from_utf8(prefix)?
-            }
-        };
-        for (index, line) in text.split_inclusive('\n').enumerate() {
-            if index >= 440 {
-                issue = Some("database ledger event limit exceeded; cleanup was truncated".into());
-                break;
-            }
-            let Some(present_line) = line.strip_suffix('\n') else {
-                issue = Some("database ledger ended with an incomplete record".into());
-                break;
-            };
-            let Some((state, name)) = present_line.split_once('\t') else {
-                issue = Some(
-                    "database ledger contains an unconfirmed legacy entry; refusing cleanup".into(),
-                );
-                break;
-            };
-            let inner_state = match state {
-                "pending" => Ownership::Pending,
-                "owned" => Ownership::Owned,
-                _ => {
-                    issue = Some("database ledger contains an unknown ownership state".into());
-                    break;
-                }
-            };
-            if !owns(name, pid, started) {
-                issue =
-                    Some("refusing cleanup of a database outside this worker's ownership".into());
-                break;
-            }
-            if inner_state == Ownership::Owned && states.get(name) != Some(&Ownership::Pending) {
-                issue =
-                    Some("database ledger confirmed a name without a pending registration".into());
-                break;
-            }
-            if states.len() >= 220 && !states.contains_key(name) {
-                issue = Some("worker database count exceeded sample limit".into());
-                break;
-            }
-            states.insert(name.to_owned(), inner_state);
-        }
+    if !ledger.is_file() {
+        return Ok(Ledger::default());
     }
+    let bytes = super::super::report::read_bounded(&ledger, 65_536)?;
+    let (text, utf8_issue) = match std::str::from_utf8(&bytes) {
+        Ok(text) => (text, None),
+        Err(error) => {
+            let valid = error.valid_up_to();
+            let prefix = bytes
+                .get(..valid)
+                .ok_or("invalid UTF-8 prefix boundary in database ledger")?;
+            (
+                std::str::from_utf8(prefix)?,
+                Some(format!("database ledger contains invalid trailing bytes at {valid}").into()),
+            )
+        }
+    };
+    let (states, record_issue) = parse_ledger(text, pid, started);
     let mut next_ledger = Ledger {
-        issue,
+        issue: record_issue.or(utf8_issue),
         ..Ledger::default()
     };
     for (name, state) in states {
@@ -211,6 +172,54 @@ fn ledger_names(scratch: &Path, pid: u32, started: u64) -> SuiteResult<Ledger> {
         }
     }
     Ok(next_ledger)
+}
+
+fn parse_ledger(text: &str, pid: u32, started: u64) -> (BTreeMap<String, Ownership>, LedgerIssue) {
+    let mut states = BTreeMap::new();
+    let mut issue = None;
+    for (index, line) in text.split_inclusive('\n').enumerate() {
+        if index >= 440 {
+            issue = Some("database ledger event limit exceeded; cleanup was truncated".into());
+            break;
+        }
+        if let Some(entry_issue) = ledger_entry(&mut states, line, pid, started) {
+            issue = Some(entry_issue);
+            break;
+        }
+    }
+    (states, issue)
+}
+
+fn ledger_entry(
+    states: &mut BTreeMap<String, Ownership>,
+    line: &str,
+    pid: u32,
+    started: u64,
+) -> LedgerIssue {
+    let Some(present_line) = line.strip_suffix('\n') else {
+        return Some("database ledger ended with an incomplete record".into());
+    };
+    let Some((state, name)) = present_line.split_once('\t') else {
+        return Some(
+            "database ledger contains an unconfirmed legacy entry; refusing cleanup".into(),
+        );
+    };
+    let inner_state = match state {
+        "pending" => Ownership::Pending,
+        "owned" => Ownership::Owned,
+        _ => return Some("database ledger contains an unknown ownership state".into()),
+    };
+    if !owns(name, pid, started) {
+        return Some("refusing cleanup of a database outside this worker's ownership".into());
+    }
+    if inner_state == Ownership::Owned && states.get(name) != Some(&Ownership::Pending) {
+        return Some("database ledger confirmed a name without a pending registration".into());
+    }
+    if states.len() >= 220 && !states.contains_key(name) {
+        return Some("worker database count exceeded sample limit".into());
+    }
+    states.insert(name.to_owned(), inner_state);
+    None
 }
 
 async fn settle_registered(connection: &mut PgConnection, ledger: &Ledger) -> SuiteResult {

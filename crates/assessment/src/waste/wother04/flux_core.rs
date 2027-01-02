@@ -17,14 +17,15 @@ pub(crate) fn workspace_rates_admissible(hours: i128, rate: i128) -> bool {
 ))]
 pub(crate) fn workspace_rate_state(has_hours: bool, hours: i128, has_rate: bool, rate: i128) -> u8 {
     if !has_hours {
-        0
-    } else if !has_rate {
-        1
-    } else if !workspace_rates_admissible(hours, rate) {
-        2
-    } else {
-        3
+        return 0;
     }
+    if !has_rate {
+        return 1;
+    }
+    if !workspace_rates_admissible(hours, rate) {
+        return 2;
+    }
+    3
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -39,14 +40,15 @@ pub(crate) fn workspace_observation_complete(complete_daily_periods: i128) -> bo
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == if present { if dependency_count < 0 { 1u8 } else if dependency_count > 0 { 2u8 } else { 3u8 } } else { 0u8 }))]
 pub(crate) fn directory_dependency_state(present: bool, dependency_count: i128) -> u8 {
     if !present {
-        0
-    } else if dependency_count < 0 {
-        1
-    } else if dependency_count > 0 {
-        2
-    } else {
-        3
+        return 0;
     }
+    if dependency_count < 0 {
+        return 1;
+    }
+    if dependency_count > 0 {
+        return 2;
+    }
+    3
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

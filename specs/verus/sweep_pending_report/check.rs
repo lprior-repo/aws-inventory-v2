@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
@@ -42,7 +43,11 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(e) = fs::remove_dir_all(&self.0) {
-            eprintln!("could not clean {}: {e}", self.0.display());
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "could not clean {}: {e}",
+                self.0.display()
+            );
         }
     }
 }
@@ -301,9 +306,17 @@ fn main() -> Check {
         1,
         &["postcondition not satisfied"],
     )?;
-    println!("12 exact native, TLC and compiled Verus receipts match; 36 generated / 24 distinct.");
-    println!(
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
+        "12 exact native, TLC and compiled Verus receipts match; 36 generated / 24 distinct."
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
         "ForgivePending rejected by TLC, four Rust receipt deltas and the Verus postcondition."
-    );
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
     Ok(())
 }

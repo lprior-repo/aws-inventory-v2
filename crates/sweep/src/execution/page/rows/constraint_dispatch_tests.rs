@@ -37,8 +37,19 @@ const MAPPINGS: &[(&str, &str)] = &[
     ("STACKSET", "AWS::ServiceCatalog::StackSetConstraint"),
     ("TEMPLATE", "AWS::ServiceCatalog::LaunchTemplateConstraint"),
 ];
-static CATALOG: LazyLock<Result<Vec<u8>, String>> =
-    LazyLock::new(|| compile().map_err(|error| error.to_string()));
+#[derive(Clone, Debug)]
+struct CatalogCompileError(String);
+
+impl std::fmt::Display for CatalogCompileError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CatalogCompileError {}
+
+static CATALOG: LazyLock<Result<Vec<u8>, CatalogCompileError>> =
+    LazyLock::new(|| compile().map_err(|error| CatalogCompileError(error.to_string())));
 
 fn catalog() -> TestResult<RuntimeCatalog<'static>> {
     match &*CATALOG {
@@ -78,15 +89,17 @@ fn dispatched(
 ) -> Result<Vec<Observation>, SweepError> {
     let home = RegionId::parse("us-east-1")?;
     let identities = identities(
-        catalog,
-        record::IdentityContext {
-            account: &AccountId::parse("123456789012")?,
-            region: &home,
+        IdentityScope {
+            catalog,
+            identity_context: record::IdentityContext {
+                account: &AccountId::parse("123456789012")?,
+                region: &home,
+            },
+            plan,
+            region: &Region::Regional(home.clone()),
+            request: &request().map_err(|_| SweepError::Operation("test request failed"))?,
         },
-        plan,
-        &Region::Regional(home.clone()),
         rows,
-        &request().map_err(|_| SweepError::Operation("test request failed"))?,
         &vec![DiscoveryContext::empty(); rows.len()],
     )?;
     observations(

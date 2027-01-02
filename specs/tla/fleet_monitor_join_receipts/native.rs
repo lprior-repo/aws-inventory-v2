@@ -1,3 +1,4 @@
+use std::io::Write;
 use tokio::task::JoinSet;
 #[derive(Clone, Copy, Debug)]
 enum Error {
@@ -33,7 +34,7 @@ async fn enqueue(
     Err("task failed to settle in fixture bound")
 }
 
-async fn record(input: &[u8]) -> std::result::Result<(), &'static str> {
+async fn record(input: &[u8]) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut tasks = JoinSet::new();
     for &event in input {
         enqueue(&mut tasks, event).await?;
@@ -47,7 +48,8 @@ async fn record(input: &[u8]) -> std::result::Result<(), &'static str> {
     fn at(input: &[u8], index: usize) -> u8 {
         input.get(index).copied().unwrap_or_default()
     }
-    println!(
+    writeln!(
+        std::io::stdout().lock(),
         "<<{}, {}, {}, {}, {}, {}>>",
         input.len(),
         at(input, 0),
@@ -55,23 +57,25 @@ async fn record(input: &[u8]) -> std::result::Result<(), &'static str> {
         at(input, 2),
         code,
         input.len() - tasks.len()
-    );
+    )?;
+    Ok(())
+}
+
+async fn records() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    record(&[]).await?;
+    for a in 0..=3 {
+        record(&[a]).await?;
+        for b in 0..=3 {
+            record(&[a, b]).await?;
+            for c in 0..=3 {
+                record(&[a, b, c]).await?;
+            }
+        }
+    }
     Ok(())
 }
 
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let rt = tokio::runtime::Builder::new_current_thread().build()?;
-    rt.block_on(async {
-        record(&[]).await?;
-        for a in 0..=3 {
-            record(&[a]).await?;
-            for b in 0..=3 {
-                record(&[a, b]).await?;
-                for c in 0..=3 {
-                    record(&[a, b, c]).await?;
-                }
-            }
-        }
-        Ok(())
-    })
+    rt.block_on(records())
 }

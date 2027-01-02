@@ -56,22 +56,24 @@ fn partial_finding(source: &[u8], subject: &[u8]) -> Result<Finding, Box<dyn Err
 }
 
 fn known_zero_finding(source: &[u8], subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::KnownZero,
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::KnownZero,
+    })?;
     Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        subject,
-        source,
-        EvidenceReference::from_bytes([17; 32]),
-        17,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"2",
+            subject_key: subject,
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes([17; 32]),
+            period: 17,
+            envelope,
+        },
     )?)
 }
 
@@ -82,29 +84,31 @@ fn finding_with_context(
     coverage: CoverageClass,
     reason: ReasonCode,
 ) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        coverage,
-        reason,
-        1_735_689_600_000,
-        1000,
-        if coverage == CoverageClass::NoCoverage {
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: if coverage == CoverageClass::NoCoverage {
             AmountBasis::Absent
         } else {
             AmountBasis::Gross {
                 usd_micros: 125_000_000,
             }
         },
-    )?;
+    })?;
     let evidence_reference = EvidenceReference::from_bytes([17; 32]);
     Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        subject,
-        source,
-        evidence_reference,
-        17,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"2",
+            subject_key: subject,
+            evidence_source: source,
+            evidence_reference,
+            period: 17,
+            envelope,
+        },
     )?)
 }
 
@@ -515,25 +519,26 @@ fn json_decoder_rejects_unconstructible_envelopes_at_both_evidence_boundaries()
         assert!(decode(&complete)?.is_green());
     }
 
-    let unreadable_envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?,
-        CoverageClass::Unreadable,
-        ReasonCode::SourceUnreadable,
-        1_735_689_600_000,
-        999,
-        AmountBasis::Uncertain {
-            usd_micros: 125_000_000,
-        },
-    )?;
-    let unreadable = Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        b"i-0abc1234",
-        source,
-        EvidenceReference::from_bytes([17; 32]),
-        17,
-        unreadable_envelope,
-    )?;
+    let unreadable_envelope =
+        Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?,
+            coverage_class: CoverageClass::Unreadable,
+            reason_code: ReasonCode::SourceUnreadable,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 999,
+            amount_basis: AmountBasis::Uncertain {
+                usd_micros: 125_000_000,
+            },
+        })?;
+    let unreadable = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: b"aws.ec2.cost",
+        rule_version: b"2",
+        subject_key: b"i-0abc1234",
+        evidence_source: source,
+        evidence_reference: EvidenceReference::from_bytes([17; 32]),
+        period: 17,
+        envelope: unreadable_envelope,
+    })?;
     let unreadable_wire = json_for_finding(&unreadable, SectionStatus::Partial)?;
     let valid_unreadable: serde_json::Value = serde_json::from_str(&unreadable_wire)?;
     for provenance_boundary in [false, true] {
@@ -2132,25 +2137,25 @@ fn merged_conflicting_finding_context_cannot_complete_a_section() -> Result<(), 
 #[test]
 fn section_order_and_ranked_findings_are_deterministic() -> Result<(), Box<dyn Error>> {
     let low_rank = finding(b"cur://z", b"i-0abc1234")?;
-    let high_rank_envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?,
-        CoverageClass::Partial,
-        ReasonCode::PartialCoverage,
-        1_735_689_600_000,
-        800,
-        AmountBasis::Incremental {
+    let high_rank_envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?,
+        coverage_class: CoverageClass::Partial,
+        reason_code: ReasonCode::PartialCoverage,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 800,
+        amount_basis: AmountBasis::Incremental {
             usd_micros: 50_000_000,
         },
-    )?;
-    let high_rank = Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        b"i-0def5678",
-        b"cur://a",
-        EvidenceReference::from_bytes([18; 32]),
-        17,
-        high_rank_envelope,
-    )?;
+    })?;
+    let high_rank = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: b"aws.ec2.cost",
+        rule_version: b"2",
+        subject_key: b"i-0def5678",
+        evidence_source: b"cur://a",
+        evidence_reference: EvidenceReference::from_bytes([18; 32]),
+        period: 17,
+        envelope: high_rank_envelope,
+    })?;
     let first_key = resource_key("i-0abc1234")?;
     let second_key = resource_key("i-0def5678")?;
     let resource_coverage = [

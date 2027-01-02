@@ -80,7 +80,7 @@ fn project_map(
     let (field, tail) = path
         .split_first()
         .ok_or(SweepError::Operation("empty projection path"))?;
-    map.iter()?
+    map.try_iter()?
         .map(|entry| {
             let (key, value) = entry?;
             let replacement = if key != inventory_core::record::KeyRef::Field(*field) {
@@ -176,7 +176,7 @@ fn sensitive_map(value: &ValueRef<'_>, key: &str) -> Result<Value, SweepError> {
     match nullable_map(value, "sensitive projection target is not a map")? {
         None => Ok(Value::Null),
         Some(map) => map
-            .iter()?
+            .try_iter()?
             .map(|entry| {
                 let (name, resolved_value) = entry?;
                 let inner_value = if name == inventory_core::record::KeyRef::Name(key) {

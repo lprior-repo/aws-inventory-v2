@@ -10,71 +10,98 @@ fn farm_ids() -> [String; 2] {
     [identifier("farm", "a"), identifier("farm", "b")]
 }
 
+fn seed_farm_nodes(nodes: &mut Nodes, edges: &mut Edges, farm: &str) {
+    node(nodes, "AWS::Deadline::Farm", farm);
+    for second in [false, true] {
+        seed_second_nodes(nodes, edges, farm, second);
+        seed_association_nodes(nodes, edges, farm, second);
+        for parent_page in [false, true] {
+            seed_dependent_nodes(nodes, edges, farm, second, parent_page);
+        }
+    }
+}
+
+fn seed_second_nodes(nodes: &mut Nodes, edges: &mut Edges, farm: &str, second: bool) {
+    for (kind, prefix) in [
+        ("AWS::Deadline::Fleet", "fleet"),
+        ("AWS::Deadline::Queue", "queue"),
+        ("AWS::Deadline::Limit", "limit"),
+        ("AWS::Deadline::Budget", "budget"),
+        ("AWS::Deadline::StorageProfile", "sp"),
+    ] {
+        let id = key(&[farm, &local(prefix, second)]);
+        node(nodes, kind, &id);
+        edge(
+            edges,
+            &(kind, id.as_str()),
+            &("AWS::Deadline::Farm", farm),
+            "IN_FARM",
+        );
+    }
+}
+
+fn seed_association_nodes(nodes: &mut Nodes, edges: &mut Edges, farm: &str, second: bool) {
+    for (kind, prefix) in [
+        ("AWS::Deadline::QueueFleetAssociation", "fleet"),
+        ("AWS::Deadline::QueueLimitAssociation", "limit"),
+    ] {
+        let id = key(&[farm, &local("queue", second), &local(prefix, second)]);
+        node(nodes, kind, &id);
+        edge(
+            edges,
+            &(kind, id.as_str()),
+            &("AWS::Deadline::Farm", farm),
+            "IN_FARM",
+        );
+    }
+}
+
+fn seed_dependent_nodes(
+    nodes: &mut Nodes,
+    edges: &mut Edges,
+    farm: &str,
+    second: bool,
+    parent_page: bool,
+) {
+    for (kind, parent_prefix, prefix) in [
+        ("AWS::Deadline::QueueEnvironment", "queue", "queueenv"),
+        ("AWS::ApiOnly::DeadlineVolume", "fleet", "volume"),
+    ] {
+        let id = key(&[
+            farm,
+            &local(parent_prefix, parent_page),
+            &local(prefix, second),
+        ]);
+        node(nodes, kind, &id);
+        edge(
+            edges,
+            &(kind, id.as_str()),
+            &("AWS::Deadline::Farm", farm),
+            "IN_FARM",
+        );
+    }
+}
+
 #[tokio::test]
 async fn given_colliding_local_ids_in_two_farms_when_all_safe_deadline_child_pages_run_then_scoped_nodes_and_farm_edges_persist()
 -> TestResult {
     let mut nodes = Nodes::new();
     let mut edges = Edges::new();
     for farm in farm_ids() {
-        node(&mut nodes, "AWS::Deadline::Farm", &farm);
-        for second in [false, true] {
-            for (kind, prefix) in [
-                ("AWS::Deadline::Fleet", "fleet"),
-                ("AWS::Deadline::Queue", "queue"),
-                ("AWS::Deadline::Limit", "limit"),
-                ("AWS::Deadline::Budget", "budget"),
-                ("AWS::Deadline::StorageProfile", "sp"),
-            ] {
-                let id = key(&[&farm, &local(prefix, second)]);
-                node(&mut nodes, kind, &id);
-                edge(
-                    &mut edges,
-                    kind,
-                    &id,
-                    "AWS::Deadline::Farm",
-                    &farm,
-                    "IN_FARM",
-                );
-            }
-            for (kind, prefix) in [
-                ("AWS::Deadline::QueueFleetAssociation", "fleet"),
-                ("AWS::Deadline::QueueLimitAssociation", "limit"),
-            ] {
-                let id = key(&[&farm, &local("queue", second), &local(prefix, second)]);
-                node(&mut nodes, kind, &id);
-                edge(
-                    &mut edges,
-                    kind,
-                    &id,
-                    "AWS::Deadline::Farm",
-                    &farm,
-                    "IN_FARM",
-                );
-            }
-            for parent_page in [false, true] {
-                for (kind, parent_prefix, prefix) in [
-                    ("AWS::Deadline::QueueEnvironment", "queue", "queueenv"),
-                    ("AWS::ApiOnly::DeadlineVolume", "fleet", "volume"),
-                ] {
-                    let id = key(&[
-                        &farm,
-                        &local(parent_prefix, parent_page),
-                        &local(prefix, second),
-                    ]);
-                    node(&mut nodes, kind, &id);
-                    edge(
-                        &mut edges,
-                        kind,
-                        &id,
-                        "AWS::Deadline::Farm",
-                        &farm,
-                        "IN_FARM",
-                    );
-                }
-            }
-        }
+        seed_farm_nodes(&mut nodes, &mut edges, &farm);
     }
-    run("deadline", &["ListFarms"], 46, response, nodes, edges).await
+    run(
+        &SeedOperations {
+            service: "deadline",
+            roots: &["ListFarms"],
+            dependencies: &[],
+        },
+        46,
+        response,
+        nodes,
+        edges,
+    )
+    .await
 }
 
 fn response(operation: &str, request: &Record, second: bool) -> TestResult<(Json, Option<String>)> {

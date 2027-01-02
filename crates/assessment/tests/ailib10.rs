@@ -15,7 +15,7 @@
 
 use inventory_assessment::query::{
     library::{
-        self, InventoryLibrary, LibraryRunError, Question, ailib10,
+        self, InventoryLibrary, InventoryRunOptions, LibraryRunError, Question, ailib10,
         projection::{
             CapturedDetail, CapturedInventory, CapturedResource, DetailMissingReason, Subject,
             SubjectFieldPath,
@@ -834,10 +834,12 @@ async fn model_shaped_cluster_status_payloads_are_counted_by_state() -> TestResu
                 .run(
                     Question::ByState,
                     &projection,
-                    None,
-                    None,
-                    QueryBudget::default(),
-                    &CancellationToken::new(),
+                    &InventoryRunOptions::new(
+                        None,
+                        None,
+                        QueryBudget::default(),
+                        &CancellationToken::new(),
+                    ),
                 )
                 .await?,
             Question::ByState,

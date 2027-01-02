@@ -212,38 +212,10 @@ pub fn assess_pack(observations: &[Observation]) -> Result<Pack, PackError> {
     }
     let collected = collect_groups(observations)?;
     let mut conflicted = collected.groups;
-    for identities in collected.evidence_identities.values() {
-        if identities.len() > 1 {
-            for (check, subject) in identities {
-                if let Some(group) = conflicted.get_mut(&(*check, subject.clone())) {
-                    group.shared_evidence_conflict = true;
-                }
-            }
-        }
-    }
+    mark_shared_evidence_conflicts(&mut conflicted, &collected.evidence_identities);
     let mut assessments = crate::try_vec_exact(observations.len(), PackError::AllocationFailed)?;
     for ((check, _), group) in &conflicted {
-        if group.identity_conflict {
-            assessments.push(Assessment::unknown(
-                *check,
-                UnknownReason::ConflictingEvidence,
-            ));
-            continue;
-        }
-        let assessment = assess(&group.first);
-        if group.shared_evidence_conflict
-            && !matches!(
-                assessment.decision,
-                Decision::NoMatch(_) | Decision::Unknown(_)
-            )
-        {
-            assessments.push(Assessment::unknown(
-                *check,
-                UnknownReason::ConflictingEvidence,
-            ));
-        } else {
-            assessments.push(assessment);
-        }
+        assessments.push(assess_group(*check, group));
     }
     let mut ungrouped: Vec<&Observation> = observations
         .iter()
@@ -267,6 +239,73 @@ pub fn assess_pack(observations: &[Observation]) -> Result<Pack, PackError> {
     })
 }
 
+fn mark_shared_evidence_conflicts(
+    conflicted: &mut BTreeMap<SubjectKey, Group>,
+    evidence_identities: &BTreeMap<String, BTreeSet<SubjectKey>>,
+) {
+    for identities in evidence_identities.values() {
+        if identities.len() <= 1 {
+            continue;
+        }
+        for (check, subject) in identities {
+            mark_conflict(conflicted, *check, subject);
+        }
+    }
+}
+
+fn mark_conflict(conflicted: &mut BTreeMap<SubjectKey, Group>, check: CheckId, subject: &str) {
+    let key = (check, subject.to_owned());
+    if let Some(group) = conflicted.get_mut(&key) {
+        group.shared_evidence_conflict = true;
+    }
+}
+
+fn assess_group(check: CheckId, group: &Group) -> Assessment {
+    if group.identity_conflict {
+        return Assessment::unknown(check, UnknownReason::ConflictingEvidence);
+    }
+    let assessment = assess(&group.first);
+    if group.shared_evidence_conflict
+        && !matches!(
+            assessment.decision,
+            Decision::NoMatch(_) | Decision::Unknown(_)
+        )
+    {
+        Assessment::unknown(check, UnknownReason::ConflictingEvidence)
+    } else {
+        assessment
+    }
+}
+
+fn collect_observation(
+    groups: &mut BTreeMap<SubjectKey, Group>,
+    observation: &Observation,
+    subject: &str,
+    exact_duplicates: usize,
+) -> Result<usize, PackError> {
+    let key = (observation.check, subject.to_owned());
+    if let Some(group) = groups.get_mut(&key) {
+        if group.first == *observation {
+            exact_duplicates
+                .checked_add(1)
+                .ok_or(PackError::CountOverflow)
+        } else {
+            group.identity_conflict = true;
+            Ok(exact_duplicates)
+        }
+    } else {
+        groups.insert(
+            key,
+            Group {
+                first: observation.clone(),
+                identity_conflict: false,
+                shared_evidence_conflict: false,
+            },
+        );
+        Ok(exact_duplicates)
+    }
+}
+
 fn collect_groups(observations: &[Observation]) -> Result<GroupCollection, PackError> {
     let mut groups: BTreeMap<SubjectKey, Group> = BTreeMap::new();
     let mut evidence_identities: BTreeMap<String, BTreeSet<SubjectKey>> = BTreeMap::new();
@@ -275,25 +314,8 @@ fn collect_groups(observations: &[Observation]) -> Result<GroupCollection, PackE
         let Some(subject) = usable(observation.subject.as_ref()) else {
             continue;
         };
-        let key = (observation.check, subject.to_owned());
-        if let Some(group) = groups.get_mut(&key) {
-            if group.first == *observation {
-                exact_duplicates = exact_duplicates
-                    .checked_add(1)
-                    .ok_or(PackError::CountOverflow)?;
-            } else {
-                group.identity_conflict = true;
-            }
-        } else {
-            groups.insert(
-                key,
-                Group {
-                    first: observation.clone(),
-                    identity_conflict: false,
-                    shared_evidence_conflict: false,
-                },
-            );
-        }
+        exact_duplicates =
+            collect_observation(&mut groups, observation, subject, exact_duplicates)?;
         if let Some(evidence_id) = usable(observation.evidence_id.as_ref()) {
             evidence_identities
                 .entry(evidence_id.to_owned())

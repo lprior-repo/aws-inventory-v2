@@ -203,18 +203,40 @@ fn partition_accepts_region(partition: &str, region: &str) -> bool {
     if !partition_region_shape_valid(region) {
         return false;
     }
-    if text_matches(partition, "aws") {
-        !starts_with_bytes(region, b"cn-")
-            && !starts_with_bytes(region, b"us-gov-")
-            && !starts_with_bytes(region, b"us-iso")
-            && !starts_with_bytes(region, b"eu-isoe-")
-            && !starts_with_bytes(region, b"eusc-")
-    } else if text_matches(partition, "aws-cn") {
-        starts_with_bytes(region, b"cn-")
-    } else if text_matches(partition, "aws-us-gov") {
-        starts_with_bytes(region, b"us-gov-")
-    } else {
-        false
+    match (
+        text_matches(partition, "aws"),
+        text_matches(partition, "aws-cn"),
+        text_matches(partition, "aws-us-gov"),
+    ) {
+        (true, _, _) => {
+            !starts_with_bytes(region, b"cn-")
+                && !starts_with_bytes(region, b"us-gov-")
+                && !starts_with_bytes(region, b"us-iso")
+                && !starts_with_bytes(region, b"eu-isoe-")
+                && !starts_with_bytes(region, b"eusc-")
+        }
+        (_, true, _) => starts_with_bytes(region, b"cn-"),
+        (_, _, true) => starts_with_bytes(region, b"us-gov-"),
+        _ => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn partition_shape_byte(byte: u8, previous_hyphen: &mut bool, segments: &mut u8) -> bool {
+    match byte {
+        b'-' => {
+            if *previous_hyphen {
+                return false;
+            }
+            *segments = segments.saturating_add(1);
+            *previous_hyphen = true;
+            true
+        }
+        b'a'..=b'z' | b'0'..=b'9' => {
+            *previous_hyphen = false;
+            true
+        }
+        _ => false,
     }
 }
 
@@ -235,15 +257,7 @@ fn partition_region_shape_valid(value: &str) -> bool {
         let Some(byte) = bytes.get(index) else {
             return false;
         };
-        if *byte == b'-' {
-            if previous_hyphen {
-                return false;
-            }
-            segments = segments.saturating_add(1);
-            previous_hyphen = true;
-        } else if (*byte >= b'a' && *byte <= b'z') || (*byte >= b'0' && *byte <= b'9') {
-            previous_hyphen = false;
-        } else {
+        if !partition_shape_byte(*byte, &mut previous_hyphen, &mut segments) {
             return false;
         }
         index = index.saturating_add(1);
@@ -257,16 +271,33 @@ fn region_valid(value: &str) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-fn regional_region_valid(value: &str) -> bool {
-    enum Part {
-        Start,
-        Letter,
-        Separator,
-        InternalHyphens,
-        Number,
+#[derive(Clone, Copy)]
+enum RegionPart {
+    Start,
+    Letter,
+    Separator,
+    InternalHyphens,
+    Number,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn advance_region_part(part: RegionPart, byte: u8) -> Option<RegionPart> {
+    match (part, byte) {
+        (RegionPart::Separator | RegionPart::Number, b'0'..=b'9') => Some(RegionPart::Number),
+        (RegionPart::Number, _) => None,
+        (_, b'a'..=b'z') => Some(RegionPart::Letter),
+        (RegionPart::Letter, b'-') => Some(RegionPart::Separator),
+        (RegionPart::Separator | RegionPart::InternalHyphens, b'-') => {
+            Some(RegionPart::InternalHyphens)
+        }
+        _ => None,
     }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn regional_region_valid(value: &str) -> bool {
     let bytes = value.as_bytes();
-    let mut part = Part::Start;
+    let mut part = RegionPart::Start;
     let mut index = 0_usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant index <= bytes.len(), bytes@ == value.spec_bytes(),
@@ -276,17 +307,41 @@ fn regional_region_valid(value: &str) -> bool {
         let Some(byte) = bytes.get(index) else {
             return false;
         };
-        part = match (part, *byte) {
-            (Part::Separator | Part::Number, b'0'..=b'9') => Part::Number,
-            (Part::Number, _) => return false,
-            (_, b'a'..=b'z') => Part::Letter,
-            (Part::Letter, b'-') => Part::Separator,
-            (Part::Separator | Part::InternalHyphens, b'-') => Part::InternalHyphens,
-            _ => return false,
+        let Some(next_part) = advance_region_part(part, *byte) else {
+            return false;
         };
+        part = next_part;
         index = index.saturating_add(1);
     }
-    matches!(part, Part::Number)
+    matches!(part, RegionPart::Number)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn advance_kind(
+    bytes: &[u8],
+    index: usize,
+    separators: &mut u8,
+    populated: &mut bool,
+) -> Option<usize> {
+    let byte = *bytes.get(index)?;
+    match byte {
+        b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => {
+            *populated = true;
+            return index.checked_add(1);
+        }
+        b':' => {
+            if !*populated || *separators >= 2 {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    if bytes.get(index.checked_add(1)?) != Some(&b':') {
+        return None;
+    }
+    *separators = separators.saturating_add(1);
+    *populated = false;
+    index.checked_add(2)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -303,25 +358,10 @@ fn kind_valid(value: &str) -> bool {
         decreases bytes.len() - index,
     ))]
     while index < bytes.len() {
-        let Some(byte) = bytes.get(index) else {
+        let Some(next) = advance_kind(bytes, index, &mut separators, &mut populated) else {
             return false;
         };
-        if (*byte >= b'a' && *byte <= b'z')
-            || (*byte >= b'A' && *byte <= b'Z')
-            || (*byte >= b'0' && *byte <= b'9')
-        {
-            populated = true;
-            index = index.saturating_add(1);
-        } else if *byte == b':' && populated && separators < 2 {
-            if bytes.get(index.saturating_add(1)) != Some(&b':') {
-                return false;
-            }
-            separators = separators.saturating_add(1);
-            populated = false;
-            index = index.saturating_add(2);
-        } else {
-            return false;
-        }
+        index = next;
     }
     populated && separators == 2
 }
@@ -381,6 +421,21 @@ pub(super) fn azure_location_valid(location: &str) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+fn azure_kind_byte(byte: u8, separator: &mut Option<usize>, index: usize) -> bool {
+    match byte {
+        b'/' => {
+            if separator.is_some() {
+                return false;
+            }
+            *separator = Some(index);
+            true
+        }
+        b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 pub(super) fn azure_kind_valid(kind: &str) -> bool {
     let bytes = kind.as_bytes();
     let mut separator = None;
@@ -393,16 +448,7 @@ pub(super) fn azure_kind_valid(kind: &str) -> bool {
         let Some(byte) = bytes.get(index) else {
             return false;
         };
-        if *byte == b'/' {
-            if separator.is_some() {
-                return false;
-            }
-            separator = Some(index);
-        } else if !((*byte >= b'a' && *byte <= b'z')
-            || (*byte >= b'A' && *byte <= b'Z')
-            || (*byte >= b'0' && *byte <= b'9')
-            || *byte == b'.')
-        {
+        if !azure_kind_byte(*byte, &mut separator, index) {
             return false;
         }
         let Some(next) = index.checked_add(1) else {
@@ -455,12 +501,54 @@ pub(super) fn gcp_location_valid(location: &str) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+struct GcpKindState {
+    separator: Option<usize>,
+    has_service_dot: bool,
+    service_populated: bool,
+    name_populated: bool,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn advance_gcp_service(state: &mut GcpKindState, byte: u8) -> bool {
+    match byte {
+        b'.' => state.has_service_dot = true,
+        b'a'..=b'z' | b'0'..=b'9' | b'-' => {}
+        _ => return false,
+    }
+    state.service_populated = true;
+    true
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn advance_gcp_kind(state: &mut GcpKindState, byte: u8, index: usize) -> bool {
+    if byte == b'/' {
+        if state.separator.is_some() || !state.service_populated {
+            return false;
+        }
+        state.separator = Some(index);
+        return true;
+    }
+    if state.separator.is_none() {
+        return advance_gcp_service(state, byte);
+    }
+    match byte {
+        b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => {
+            state.name_populated = true;
+            true
+        }
+        _ => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 pub(super) fn gcp_kind_valid(kind: &str) -> bool {
     let bytes = kind.as_bytes();
-    let mut separator = None;
-    let mut has_service_dot = false;
-    let mut service_populated = false;
-    let mut name_populated = false;
+    let mut state = GcpKindState {
+        separator: None,
+        has_service_dot: false,
+        service_populated: false,
+        name_populated: false,
+    };
     let mut index = 0_usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant index <= bytes.len(), bytes@ == kind.spec_bytes(),
@@ -470,33 +558,15 @@ pub(super) fn gcp_kind_valid(kind: &str) -> bool {
         let Some(byte) = bytes.get(index) else {
             return false;
         };
-        if *byte == b'/' {
-            if separator.is_some() || !service_populated {
-                return false;
-            }
-            separator = Some(index);
-        } else if separator.is_none() {
-            if *byte == b'.' {
-                has_service_dot = true;
-            } else if !((*byte >= b'a' && *byte <= b'z')
-                || (*byte >= b'0' && *byte <= b'9')
-                || *byte == b'-')
-            {
-                return false;
-            }
-            service_populated = true;
-        } else {
-            if !((*byte >= b'a' && *byte <= b'z')
-                || (*byte >= b'A' && *byte <= b'Z')
-                || (*byte >= b'0' && *byte <= b'9'))
-            {
-                return false;
-            }
-            name_populated = true;
+        if !advance_gcp_kind(&mut state, *byte, index) {
+            return false;
         }
         index = index.saturating_add(1);
     }
-    separator.is_some() && has_service_dot && service_populated && name_populated
+    state.separator.is_some()
+        && state.has_service_dot
+        && state.service_populated
+        && state.name_populated
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

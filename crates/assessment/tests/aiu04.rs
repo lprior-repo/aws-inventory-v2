@@ -16,9 +16,10 @@
 use inventory_assessment::maps::application::ApplicationView;
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::ownership::app::{
-    ApplicationId, ApplicationMembershipInput, ApplicationProvenance, ApprovedMapping,
-    CatalogCoverage, CatalogEntry, EvidenceCoverage, ServiceCatalogId, ServiceCatalogRef,
-    ServiceId, SourceRef, StackRelationEvidence, StackRelationship, group_applications,
+    ApplicationId, ApplicationMembershipEvidence, ApplicationMembershipInput,
+    ApplicationProvenance, ApplicationTarget, ApprovedMapping, CatalogCoverage, CatalogEntry,
+    EvidenceCoverage, ServiceCatalogId, ServiceCatalogRef, ServiceId, SourceRef,
+    StackRelationEvidence, StackRelationship, group_applications,
 };
 use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
 use inventory_assessment::ownership::u04::{RepositoryOwnership, resolve_repository_ownership};
@@ -89,20 +90,24 @@ fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box
     let policy = policy()?;
     let mapping = ApprovedMapping::new(
         "mapping:reviewed".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         SourceRef::parse("doc://mapping/reviewed")?,
         true,
     )?;
     let input = ApplicationMembershipInput::new(
         resource.clone(),
         "payments-api".to_owned(),
-        vec![],
-        vec![mapping.clone()],
-        vec![],
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![],
+            vec![mapping.clone()],
+            vec![],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        ),
     )?;
     let catalog = ServiceCatalogRef::new(
         ServiceCatalogId::parse("catalog:workload")?,
@@ -132,20 +137,24 @@ fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box
 
     let rejected_mapping = ApprovedMapping::new(
         "mapping:unverified".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         SourceRef::parse("doc://mapping/unverified")?,
         false,
     )?;
     let adverse_input = ApplicationMembershipInput::new(
         resource.clone(),
         "payments-api".to_owned(),
-        vec![],
-        vec![rejected_mapping],
-        vec![],
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![],
+            vec![rejected_mapping],
+            vec![],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        ),
     )?;
     let adverse = group_applications(&[adverse_input], &catalog, &[], &[], &policy)?;
     ensure_eq!(
@@ -173,11 +182,13 @@ fn verified_mapping_beats_tag_and_author_alone_is_not_enough() -> Result<(), Box
     let catalog_only = ApplicationMembershipInput::new(
         resource.clone(),
         "payments-api".to_owned(),
-        vec![catalog_entry.clone()],
-        vec![],
-        vec![],
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![catalog_entry.clone()],
+            vec![],
+            vec![],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        ),
     )?;
     let catalog_only_group = group_applications(
         &[catalog_only],
@@ -218,20 +229,24 @@ fn application_view_ownership_repeats_mapping_then_rejects_author_only()
     })?;
     let mapping = ApprovedMapping::new(
         "mapping:view-reviewed".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         SourceRef::parse("doc://mapping/view-reviewed")?,
         true,
     )?;
     let input = ApplicationMembershipInput::new(
         resource.clone(),
         "payments-api".to_owned(),
-        vec![],
-        vec![mapping.clone()],
-        vec![],
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![],
+            vec![mapping.clone()],
+            vec![],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        ),
     )?;
     let catalog = ServiceCatalogRef::new(
         ServiceCatalogId::parse("catalog:workload")?,
@@ -264,20 +279,24 @@ fn application_view_ownership_repeats_mapping_then_rejects_author_only()
 
     let unverified_mapping = ApprovedMapping::new(
         "mapping:view-unverified".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         SourceRef::parse("doc://mapping/view-unverified")?,
         false,
     )?;
     let adverse_input = ApplicationMembershipInput::new(
         resource.clone(),
         "payments-api".to_owned(),
-        vec![],
-        vec![unverified_mapping],
-        vec![],
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![],
+            vec![unverified_mapping],
+            vec![],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        ),
     )?;
     let adverse = ApplicationView::from_inputs(
         &graph,
@@ -321,9 +340,11 @@ fn group_member_ownership_uses_member_specific_evidence() -> Result<(), Box<dyn 
     )?;
     let mapping = ApprovedMapping::new(
         "mapping:reviewed".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         SourceRef::parse("doc://mapping/reviewed")?,
         true,
     )?;
@@ -333,20 +354,24 @@ fn group_member_ownership_uses_member_specific_evidence() -> Result<(), Box<dyn 
         ApplicationMembershipInput::new(
             stack_member.clone(),
             "payments-api".to_owned(),
-            vec![],
-            vec![mapping.clone()],
-            vec![],
-            EvidenceCoverage::Complete,
-            EvidenceCoverage::Complete,
+            ApplicationMembershipEvidence::new(
+                vec![],
+                vec![mapping.clone()],
+                vec![],
+                EvidenceCoverage::Complete,
+                EvidenceCoverage::Complete,
+            ),
         )?,
         ApplicationMembershipInput::new(
             catalog_member.clone(),
             "payments-api".to_owned(),
-            vec![catalog_entry],
-            vec![],
-            vec![],
-            EvidenceCoverage::Complete,
-            EvidenceCoverage::Complete,
+            ApplicationMembershipEvidence::new(
+                vec![catalog_entry],
+                vec![],
+                vec![],
+                EvidenceCoverage::Complete,
+                EvidenceCoverage::Complete,
+            ),
         )?,
     ];
     let grouped = group_applications(&inputs, &catalog, &[mapping], &[], &policy()?)?;
@@ -389,28 +414,34 @@ fn verified_stack_precedes_catalog_in_mixed_group() -> Result<(), Box<dyn Error>
     )?;
     let stack = StackRelationship::new(
         "stack:payments".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         vec![resource.clone()],
         SourceRef::parse("doc://stacks/payments")?,
     )?;
     let relation = StackRelationEvidence::new(
         "stack:payments".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         Relation::parse("ApplicationMember")?,
         SourceRef::parse("doc://stacks/payments")?,
     )?;
     let input = ApplicationMembershipInput::new(
         resource.clone(),
         "payments-api".to_owned(),
-        vec![declaration],
-        vec![],
-        vec![relation],
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![declaration],
+            vec![],
+            vec![relation],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        ),
     )?;
     let accepted = group_applications(&[input], &catalog, &[], &[stack], &policy()?)?;
     let group = accepted
@@ -445,36 +476,44 @@ fn verified_mapping_wins_in_mixed_mapping_stack_group() -> Result<(), Box<dyn Er
     let resource = resource("u04-mixed-mapping-stack")?;
     let mapping = ApprovedMapping::new(
         "mapping:reviewed".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         SourceRef::parse("doc://mapping/reviewed")?,
         true,
     )?;
     let stack = StackRelationship::new(
         "stack:payments".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         vec![resource.clone()],
         SourceRef::parse("doc://stacks/payments")?,
     )?;
     let relation = StackRelationEvidence::new(
         "stack:payments".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         Relation::parse("ApplicationMember")?,
         SourceRef::parse("doc://stacks/payments")?,
     )?;
     let input = ApplicationMembershipInput::new(
         resource.clone(),
         "payments-api".to_owned(),
-        vec![],
-        vec![mapping.clone()],
-        vec![relation],
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![],
+            vec![mapping.clone()],
+            vec![relation],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        ),
     )?;
     let catalog = ServiceCatalogRef::new(
         ServiceCatalogId::parse("catalog:workload")?,
@@ -544,11 +583,13 @@ proptest! {
         }).map_err(|error| TestCaseError::fail(error.to_string()))?;
         let mapping = ApprovedMapping::new(
             format!("mapping:property-{case}"),
-            ApplicationId::parse("app:payments")
-                .map_err(|error| TestCaseError::fail(error.to_string()))?,
-            ServiceId::parse("payments")
-                .map_err(|error| TestCaseError::fail(error.to_string()))?,
-            None,
+            ApplicationTarget::new(
+                ApplicationId::parse("app:payments")
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                ServiceId::parse("payments")
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                None,
+            ),
             SourceRef::parse("doc://mapping/property")
                 .map_err(|error| TestCaseError::fail(error.to_string()))?,
             mapping_verified,
@@ -558,22 +599,26 @@ proptest! {
         if stack_verified {
             stack_relationships.push(StackRelationship::new(
                 format!("stack:property-{case}"),
-                ApplicationId::parse("app:payments")
-                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
-                ServiceId::parse("payments")
-                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
-                None,
+                ApplicationTarget::new(
+                    ApplicationId::parse("app:payments")
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                    ServiceId::parse("payments")
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                    None,
+                ),
                 vec![resource.clone()],
                 SourceRef::parse("doc://stacks/property")
                     .map_err(|error| TestCaseError::fail(error.to_string()))?,
             ).map_err(|error| TestCaseError::fail(error.to_string()))?);
             stack_evidence.push(StackRelationEvidence::new(
                 format!("stack:property-{case}"),
-                ApplicationId::parse("app:payments")
-                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
-                ServiceId::parse("payments")
-                    .map_err(|error| TestCaseError::fail(error.to_string()))?,
-                None,
+                ApplicationTarget::new(
+                    ApplicationId::parse("app:payments")
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                    ServiceId::parse("payments")
+                        .map_err(|error| TestCaseError::fail(error.to_string()))?,
+                    None,
+                ),
                 Relation::parse("ApplicationMember")
                     .map_err(|error| TestCaseError::fail(error.to_string()))?,
                 SourceRef::parse("doc://stacks/property")
@@ -583,11 +628,13 @@ proptest! {
         let input = ApplicationMembershipInput::new(
             resource.clone(),
             "payments-api".to_owned(),
-            vec![],
-            vec![mapping.clone()],
-            stack_evidence,
-            EvidenceCoverage::Complete,
-            EvidenceCoverage::Complete,
+            ApplicationMembershipEvidence::new(
+                vec![],
+                vec![mapping.clone()],
+                stack_evidence,
+                EvidenceCoverage::Complete,
+                EvidenceCoverage::Complete,
+            ),
         ).map_err(|error| TestCaseError::fail(error.to_string()))?;
         let catalog = ServiceCatalogRef::new(
             ServiceCatalogId::parse("catalog:workload")

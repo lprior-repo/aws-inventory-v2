@@ -37,18 +37,16 @@ pub(super) fn group_end<T, F: Fn(&T, &T) -> bool>(
                 call_ensures(same_group, (&items[start as int], &items[i]), true),
         decreases items@.len() - end,
     ))]
-    loop {
-        let Some(next) = end.checked_add(1) else {
-            return Some(items.len());
-        };
-        if next >= items.len() {
-            return Some(items.len());
-        }
-        match (first, items.get(next)) {
-            (Some(head), Some(item)) if same_group(head, item) => end = next,
+    while let Some((next, item)) = end
+        .checked_add(1)
+        .and_then(|next| items.get(next).map(|item| (next, item)))
+    {
+        match first {
+            Some(head) if same_group(head, item) => end = next,
             _ => return Some(next),
         }
     }
+    Some(items.len())
 }
 
 #[cfg(all(test, not(any(inventory_verus, flux))))]

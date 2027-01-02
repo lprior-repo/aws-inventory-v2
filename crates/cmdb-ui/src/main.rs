@@ -21,7 +21,7 @@
 
 pub use makepad_widgets;
 
-use cmdb_ui::{dag, data, explore, frame_harness, investigate, operations};
+use cmdb_ui::{dag, data, explore, frame_harness, investigate, operations, output};
 use makepad_widgets::{AppMain, Cx, CxOsApi, Event, app_main};
 
 mod app;
@@ -59,11 +59,14 @@ fn configure_startup(cx: &mut Cx) {
             cli::set_startup_config(config);
         }
         Ok(Command::Help) => {
-            print!("{}", cli::USAGE);
+            if let Err(error) = cmdb_ui::output::stdout(format_args!("{}", cli::USAGE)) {
+                cmdb_ui::output::stderr(format_args!("cmdb-ui: output failed: {error}\n"));
+                std::process::exit(1);
+            }
             std::process::exit(0);
         }
         Err(error) => {
-            eprint!("cmdb-ui: {error}\n\n{}", cli::USAGE);
+            cmdb_ui::output::stderr(format_args!("cmdb-ui: {error}\n\n{}", cli::USAGE));
             std::process::exit(2);
         }
     }

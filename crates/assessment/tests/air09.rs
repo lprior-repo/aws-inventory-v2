@@ -49,30 +49,32 @@ fn finding_for_account(
     scope.try_reserve_exact(4usize.saturating_add(account.len()))?;
     scope.extend_from_slice(b"aws/");
     scope.extend_from_slice(account.as_bytes());
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        if amount_basis == AmountBasis::Absent {
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        coverage_class: if amount_basis == AmountBasis::Absent {
             CoverageClass::NoCoverage
         } else {
             CoverageClass::Fresh
         },
-        if amount_basis == AmountBasis::Absent {
+        reason_code: if amount_basis == AmountBasis::Absent {
             ReasonCode::FieldAbsent
         } else {
             ReasonCode::None
         },
-        1_735_689_600_000,
-        1000,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
         amount_basis,
-    )?;
+    })?;
     Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        b"i-0abc1234",
-        source,
-        EvidenceReference::from_bytes([17; 32]),
-        17,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"2",
+            subject_key: b"i-0abc1234",
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes([17; 32]),
+            period: 17,
+            envelope,
+        },
     )?)
 }
 

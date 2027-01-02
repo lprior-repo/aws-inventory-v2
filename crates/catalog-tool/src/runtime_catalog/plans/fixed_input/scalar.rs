@@ -4,7 +4,7 @@ use super::{
 };
 
 pub(super) fn scalar(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     kind: &str,
     value: &FixedValue,
@@ -12,10 +12,10 @@ pub(super) fn scalar(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     match value {
         FixedValue::String(text) if matches!(kind, "string" | "enum") => {
-            text_value(&service, target, text, bytes)
+            text_value(service, target, text, bytes)
         }
         FixedValue::Integer(number) if integer(kind, *number) => {
-            integer_value(&service, target, *number)
+            integer_value(service, target, *number)
         }
         FixedValue::Boolean(boolean_value) if kind == "boolean" => Ok(Value::Bool(*boolean_value)),
         FixedValue::Float(number) if floating(kind, number.to_f64()) => Ok(Value::Float(*number)),
@@ -52,7 +52,7 @@ fn text_value(
     bytes: &mut usize,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     text_bound(text.len(), bytes)?;
-    enum_value(*service, target, ValueRef::Text(text))?;
+    enum_value(service, target, ValueRef::Text(text))?;
     Ok(Value::Text(text.to_owned()))
 }
 
@@ -61,14 +61,14 @@ fn integer_value(
     target: Target,
     number: i64,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    enum_value(*service, target, ValueRef::Int(number))?;
+    enum_value(service, target, ValueRef::Int(number))?;
     Ok(Value::Int(number))
 }
 
-pub(super) fn shape(
-    service: Service<'_>,
+pub(super) fn shape<'a>(
+    service: &Service<'a>,
     target: Target,
-) -> Result<Shape<'_>, RuntimeCatalogCompileError> {
+) -> Result<Shape<'a>, RuntimeCatalogCompileError> {
     let Target::Shape(index) = target else {
         return Err(unsupported());
     };
@@ -92,7 +92,7 @@ fn integer(kind: &str, value: i64) -> bool {
 }
 
 pub(super) fn enum_value(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     value: ValueRef<'_>,
 ) -> Result<(), RuntimeCatalogCompileError> {

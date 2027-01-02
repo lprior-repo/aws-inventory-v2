@@ -325,17 +325,17 @@ fn io_chain_find<T>(
 ) -> Option<T> {
     let mut current = Some(error);
     while let Some(node) = current {
-        if let Some(io_error) = node.downcast_ref::<io::Error>() {
-            if let Some(value) = find(io_error) {
-                return Some(value);
-            }
-            current = io_error.get_ref().map(|inner| {
-                let inner_inner: &(dyn std::error::Error + 'static) = inner;
-                inner_inner
-            });
-        } else {
+        let Some(io_error) = node.downcast_ref::<io::Error>() else {
             current = node.source();
+            continue;
+        };
+        if let Some(value) = find(io_error) {
+            return Some(value);
         }
+        current = io_error.get_ref().map(|inner| {
+            let inner_inner: &(dyn std::error::Error + 'static) = inner;
+            inner_inner
+        });
     }
     None
 }
@@ -735,7 +735,7 @@ async fn connect_setup<T>(
             Ok(report) => report,
             Err(failure) => {
                 trace_dial(slot.wait_duration(), &failure.timing, false, false);
-                gate.failed(host, failure);
+                gate.failed(host, &failure);
                 slot.failed();
                 return Err(timed_out(failure.phase));
             }

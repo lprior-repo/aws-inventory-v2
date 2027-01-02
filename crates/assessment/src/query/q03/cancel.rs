@@ -16,11 +16,13 @@ pub async fn execute_snapshot_with_checkpoint(
     release: mpsc::Receiver<()>,
 ) -> QueryOutcome {
     super::execute_snapshot_controlled(
-        tables,
-        plan,
+        &super::SnapshotExecution {
+            tables,
+            plan,
+            cancel,
+            permits: &super::EVAL_PERMITS,
+        },
         budget,
-        cancel,
-        &super::EVAL_PERMITS,
         Some(EvaluationCheckpoint {
             after_work,
             reached,

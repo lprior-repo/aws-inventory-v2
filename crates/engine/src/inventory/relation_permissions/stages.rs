@@ -57,12 +57,7 @@ impl Stages {
             emissions: plan.resource_emissions().iter().cloned().collect(),
         };
         if metadata {
-            for relation in catalog.relationships() {
-                if plan.supports_relationship(relation)? {
-                    authority.relations.push(relation.clone());
-                }
-            }
-            authority.trust = super::trust::rules(catalog, plan)?;
+            authorize(catalog, plan, &mut authority)?;
         }
         Ok(Self {
             authority,
@@ -85,6 +80,20 @@ impl Stages {
         bindings::validate(&stage.bindings, request)?;
         Ok((&self.authority, stage.output))
     }
+}
+
+fn authorize(
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    authority: &mut Authority,
+) -> Result<(), StoreError> {
+    for relation in catalog.relationships() {
+        if plan.supports_relationship(relation)? {
+            authority.relations.push(relation.clone());
+        }
+    }
+    authority.trust = super::trust::rules(catalog, plan)?;
+    Ok(())
 }
 
 fn stage(plan: &CallablePlan<'_>, branch: Option<&ExecutionBranch>) -> Result<Stage, StoreError> {

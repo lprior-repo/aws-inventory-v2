@@ -4,7 +4,9 @@ use super::DagView;
 use super::paint::{RELATIONSHIP_SAME_TIER_BEND, SAME_TIER_BEND};
 use crate::dag::motion::Fade;
 use crate::dag::relations::{EdgeLabel, lineage, relation_labels};
-use crate::dag::view::{LABEL_FIT_SCALE, LABEL_MIN_SCALE, LARGE_LABEL_FIT_SCALE, ViewTransform};
+use crate::dag::view::{
+    LABEL_FIT_SCALE, LABEL_MIN_SCALE, LARGE_LABEL_FIT_SCALE, LabelFitOptions, ViewTransform,
+};
 
 const LABEL_FIT_NODES: usize = 40;
 const FOCUS_MAX_SCALE: f32 = 1.6;
@@ -40,7 +42,7 @@ impl DagView {
         self.fit_whole = true;
         self.focus_fade.target = 0.0;
         if self.graph.grid_layout() {
-            self.dag = crate::dag::layout::DagLayout::grid_for_canvas(&self.graph, self.rect);
+            self.dag = crate::dag::layout::DagLayout::grid_for_canvas(&self.graph, &self.rect);
         }
         self.glide_home(cx);
     }
@@ -226,7 +228,12 @@ impl DagView {
             .and_then(|index| self.dag.rect(index))
             .map(|rect| (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5));
         let extent = self.drawn_extent().unwrap_or([0.0, 0.0, width, height]);
-        ViewTransform::label_fit_extent(self.rect, width, height, extent, focus, floor)
+        ViewTransform::label_fit_extent(
+            self.rect,
+            width,
+            height,
+            &LabelFitOptions::new(extent, focus, floor),
+        )
     }
 
     fn label_floor(&self) -> f32 {

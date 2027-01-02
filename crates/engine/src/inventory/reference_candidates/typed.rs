@@ -2,7 +2,7 @@ use super::{FieldId, Record, ReferenceTarget, ResourceId, StoreError, Value, Val
 use inventory_core::record::Key;
 use inventory_core::{
     catalog::runtime::RelationTargetMode,
-    inventory::{AccountId, Kind, ReferenceComponent, Region},
+    inventory::{AccountId, Kind, ReferenceComponent, ReferenceTargetInput, Region},
 };
 use std::collections::BTreeMap;
 
@@ -82,9 +82,14 @@ pub(in crate::inventory) fn decode_target(
         } else {
             RelationTargetMode::SelectedFields
         };
-        return Ok(ReferenceTarget::typed(
-            account, region, kind, path, value, mode,
-        )?);
+        return Ok(ReferenceTarget::typed(ReferenceTargetInput {
+            account,
+            region,
+            kind,
+            path,
+            value,
+            mode,
+        })?);
     };
     let record = Record::from_bytes(encoded.to_vec())?;
     let Some(ValueRef::List(terms)) = record.root().get_field(FieldId::new(1)?)? else {
@@ -95,7 +100,7 @@ pub(in crate::inventory) fn decode_target(
             "typed reference term count exceeds bounds",
         ));
     }
-    let mut terms_iter = terms.iter()?.map(|term| decode_term(&term?));
+    let mut terms_iter = terms.try_iter()?.map(|term| decode_term(&term?));
     let primary = terms_iter.next().ok_or(StoreError::Invalid(
         "typed reference primary term is absent",
     ))??;
@@ -105,14 +110,14 @@ pub(in crate::inventory) fn decode_target(
         ));
     }
     let components = terms_iter.collect::<Result<Vec<_>, _>>()?;
-    Ok(ReferenceTarget::typed(
+    Ok(ReferenceTarget::typed(ReferenceTargetInput {
         account,
         region,
         kind,
-        primary.path.into_vec(),
+        path: primary.path.into_vec(),
         value,
-        primary.mode,
-    )?
+        mode: primary.mode,
+    })?
     .with_components(components)?)
 }
 
@@ -123,7 +128,7 @@ fn decode_term(value: &ValueRef<'_>) -> Result<ReferenceComponent, StoreError> {
     if list.count()? != 3 {
         return Err(StoreError::Invalid("typed reference term is malformed"));
     }
-    let values = list.iter()?.collect::<Result<Vec<_>, _>>()?;
+    let values = list.try_iter()?.collect::<Result<Vec<_>, _>>()?;
     let [
         ValueRef::Int(code),
         ValueRef::List(path),
@@ -136,7 +141,7 @@ fn decode_term(value: &ValueRef<'_>) -> Result<ReferenceComponent, StoreError> {
         return Err(StoreError::Invalid("typed reference path exceeds bounds"));
     }
     let inner_path = path
-        .iter()?
+        .try_iter()?
         .map(|field| {
             let ValueRef::Int(int_field) = field? else {
                 return Err(StoreError::Invalid(
@@ -176,14 +181,14 @@ mod tests {
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
     fn target(mode: RelationTargetMode, path: Vec<FieldId>) -> Result<ReferenceTarget, StoreError> {
-        Ok(ReferenceTarget::typed(
-            AccountId::parse("123456789012")?,
-            Region::Global,
-            Kind::parse("AWS::Fixture::Object")?,
+        Ok(ReferenceTarget::typed(ReferenceTargetInput {
+            account: AccountId::parse("123456789012")?,
+            region: Region::Global,
+            kind: Kind::parse("AWS::Fixture::Object")?,
             path,
-            ResourceId::parse("value")?,
+            value: ResourceId::parse("value")?,
             mode,
-        )?)
+        })?)
     }
 
     #[test]

@@ -52,17 +52,27 @@ fn measure<'a>(
         assert!(chunk.raw_count <= ROWS_PER_CHECKPOINT);
         offset = add_ordinal(offset, chunk.raw_count)?;
         for (row, ordinal) in chunk.items.into_iter().zip(chunk.ordinals) {
-            let key = record::resource_id(&row, &identity, None)?;
-            let before = row.as_bytes().as_ptr();
-            let owned = row.into_record();
-            if before != owned.as_bytes().as_ptr() {
-                result.count_buffer(owned.as_bytes());
-            }
-            result.retained.push((ordinal, key, owned));
+            retain_row(&identity, &mut result, row, ordinal)?;
         }
     }
     assert_eq!(offset, MAX_PAGE_ROWS);
     Ok(result)
+}
+
+fn retain_row(
+    identity: &IdentityPlan,
+    result: &mut Measurement,
+    row: RecordView<'_>,
+    ordinal: usize,
+) -> TestResult {
+    let key = record::resource_id(&row, identity, None)?;
+    let before = row.as_bytes().as_ptr();
+    let owned = row.into_record();
+    if before != owned.as_bytes().as_ptr() {
+        result.count_buffer(owned.as_bytes());
+    }
+    result.retained.push((ordinal, key, owned));
+    Ok(())
 }
 
 #[test]

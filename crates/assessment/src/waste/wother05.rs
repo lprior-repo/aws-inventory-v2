@@ -292,14 +292,7 @@ pub fn evaluate_quoted<'a>(
         .try_reserve_exact(inputs.len())
         .map_err(|_| OtherError::Allocation)?;
     for input in inputs.iter().copied() {
-        let rate = if quote_region_matches_subject(input.check, input.subject, input.query.region) {
-            match resolve_unit_rate(input.check, index, input.query) {
-                Ok(rate) => rate,
-                Err(_) => UnitRate::unresolved(input.check),
-            }
-        } else {
-            UnitRate::unresolved(input.check)
-        };
+        let rate = resolve_quoted_rate(input, index);
         resolved.push(AssessmentInput {
             subject: input.subject,
             check: input.check,
@@ -308,6 +301,17 @@ pub fn evaluate_quoted<'a>(
         });
     }
     evaluate(&resolved)
+}
+
+#[cfg(not(inventory_verus))]
+fn resolve_quoted_rate<'a>(input: QuotedAssessmentInput<'a>, index: &PriceIndex) -> UnitRate {
+    if !quote_region_matches_subject(input.check, input.subject, input.query.region) {
+        return UnitRate::unresolved(input.check);
+    }
+    match resolve_unit_rate(input.check, index, input.query) {
+        Ok(rate) => rate,
+        Err(_) => UnitRate::unresolved(input.check),
+    }
 }
 
 #[cfg(not(inventory_verus))]

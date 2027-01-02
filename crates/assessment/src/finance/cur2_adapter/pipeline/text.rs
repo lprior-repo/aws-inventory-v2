@@ -122,8 +122,10 @@ fn number(bytes: &[u8], lo: usize, hi: usize) -> Option<u16> {
             value <= width_max(i as int - lo as int),
         decreases hi - i,
     ))]
-    while i < hi {
-        let byte = at(bytes, i);
+    while let Some(byte) = bytes.get(i).copied() {
+        if i >= hi {
+            break;
+        }
         if !is_ascii_digit(byte) {
             #[cfg(inventory_verus)]
             proof! { assert(!decimal_digits(bytes@, lo as int, hi as int)); }
@@ -154,26 +156,27 @@ fn compare_fraction(left: &[u8], left_end: usize, right: &[u8], right_end: usize
     } else {
         left_end
     };
+    let fraction = if left_end < right_end { right } else { left };
     let mut i = 20;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
             20 <= i <= end, left_end <= left.len(), right_end <= right.len(),
             end == max_end(left_end as int, right_end as int),
+            end <= fraction.len(),
             fraction_order(left@, left_end as int, right@, right_end as int, 20)
                 == fraction_order(left@, left_end as int, right@, right_end as int, i as int),
         decreases end as int - i as int,
     ))]
-    while i < end {
+    while fraction.get(i).is_some() {
+        if i >= end {
+            break;
+        }
         let lhs = if i < left_end { at(left, i) } else { b'0' };
         let rhs = if i < right_end { at(right, i) } else { b'0' };
         #[cfg(inventory_verus)]
         proof! { reveal_with_fuel(fraction_order, 2); }
         if lhs != rhs {
-            return if lhs < rhs {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            };
+            return lhs.cmp(&rhs);
         }
         i = i.saturating_add(1);
     }
@@ -221,8 +224,8 @@ fn decimal_point(bytes: &[u8]) -> usize {
         invariant i <= bytes.len(), no_point_before(bytes@, i as int),
         decreases bytes.len() - i,
     ))]
-    while i < bytes.len() {
-        if at(bytes, i) == b'.' {
+    while let Some(byte) = bytes.get(i).copied() {
+        if byte == b'.' {
             return i;
         }
         #[cfg(inventory_verus)]
@@ -246,8 +249,10 @@ fn in_range(bytes: &[u8], lo: usize, hi: usize, low: u8, high: u8) -> bool {
         invariant lo <= i <= hi <= bytes.len(), byte_range(bytes@, lo as int, i as int, low, high),
         decreases hi - i,
     ))]
-    while i < hi {
-        let byte = at(bytes, i);
+    while let Some(byte) = bytes.get(i).copied() {
+        if i >= hi {
+            break;
+        }
         if byte < low || byte > high {
             #[cfg(inventory_verus)]
             proof! { assert(!byte_range(bytes@, lo as int, hi as int, low, high)); }

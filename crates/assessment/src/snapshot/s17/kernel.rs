@@ -40,10 +40,7 @@ fn bytes_equal(left: &[u8], right: &[u8]) -> bool {
             forall|i: int| 0 <= i < index ==> left@[i] == right@[i],
         decreases left.len().saturating_sub(index),
     ))]
-    while index < left.len() {
-        let (Some(left_byte), Some(right_byte)) = (left.get(index), right.get(index)) else {
-            return false;
-        };
+    while let (Some(left_byte), Some(right_byte)) = (left.get(index), right.get(index)) {
         if *left_byte != *right_byte {
             return false;
         }

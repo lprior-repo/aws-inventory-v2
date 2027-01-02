@@ -322,84 +322,103 @@ fn evaluate_rule<'p, 'data>(
         skips: Vec::new(),
     };
     for fact in facts {
-        let classified = decision::classify_fact(
-            fact,
-            decision::CheckInput {
-                check: definition.check,
-                eligibility: fact.eligibility,
-                status: fact.status,
-            },
-            decision::SkipReasons {
-                held: RuleSkipReason::Held(fact.reason),
-                suppressed: RuleSkipReason::Suppressed(fact.reason),
-                unknown: RuleSkipReason::UnknownEvidence(fact.reason),
-            },
-        );
-        match classified.disposition {
-            decision::FactDisposition::Finding => {
-                result
-                    .findings
-                    .try_reserve(1)
-                    .map_err(|_| RegistryError::Allocation)?;
-                result.findings.push(RuleFinding {
-                    rule_id: definition.id,
-                    rule_version: definition.version,
-                    check: definition.check,
-                    fact: classified.fact,
-                });
-                result.coverage.findings = result
-                    .coverage
-                    .findings
-                    .checked_add(1)
-                    .ok_or(RegistryError::EvaluationLimit)?;
-                result.coverage.evaluated = result
-                    .coverage
-                    .evaluated
-                    .checked_add(1)
-                    .ok_or(RegistryError::EvaluationLimit)?;
-            }
-            decision::FactDisposition::HeldSkip(reason)
-            | decision::FactDisposition::SuppressedSkip(reason)
-            | decision::FactDisposition::UnknownSkip(reason) => {
-                result
-                    .skips
-                    .try_reserve(1)
-                    .map_err(|_| RegistryError::Allocation)?;
-                result.skips.push(RuleSkip {
-                    fact: classified.fact,
-                    reason,
-                });
-                result.coverage.skipped = result
-                    .coverage
-                    .skipped
-                    .checked_add(1)
-                    .ok_or(RegistryError::EvaluationLimit)?;
-            }
-            decision::FactDisposition::NotMatched => {
-                result
-                    .non_matches
-                    .try_reserve(1)
-                    .map_err(|_| RegistryError::Allocation)?;
-                result.non_matches.push(RuleNonMatch {
-                    rule_id: definition.id,
-                    rule_version: definition.version,
-                    check: definition.check,
-                    fact: classified.fact,
-                });
-                result.coverage.not_matched = result
-                    .coverage
-                    .not_matched
-                    .checked_add(1)
-                    .ok_or(RegistryError::EvaluationLimit)?;
-                result.coverage.evaluated = result
-                    .coverage
-                    .evaluated
-                    .checked_add(1)
-                    .ok_or(RegistryError::EvaluationLimit)?;
-            }
-        }
+        let classified = classify_fact(definition, fact);
+        record_classified(&mut result, definition, classified)?;
     }
     Ok(result)
+}
+
+fn classify_fact<'p, 'data>(
+    definition: &'p RuleDefinition<'_>,
+    fact: &'p IntakeFinding<'data>,
+) -> decision::ClassifiedFact<'p, IntakeFinding<'data>, RuleSkipReason<'data>> {
+    decision::classify_fact(
+        fact,
+        decision::CheckInput {
+            check: definition.check,
+            eligibility: fact.eligibility,
+            status: fact.status,
+        },
+        decision::SkipReasons {
+            held: RuleSkipReason::Held(fact.reason),
+            suppressed: RuleSkipReason::Suppressed(fact.reason),
+            unknown: RuleSkipReason::UnknownEvidence(fact.reason),
+        },
+    )
+}
+
+fn record_classified<'p, 'data>(
+    result: &mut RuleEvaluation<'p, 'data>,
+    definition: &'p RuleDefinition<'_>,
+    classified: decision::ClassifiedFact<'p, IntakeFinding<'data>, RuleSkipReason<'data>>,
+) -> Result<(), RegistryError> {
+    match classified.disposition {
+        decision::FactDisposition::Finding => record_finding(result, definition, classified.fact),
+        decision::FactDisposition::HeldSkip(reason)
+        | decision::FactDisposition::SuppressedSkip(reason)
+        | decision::FactDisposition::UnknownSkip(reason) => {
+            record_skip(result, classified.fact, reason)
+        }
+        decision::FactDisposition::NotMatched => {
+            record_non_match(result, definition, classified.fact)
+        }
+    }
+}
+
+fn record_finding<'p, 'data>(
+    result: &mut RuleEvaluation<'p, 'data>,
+    definition: &'p RuleDefinition<'_>,
+    fact: &'p IntakeFinding<'data>,
+) -> Result<(), RegistryError> {
+    result
+        .findings
+        .try_reserve(1)
+        .map_err(|_| RegistryError::Allocation)?;
+    result.findings.push(RuleFinding {
+        rule_id: definition.id,
+        rule_version: definition.version,
+        check: definition.check,
+        fact,
+    });
+    increment_coverage(&mut result.coverage.findings)?;
+    increment_coverage(&mut result.coverage.evaluated)
+}
+
+fn record_skip<'p, 'data>(
+    result: &mut RuleEvaluation<'p, 'data>,
+    fact: &'p IntakeFinding<'data>,
+    reason: RuleSkipReason<'data>,
+) -> Result<(), RegistryError> {
+    result
+        .skips
+        .try_reserve(1)
+        .map_err(|_| RegistryError::Allocation)?;
+    result.skips.push(RuleSkip { fact, reason });
+    increment_coverage(&mut result.coverage.skipped)
+}
+
+fn record_non_match<'p, 'data>(
+    result: &mut RuleEvaluation<'p, 'data>,
+    definition: &'p RuleDefinition<'_>,
+    fact: &'p IntakeFinding<'data>,
+) -> Result<(), RegistryError> {
+    result
+        .non_matches
+        .try_reserve(1)
+        .map_err(|_| RegistryError::Allocation)?;
+    result.non_matches.push(RuleNonMatch {
+        rule_id: definition.id,
+        rule_version: definition.version,
+        check: definition.check,
+        fact,
+    });
+    increment_coverage(&mut result.coverage.not_matched)?;
+    increment_coverage(&mut result.coverage.evaluated)
+}
+
+fn increment_coverage(count: &mut usize) -> Result<(), RegistryError> {
+    *count = count.checked_add(1).ok_or(RegistryError::EvaluationLimit)?;
+    Ok(())
 }
 
 #[cfg(kani)]

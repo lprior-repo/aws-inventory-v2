@@ -25,17 +25,21 @@ pub(super) fn force_directed(points: &mut [[f64; 2]], links: &[(usize, usize)]) 
         grid.rebuild(points, REPEL_REACH);
         checks = checks.saturating_add(repel(points, &mut displacement, &grid));
         attract(points, &mut displacement, links);
-        for (point, push) in points.iter_mut().zip(&displacement) {
-            let inner_push = [push[0] - point[0] * GRAVITY, push[1] - point[1] * GRAVITY];
-            let length = inner_push[0].hypot(inner_push[1]);
-            if length > f64::EPSILON {
-                let step = length.min(temperature) / length;
-                point[0] += inner_push[0] * step;
-                point[1] += inner_push[1] * step;
-            }
-        }
+        advance_points(points, &displacement, temperature);
     }
     checks
+}
+
+fn advance_points(points: &mut [[f64; 2]], displacement: &[[f64; 2]], temperature: f64) {
+    for (point, push) in points.iter_mut().zip(displacement) {
+        let inner_push = [push[0] - point[0] * GRAVITY, push[1] - point[1] * GRAVITY];
+        let length = inner_push[0].hypot(inner_push[1]);
+        if length > f64::EPSILON {
+            let step = length.min(temperature) / length;
+            point[0] += inner_push[0] * step;
+            point[1] += inner_push[1] * step;
+        }
+    }
 }
 
 fn coincident_push(index: usize, other: usize) -> f64 {
@@ -145,13 +149,7 @@ fn separation_pass(
                 return;
             }
             overlapping = true;
-            let (ux, uy) = if distance > 1e-9 {
-                (dx / distance, dy / distance)
-            } else if index < other_index {
-                (-1.0, 0.0)
-            } else {
-                (1.0, 0.0)
-            };
+            let (ux, uy) = overlap_direction(index, other_index, dx, dy, distance);
             let amount = (need - distance) * 0.52;
             total_x += ux * amount;
             total_y += uy * amount;
@@ -159,6 +157,22 @@ fn separation_pass(
         *push = [total_x, total_y];
     }
     overlapping
+}
+
+fn overlap_direction(
+    index: usize,
+    other_index: usize,
+    dx: f64,
+    dy: f64,
+    distance: f64,
+) -> (f64, f64) {
+    if distance > 1e-9 {
+        (dx / distance, dy / distance)
+    } else if index < other_index {
+        (-1.0, 0.0)
+    } else {
+        (1.0, 0.0)
+    }
 }
 
 #[derive(Default)]

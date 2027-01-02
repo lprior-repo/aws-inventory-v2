@@ -104,7 +104,7 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
         let child_context = self.child_context();
         let mut context_projection = None;
         let cache_context_projection = total_rows > 1;
-        loop {
+        for _ in 0..=total_rows.div_ceil(super::ROWS_PER_CHECKPOINT) {
             checkpoint(self.context.executor)?;
             let chunk = selection::select(self, selected, collected.offset)?;
             if chunk.raw_count == 0 {

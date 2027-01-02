@@ -94,14 +94,7 @@ fn check_fixed_input(
 }
 
 fn report_fixed(context: &mut InputContext<'_, '_>, value: &str, rule: ViolationRule) {
-    push(
-        context.service,
-        context.name,
-        context.violations,
-        "fixed",
-        value,
-        rule,
-    );
+    push(context, "fixed", value, rule);
 }
 
 fn apply_explicit_bindings(state: &mut State<'_, '_, '_>) {
@@ -237,14 +230,7 @@ fn source_binding_valid_for_string(context: &InputContext<'_, '_>, binding: &Bin
     }
 }
 fn report_binding_path(context: &mut InputContext<'_, '_>, value: &str) {
-    push(
-        context.service,
-        context.name,
-        context.violations,
-        "bind",
-        value,
-        ViolationRule::InvalidPath,
-    );
+    push(context, "bind", value, ViolationRule::InvalidPath);
 }
 
 fn check_binding_target(
@@ -256,14 +242,7 @@ fn check_binding_target(
     if binding_valid(context, binding, target) {
         paths::mark_provided(context.provided, path.as_str());
     } else {
-        push(
-            context.service,
-            context.name,
-            context.violations,
-            "bind",
-            path.as_str(),
-            ViolationRule::InvalidValue,
-        );
+        push(context, "bind", path.as_str(), ViolationRule::InvalidValue);
     }
 }
 
@@ -432,15 +411,14 @@ fn source_binding_valid(
     .is_some_and(|source| compatible(model, &source, target))
 }
 
-fn push(
-    service: &str,
-    name: &str,
-    violations: &mut Vec<super::Violation>,
-    key: &str,
-    value: &str,
-    rule: ViolationRule,
-) {
-    violations.push(paths::violation(service, name, key, value, rule));
+fn push(context: &mut InputContext<'_, '_>, key: &str, value: &str, rule: ViolationRule) {
+    context.violations.push(paths::violation(
+        context.service,
+        context.name,
+        key,
+        value,
+        rule,
+    ));
 }
 
 fn apply_page_size(state: &mut State<'_, '_, '_>) {

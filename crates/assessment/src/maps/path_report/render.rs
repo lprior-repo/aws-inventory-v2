@@ -32,7 +32,10 @@ impl BoundedText {
 
     fn append_fmt(&mut self, args: fmt::Arguments<'_>) -> Result<(), PathReportRenderError> {
         if self.write_fmt(args).is_err() {
-            return Err(self.failure.unwrap_or(PathReportRenderError::Allocation));
+            return Err(match self.failure {
+                Some(error) => error,
+                None => PathReportRenderError::Allocation,
+            });
         }
         Ok(())
     }

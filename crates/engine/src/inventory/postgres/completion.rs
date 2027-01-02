@@ -35,14 +35,19 @@ pub(super) async fn excluded_roots(
     Ok(())
 }
 
+pub(super) struct Completion<'a> {
+    pub(super) sweep: &'a SweepId,
+    pub(super) account: &'a AccountId,
+    pub(super) at: i64,
+}
+
 pub(super) async fn drain(
     store: &PgStore,
     tx: &mut Transaction<'_, Postgres>,
-    sweep: &SweepId,
-    account: &AccountId,
-    at: i64,
+    completion: Completion<'_>,
     pending: &mut outbox::Pending,
 ) -> Result<ChangeStats, StoreError> {
+    let Completion { sweep, account, at } = completion;
     if has_pending_work(tx, sweep).await? {
         return Ok(ChangeStats::default());
     }
@@ -113,7 +118,7 @@ async fn has_pending_work(
     )
 }
 
-pub(super) fn add(stats: &mut ChangeStats, other: ChangeStats) -> Result<(), StoreError> {
+pub(super) fn add(stats: &mut ChangeStats, other: &ChangeStats) -> Result<(), StoreError> {
     for (current, added) in [
         (&mut stats.resources_inserted, other.resources_inserted),
         (&mut stats.resources_changed, other.resources_changed),

@@ -550,19 +550,13 @@ mod proofs {
         let left: BulkEvidenceState = kani::any();
         let right: BulkEvidenceState = kani::any();
         let merged = merge_coverage(left, right);
-        if left == BulkEvidenceState::Unknown || right == BulkEvidenceState::Unknown {
-            assert_eq!(merged, BulkEvidenceState::Unknown);
-        } else if left == BulkEvidenceState::Verified || right == BulkEvidenceState::Verified {
-            assert_eq!(merged, BulkEvidenceState::Verified);
+        if left == BulkEvidenceState::Verified || right == BulkEvidenceState::Verified {
             kani::cover!(
                 left == BulkEvidenceState::Partial,
                 "detail resolves a partial listing"
             );
-        } else if left == BulkEvidenceState::Partial || right == BulkEvidenceState::Partial {
-            assert_eq!(merged, BulkEvidenceState::Partial);
-        } else {
-            assert_eq!(merged, BulkEvidenceState::Pending);
         }
+        assert_eq!(merged, proof_merge_expectation(left, right));
         kani::cover!(
             merged == BulkEvidenceState::Unknown,
             "unknown source blocks field coverage"
@@ -599,6 +593,22 @@ mod proofs {
                 kani::cover!(true, "unknown bulk field requests detail");
             }
         }
+    }
+
+    fn proof_merge_expectation(
+        left: BulkEvidenceState,
+        right: BulkEvidenceState,
+    ) -> BulkEvidenceState {
+        if left == BulkEvidenceState::Unknown || right == BulkEvidenceState::Unknown {
+            return BulkEvidenceState::Unknown;
+        }
+        if left == BulkEvidenceState::Verified || right == BulkEvidenceState::Verified {
+            return BulkEvidenceState::Verified;
+        }
+        if left == BulkEvidenceState::Partial || right == BulkEvidenceState::Partial {
+            return BulkEvidenceState::Partial;
+        }
+        BulkEvidenceState::Pending
     }
 
     #[kani::proof]

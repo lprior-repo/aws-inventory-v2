@@ -41,6 +41,13 @@ pub enum OverviewAction {
     Tag(inventory_read::model::TagFilter),
 }
 
+struct ListView<'a> {
+    entries: &'a [(String, usize)],
+    folded: bool,
+    slots: &'a [ListSlot],
+    kinds: bool,
+}
+
 struct ListSlot {
     row: &'static [LiveId],
     button: &'static [LiveId],
@@ -226,36 +233,59 @@ impl OverviewPanel {
             .widget(cx, ids!(overview_metadata))
             .set_visible(cx, show_metadata);
         let details = totals.filter(|_| show_metadata);
-        let unknown = details.filter(|t| t.unclassified > 0);
+        self.paint_unclassified(cx, details.as_ref());
+        self.paint_unreadable(cx, details.as_ref());
+        self.view
+            .button(cx, ids!(overview_name_toggle))
+            .set_enabled(cx, totals.is_some());
+    }
+
+    fn paint_unclassified(&self, cx: &mut Cx, totals: Option<&model::DeploymentTotals>) {
+        let unknown = totals.filter(|totals| totals.unclassified > 0);
         self.view
             .widget(cx, ids!(overview_unknown))
             .set_visible(cx, unknown.is_some());
         let note = self.view.label(cx, ids!(overview_unverified));
         note.set_visible(cx, unknown.is_some());
-        if let Some(counts) = unknown {
-            let what = if counts.unclassified == 1 {
-                "this inventory item"
-            } else {
-                "these inventory items"
-            };
-            note.set_text(cx, &format!(
-                "Unclassified: {}. CMDB couldn’t tell whether to list {what} under Resources or Metadata.",
-                count_text(counts.unclassified)
-            ));
-        }
-        let unreadable = details.filter(|t| t.unreadable > 0);
+        let Some(counts) = unknown else {
+            return;
+        };
+        let what = if counts.unclassified == 1 {
+            "this inventory item"
+        } else {
+            "these inventory items"
+        };
+        note.set_text(cx, &format!(
+            "Unclassified: {}. CMDB couldn’t tell whether to list {what} under Resources or Metadata.",
+            count_text(counts.unclassified)
+        ));
+    }
+
+    fn paint_unreadable(&self, cx: &mut Cx, totals: Option<&model::DeploymentTotals>) {
+        let unreadable = totals.filter(|totals| totals.unreadable > 0);
         let warning = self.view.label(cx, ids!(overview_unreadable));
         warning.set_visible(cx, unreadable.is_some());
         if let Some(counts) = unreadable {
             let records = cmdb_ui::naming::items(counts.unreadable, "record", "records");
             warning.set_text(cx, &format!("{records} couldn’t be read."));
         }
-        self.view
-            .button(cx, ids!(overview_name_toggle))
-            .set_enabled(cx, totals.is_some());
     }
 
     pub fn sync_table(&mut self, cx: &mut Cx, table: &crate::table::ResourceTable, animate: bool) {
+        let ready = self.sync_table_status(cx, table);
+        if !ready {
+            self.clear_not_ready(cx);
+            return;
+        }
+        let now = crate::table::now_ms();
+        if animate {
+            self.show(cx, table.loaded_rows(), now);
+        } else {
+            self.set_rows(cx, table.loaded_rows(), now);
+        }
+    }
+
+    fn sync_table_status(&self, cx: &mut Cx, table: &crate::table::ResourceTable) -> bool {
         let filter = table.filter();
         let loaded = table.can_drill() && !table.more_pending();
         let ready = loaded && filter.class != crate::data::RecordClass::All;
@@ -274,28 +304,7 @@ impl OverviewPanel {
                 "No matching records"
             },
         );
-        let scope = if let Some(error) = table
-            .inventory_error()
-            .or_else(|| (!table.can_drill()).then(|| table.estate_error()).flatten())
-        {
-            format!("Inventory unavailable · {error}")
-        } else if filter.class == crate::data::RecordClass::All {
-            "Choose Resources or Metadata. The combined count is in Collection status → Technical details.".to_owned()
-        } else if !ready {
-            if table.more_pending() {
-                let (one, many) = if filter.class.is_deployment_scope() {
-                    ("resource", "resources")
-                } else {
-                    ("record", "records")
-                };
-                let read = cmdb_ui::naming::items(table.loaded_rows().len(), one, many);
-                format!("Loading inventory…  {read} read")
-            } else {
-                "Loading inventory…".to_owned()
-            }
-        } else {
-            scope_label(&filter, crate::data::RecordClass::Deployed)
-        };
+        let scope = scope_text(table, &filter, ready);
         self.view
             .label(cx, ids!(overview_scope))
             .set_text(cx, &scope);
@@ -304,31 +313,26 @@ impl OverviewPanel {
                 .widget(cx, id)
                 .set_visible(cx, ready && !table.loaded_rows().is_empty());
         }
-        if !ready {
-            self.growth = None;
-            self.next_frame = NextFrame::default();
-            self.view
-                .widget(cx, ids!(overview_empty))
-                .set_visible(cx, false);
-            for id in [
-                ids!(overview_total),
-                ids!(overview_accounts),
-                ids!(overview_regions),
-                ids!(overview_kinds),
-                ids!(overview_untagged),
-                ids!(overview_isolated),
-            ] {
-                self.view.label(cx, id).set_text(cx, NO_FIGURE);
-            }
-            self.isolated = None;
-            return;
+        ready
+    }
+
+    fn clear_not_ready(&mut self, cx: &mut Cx) {
+        self.growth = None;
+        self.next_frame = NextFrame::default();
+        self.view
+            .widget(cx, ids!(overview_empty))
+            .set_visible(cx, false);
+        for id in [
+            ids!(overview_total),
+            ids!(overview_accounts),
+            ids!(overview_regions),
+            ids!(overview_kinds),
+            ids!(overview_untagged),
+            ids!(overview_isolated),
+        ] {
+            self.view.label(cx, id).set_text(cx, NO_FIGURE);
         }
-        let now = crate::table::now_ms();
-        if animate {
-            self.show(cx, table.loaded_rows(), now);
-        } else {
-            self.set_rows(cx, table.loaded_rows(), now);
-        }
+        self.isolated = None;
     }
 
     pub fn show(&mut self, cx: &mut Cx, rows: &[Row], now_ms: i64) {
@@ -410,49 +414,42 @@ impl OverviewPanel {
                 return Some(OverviewAction::Tag(tag.clone()));
             }
         }
-        if let Some(name) = self.clicked(
-            cx,
-            actions,
-            &self.model.kinds,
-            self.model.kinds_folded,
-            &KIND_SLOTS,
-        ) {
+        let kinds = ListView {
+            entries: &self.model.kinds,
+            folded: self.model.kinds_folded,
+            slots: &KIND_SLOTS,
+            kinds: true,
+        };
+        if let Some(name) = self.clicked(cx, actions, &kinds) {
             return Some(OverviewAction::Kind(name));
         }
-        if let Some(name) = self.clicked(
-            cx,
-            actions,
-            &self.model.accounts,
-            self.model.accounts_folded,
-            &ACCOUNT_SLOTS,
-        ) {
+        let accounts = ListView {
+            entries: &self.model.accounts,
+            folded: self.model.accounts_folded,
+            slots: &ACCOUNT_SLOTS,
+            kinds: false,
+        };
+        if let Some(name) = self.clicked(cx, actions, &accounts) {
             return Some(OverviewAction::Account(name));
         }
-        self.clicked(
-            cx,
-            actions,
-            &self.model.regions,
-            self.model.regions_folded,
-            &REGION_SLOTS,
-        )
-        .map(OverviewAction::Region)
+        let regions = ListView {
+            entries: &self.model.regions,
+            folded: self.model.regions_folded,
+            slots: &REGION_SLOTS,
+            kinds: false,
+        };
+        self.clicked(cx, actions, &regions)
+            .map(OverviewAction::Region)
     }
 
-    fn clicked(
-        &self,
-        cx: &mut Cx,
-        actions: &Actions,
-        entries: &[(String, usize)],
-        folded: bool,
-        slots: &[ListSlot],
-    ) -> Option<String> {
-        let len = entries.len();
-        entries
+    fn clicked(&self, cx: &mut Cx, actions: &Actions, list: &ListView<'_>) -> Option<String> {
+        let len = list.entries.len();
+        list.entries
             .iter()
-            .zip(slots)
+            .zip(list.slots)
             .enumerate()
             .find_map(|(index, ((value, _), slot))| {
-                let clickable = can_drill(value, is_folded_entry(folded, index, len));
+                let clickable = can_drill(value, is_folded_entry(list.folded, index, len));
                 (clickable && self.view.button(cx, slot.button).clicked(actions))
                     .then(|| value.clone())
             })
@@ -504,46 +501,39 @@ impl OverviewPanel {
     }
 
     fn paint_text(&self, cx: &mut Cx) {
+        self.paint_counts(cx);
+        self.paint_coverage(cx);
+        self.paint_lists(cx);
+        self.paint_history(cx);
+    }
+
+    fn paint_counts(&self, cx: &mut Cx) {
         let model = &self.model;
-        let total = model.total;
-        self.view
-            .label(cx, ids!(overview_total))
-            .set_text(cx, &count_text(total));
-        self.view
-            .label(cx, ids!(overview_accounts))
-            .set_text(cx, &count_text(model.accounts_seen));
-        self.view
-            .label(cx, ids!(overview_regions))
-            .set_text(cx, &count_text(model.regions_seen));
-        self.view
-            .label(cx, ids!(overview_kinds))
-            .set_text(cx, &count_text(model.kinds_seen));
-        self.view
-            .label(cx, ids!(overview_untagged))
-            .set_text(cx, &count_text(model.untagged));
+        for (id, count) in [
+            (ids!(overview_total), model.total),
+            (ids!(overview_accounts), model.accounts_seen),
+            (ids!(overview_regions), model.regions_seen),
+            (ids!(overview_kinds), model.kinds_seen),
+            (ids!(overview_untagged), model.untagged),
+        ] {
+            self.view.label(cx, id).set_text(cx, &count_text(count));
+        }
         self.view.label(cx, ids!(overview_isolated)).set_text(
             cx,
             &self.isolated.map_or_else(|| NO_FIGURE.to_owned(), grouped),
         );
         self.view
             .widget(cx, ids!(overview_empty))
-            .set_visible(cx, total == 0);
+            .set_visible(cx, model.total == 0);
+    }
+
+    fn paint_coverage(&self, cx: &mut Cx) {
+        let model = &self.model;
+        let total = model.total;
         let tagged = total
             .saturating_sub(model.untagged)
             .saturating_sub(model.unknown_tags);
-        let (percent, note) = if total == 0 {
-            (NO_FIGURE.to_owned(), "No records to count yet".to_owned())
-        } else {
-            (
-                coverage_label(tagged, total),
-                format!(
-                    "{} tagged · {} untagged · {} unknown",
-                    count_text(tagged),
-                    count_text(model.untagged),
-                    count_text(model.unknown_tags)
-                ),
-            )
-        };
+        let (percent, note) = coverage_text(model, tagged);
         self.view
             .label(cx, ids!(overview_coverage_label))
             .set_text(cx, &percent);
@@ -553,62 +543,64 @@ impl OverviewPanel {
         self.view
             .widget(cx, ids!(overview_no_tags))
             .set_visible(cx, model.tags.is_empty());
-        self.paint_list(cx, &model.tags, false, &TAG_SLOTS, false);
-        self.paint_list(cx, &model.kinds, model.kinds_folded, &KIND_SLOTS, true);
-        self.paint_list(
-            cx,
-            &model.accounts,
-            model.accounts_folded,
-            &ACCOUNT_SLOTS,
-            false,
-        );
-        self.paint_list(
-            cx,
-            &model.regions,
-            model.regions_folded,
-            &REGION_SLOTS,
-            false,
-        );
+    }
+
+    fn paint_lists(&self, cx: &mut Cx) {
+        let model = &self.model;
+        for list in [
+            ListView {
+                entries: &model.tags,
+                folded: false,
+                slots: &TAG_SLOTS,
+                kinds: false,
+            },
+            ListView {
+                entries: &model.kinds,
+                folded: model.kinds_folded,
+                slots: &KIND_SLOTS,
+                kinds: true,
+            },
+            ListView {
+                entries: &model.accounts,
+                folded: model.accounts_folded,
+                slots: &ACCOUNT_SLOTS,
+                kinds: false,
+            },
+            ListView {
+                entries: &model.regions,
+                folded: model.regions_folded,
+                slots: &REGION_SLOTS,
+                kinds: false,
+            },
+        ] {
+            self.paint_list(cx, &list);
+        }
+    }
+
+    fn paint_history(&self, cx: &mut Cx) {
+        let model = &self.model;
         self.paint_histogram(cx, &model.first_seen, &FIRST_SEEN_SLOTS);
         self.view
             .label(cx, ids!(overview_first_coverage))
-            .set_text(cx, &history_coverage_label(&model.first_seen, total));
+            .set_text(cx, &history_coverage_label(&model.first_seen, model.total));
         self.paint_histogram(cx, &model.changed, &CHANGED_SLOTS);
         self.view
             .label(cx, ids!(overview_changed_coverage))
-            .set_text(cx, &history_coverage_label(&model.changed, total));
+            .set_text(cx, &history_coverage_label(&model.changed, model.total));
     }
 
-    fn paint_list(
-        &self,
-        cx: &mut Cx,
-        entries: &[(String, usize)],
-        list_folded: bool,
-        slots: &[ListSlot],
-        kinds: bool,
-    ) {
-        for (index, slot) in slots.iter().enumerate() {
-            let entry = entries.get(index);
+    fn paint_list(&self, cx: &mut Cx, list: &ListView<'_>) {
+        for (index, slot) in list.slots.iter().enumerate() {
+            let entry = list.entries.get(index);
             self.view
                 .widget(cx, slot.row)
                 .set_visible(cx, entry.is_some());
             let Some((value, count)) = entry else {
                 continue;
             };
-            let folded = is_folded_entry(list_folded, index, entries.len());
-            let name = if folded {
-                format!("{OTHER}  ·  Browse ›")
-            } else if kinds {
-                friendly_kind(value)
-            } else {
-                value.clone()
-            };
-            let inner_name = if name.is_empty() {
-                NO_FIGURE.to_owned()
-            } else {
-                name
-            };
-            self.view.label(cx, slot.name).set_text(cx, &inner_name);
+            let folded = is_folded_entry(list.folded, index, list.entries.len());
+            let name = entry_name(value, folded, list.kinds);
+            self.view.label(cx, slot.name).set_text(cx, &name);
             self.view
                 .label(cx, slot.count)
                 .set_text(cx, &count_text(*count));
@@ -655,6 +647,39 @@ pub(crate) fn tag_label(tag: &inventory_read::model::TagFilter) -> String {
         None if quote(key) => format!("{key:?}"),
         None => key.clone(),
     }
+}
+
+fn scope_text(
+    table: &crate::table::ResourceTable,
+    filter: &crate::data::Filter,
+    ready: bool,
+) -> String {
+    if let Some(error) = table
+        .inventory_error()
+        .or_else(|| (!table.can_drill()).then(|| table.estate_error()).flatten())
+    {
+        return format!("Inventory unavailable · {error}");
+    }
+    if filter.class == crate::data::RecordClass::All {
+        return "Choose Resources or Metadata. The combined count is in Collection status → Technical details.".to_owned();
+    }
+    if !ready {
+        return loading_text(table, filter);
+    }
+    scope_label(filter, crate::data::RecordClass::Deployed)
+}
+
+fn loading_text(table: &crate::table::ResourceTable, filter: &crate::data::Filter) -> String {
+    if !table.more_pending() {
+        return "Loading inventory…".to_owned();
+    }
+    let (one, many) = if filter.class.is_deployment_scope() {
+        ("resource", "resources")
+    } else {
+        ("record", "records")
+    };
+    let read = cmdb_ui::naming::items(table.loaded_rows().len(), one, many);
+    format!("Loading inventory…  {read} read")
 }
 
 fn scope_label(filter: &crate::data::Filter, initial_class: crate::data::RecordClass) -> String {
@@ -774,6 +799,21 @@ fn stagger(index: usize) -> f64 {
     f64::from(u32::try_from(index).unwrap_or(u32::MAX)) * STAGGER_SECONDS
 }
 
+fn coverage_text(model: &OverviewModel, tagged: usize) -> (String, String) {
+    if model.total == 0 {
+        return (NO_FIGURE.to_owned(), "No records to count yet".to_owned());
+    }
+    (
+        coverage_label(tagged, model.total),
+        format!(
+            "{} tagged · {} untagged · {} unknown",
+            count_text(tagged),
+            count_text(model.untagged),
+            count_text(model.unknown_tags)
+        ),
+    )
+}
+
 fn history_coverage_label<const N: usize>(counts: &[usize; N], total: usize) -> String {
     let known = counts.iter().copied().fold(0_usize, usize::saturating_add);
     format!(
@@ -782,6 +822,21 @@ fn history_coverage_label<const N: usize>(counts: &[usize; N], total: usize) -> 
         count_text(total),
         count_text(total.saturating_sub(known))
     )
+}
+
+fn entry_name(value: &str, folded: bool, kinds: bool) -> String {
+    let name = if folded {
+        format!("{OTHER}  ·  Browse ›")
+    } else if kinds {
+        friendly_kind(value)
+    } else {
+        value.to_owned()
+    };
+    if name.is_empty() {
+        NO_FIGURE.to_owned()
+    } else {
+        name
+    }
 }
 
 fn count_text(count: usize) -> String {

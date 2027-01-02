@@ -161,15 +161,15 @@ fn finding_for(
     provenance.validate()?;
     let subject = subject_key_bytes(key)?;
     let envelope = envelope_for(key, provenance)?;
-    let finding = Finding::new(
-        finding_rule_id(check),
-        super::RULE_VERSION,
-        &subject,
-        provenance.source,
-        provenance.reference,
-        days,
+    let finding = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: finding_rule_id(check),
+        rule_version: super::RULE_VERSION,
+        subject_key: &subject,
+        evidence_source: provenance.source,
+        evidence_reference: provenance.reference,
+        period: days,
         envelope,
-    )
+    })
     .map_err(|_| RecommendationError::InvalidProvenance)?;
     Ok(finding)
 }
@@ -189,14 +189,14 @@ fn envelope_for(
     scope.extend_from_slice(key.account.as_str().as_bytes());
     let context = EvidenceContext::known(Eligibility::Eligible, &scope)
         .map_err(|_| RecommendationError::SubjectKeyTooLong)?;
-    Envelope::new(
+    Envelope::new(&crate::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        provenance.observed_at_ms,
-        provenance.confidence_permille,
-        AmountBasis::Uncertain { usd_micros: 0 },
-    )
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: provenance.observed_at_ms,
+        confidence_permille: provenance.confidence_permille,
+        amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+    })
     .map_err(|_| RecommendationError::AmountOverflow)
 }
 
@@ -248,19 +248,30 @@ fn validate_bindings(
     subjects: &[(OtherEvidence, ResourceKey, EvidenceProvenanceInput<'_>)],
 ) -> Result<(), RecommendationError> {
     for (index, (evidence, key, provenance)) in subjects.iter().enumerate() {
-        for (other_evidence, other_key, other_provenance) in subjects.iter().take(index) {
-            let same_key = key == other_key;
-            let same_evidence_identity = evidence.subject_id == other_evidence.subject_id
-                && evidence.region_id == other_evidence.region_id;
-            let same_provenance_identity = provenance.source == other_provenance.source
-                && provenance.reference == other_provenance.reference;
-            let conflicting_key =
-                same_key && (evidence != other_evidence || provenance != other_provenance);
-            let conflicting_evidence = same_evidence_identity && !same_key;
-            let conflicting_provenance = same_provenance_identity && !same_key;
-            if conflicting_key || conflicting_evidence || conflicting_provenance {
-                return Err(RecommendationError::AmbiguousBinding);
-            }
+        validate_binding_pair(evidence, key, provenance, subjects, index)?;
+    }
+    Ok(())
+}
+
+fn validate_binding_pair(
+    evidence: &OtherEvidence,
+    key: &ResourceKey,
+    provenance: &EvidenceProvenanceInput<'_>,
+    subjects: &[(OtherEvidence, ResourceKey, EvidenceProvenanceInput<'_>)],
+    index: usize,
+) -> Result<(), RecommendationError> {
+    for (other_evidence, other_key, other_provenance) in subjects.iter().take(index) {
+        let same_key = key == other_key;
+        let same_evidence_identity = evidence.subject_id == other_evidence.subject_id
+            && evidence.region_id == other_evidence.region_id;
+        let same_provenance_identity = provenance.source == other_provenance.source
+            && provenance.reference == other_provenance.reference;
+        let conflicting_key =
+            same_key && (evidence != other_evidence || provenance != other_provenance);
+        let conflicting_evidence = same_evidence_identity && !same_key;
+        let conflicting_provenance = same_provenance_identity && !same_key;
+        if conflicting_key || conflicting_evidence || conflicting_provenance {
+            return Err(RecommendationError::AmbiguousBinding);
         }
     }
     Ok(())

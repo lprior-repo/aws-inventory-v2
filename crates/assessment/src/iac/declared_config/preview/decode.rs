@@ -96,6 +96,18 @@ struct NumberIndex<'a> {
 
 impl NumberIndex<'_> {
     fn visit(&mut self, value: &Value) -> Result<(), DecodeError> {
+        let mut pending: Vec<&Value> = vec![value];
+        while let Some(current) = pending.pop() {
+            self.visit_step(&mut pending, current)?;
+        }
+        Ok(())
+    }
+
+    fn visit_step<'a>(
+        &mut self,
+        pending: &mut Vec<&'a Value>,
+        value: &'a Value,
+    ) -> Result<(), DecodeError> {
         let Some(next) = self.remaining.first() else {
             return Ok(());
         };
@@ -108,14 +120,19 @@ impl NumberIndex<'_> {
         }
         self.ordinal = self.ordinal.checked_add(1).ok_or(DecodeError::Malformed)?;
         match value {
-            Value::Array(values) => values
-                .iter()
-                .try_for_each(|matched_value| self.visit(matched_value)),
-            Value::Object(values) => values
-                .values()
-                .try_for_each(|matched_value| self.visit(matched_value)),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(()),
+            Value::Array(values) => {
+                for matched_value in values.iter().rev() {
+                    pending.push(matched_value);
+                }
+            }
+            Value::Object(values) => {
+                for matched_value in values.values().rev() {
+                    pending.push(matched_value);
+                }
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
+        Ok(())
     }
 }
 
@@ -151,16 +168,7 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
     fn value(&mut self, depth: usize) -> Result<Value, DecodeError> {
         self.skip_whitespace();
         let first = self.input.first();
-        let ordinal = self.nodes;
-        self.nodes = ordinal
-            .checked_add(1)
-            .filter(|nodes| *nodes <= self.limit)
-            .ok_or(match first {
-                Some(b'{' | b'[' | b'"' | b't' | b'f' | b'n' | b'-' | b'0'..=b'9') => {
-                    DecodeError::InputLimitExceeded
-                }
-                _ => DecodeError::Malformed,
-            })?;
+        let ordinal = self.charge_node(first)?;
         match first {
             Some(b'{') => self.object(child_depth(depth)?),
             Some(b'[') => self.array(child_depth(depth)?),
@@ -173,34 +181,52 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
         }
     }
 
+    fn charge_node(&mut self, first: Option<&u8>) -> Result<usize, DecodeError> {
+        let ordinal = self.nodes;
+        self.nodes = ordinal
+            .checked_add(1)
+            .filter(|nodes| *nodes <= self.limit)
+            .ok_or(node_limit_error(first))?;
+        Ok(ordinal)
+    }
+
     fn object(&mut self, depth: usize) -> Result<Value, DecodeError> {
         self.require(b'{')?;
         let mut values = Map::new();
         if self.consume(b'}') {
             return Ok(Value::Object(values));
         }
-        loop {
-            if !TRACK_NUMBERS {
-                if values.len() == self.max_items || self.nodes == self.limit {
-                    return Err(DecodeError::InputLimitExceeded);
-                }
-                self.nodes = self
-                    .nodes
-                    .checked_add(1)
-                    .ok_or(DecodeError::InputLimitExceeded)?;
-            }
-            self.skip_whitespace();
-            let key = self.string()?;
-            self.require(b':')?;
-            let Entry::Vacant(slot) = values.entry(key) else {
-                return Err(DecodeError::DuplicateField);
-            };
-            slot.insert(self.value(depth)?);
+        while self.object_entry(&mut values, depth)? {
             if self.consume(b'}') {
                 return Ok(Value::Object(values));
             }
             self.require(b',')?;
         }
+        Ok(Value::Object(values))
+    }
+
+    fn object_entry(
+        &mut self,
+        values: &mut Map<String, Value>,
+        depth: usize,
+    ) -> Result<bool, DecodeError> {
+        if !TRACK_NUMBERS {
+            if values.len() == self.max_items || self.nodes == self.limit {
+                return Err(DecodeError::InputLimitExceeded);
+            }
+            self.nodes = self
+                .nodes
+                .checked_add(1)
+                .ok_or(DecodeError::InputLimitExceeded)?;
+        }
+        self.skip_whitespace();
+        let key = self.string()?;
+        self.require(b':')?;
+        let Entry::Vacant(slot) = values.entry(key) else {
+            return Err(DecodeError::DuplicateField);
+        };
+        slot.insert(self.value(depth)?);
+        Ok(true)
     }
 
     fn array(&mut self, depth: usize) -> Result<Value, DecodeError> {
@@ -209,20 +235,25 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
         if self.consume(b']') {
             return Ok(Value::Array(values));
         }
-        loop {
-            if !TRACK_NUMBERS && values.len() == self.max_items {
-                return Err(DecodeError::InputLimitExceeded);
-            }
-            let value = self.value(depth)?;
-            values
-                .try_reserve(1)
-                .map_err(|_| DecodeError::InputLimitExceeded)?;
-            values.push(value);
+        while self.array_entry(&mut values, depth)? {
             if self.consume(b']') {
                 return Ok(Value::Array(values));
             }
             self.require(b',')?;
         }
+        Ok(Value::Array(values))
+    }
+
+    fn array_entry(&mut self, values: &mut Vec<Value>, depth: usize) -> Result<bool, DecodeError> {
+        if !TRACK_NUMBERS && values.len() == self.max_items {
+            return Err(DecodeError::InputLimitExceeded);
+        }
+        let value = self.value(depth)?;
+        values
+            .try_reserve(1)
+            .map_err(|_| DecodeError::InputLimitExceeded)?;
+        values.push(value);
+        Ok(true)
     }
 
     fn string(&mut self) -> Result<String, DecodeError> {
@@ -296,6 +327,15 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
     }
 }
 
+fn node_limit_error(first: Option<&u8>) -> DecodeError {
+    match first {
+        Some(b'{' | b'[' | b'"' | b't' | b'f' | b'n' | b'-' | b'0'..=b'9') => {
+            DecodeError::InputLimitExceeded
+        }
+        _ => DecodeError::Malformed,
+    }
+}
+
 fn child_depth(depth: usize) -> Result<usize, DecodeError> {
     depth
         .checked_add(1)
@@ -309,7 +349,7 @@ mod tests {
         DeclaredConfigPreviewError, DeclaredConfigPreviewInput, MAX_PREVIEW_VALUE_BYTES,
         preview_declared_configurations,
     };
-    use super::{DecodeError, MAX_DECODE_DEPTH, MAX_PREVIEW_NODES, decode};
+    use super::{DecodeError, Decoded, MAX_DECODE_DEPTH, MAX_PREVIEW_NODES, decode};
     use crate::iac::declared_config::{DeclaredConfigError, DeclaredPropertyValue, DeclaredValue};
     use crate::iac::pulumi_export::parse_pulumi_export;
     use serde_json::{Number, Value};
@@ -352,25 +392,36 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn number_tokens_track_node_identity_not_projected_value() -> Result<(), &'static str> {
-        let decoded = decode(
-            br#"{"z":[ 1e400 ,0.0,1e-400,0e00000],"a":{"n":0.1,"text":"0.1","null":null},"tail":9007199254740993.0}"#,
-        )
-        .map_err(|_| "valid JSON document")?;
-        let root = decoded.root();
+    fn assert_number_token(
+        decoded: &Decoded,
+        path: &str,
+        bytes: usize,
+        unsupported: bool,
+    ) -> Result<(), &'static str> {
+        let value = decoded
+            .root()
+            .pointer(path)
+            .ok_or("missing number fixture")?;
+        assert!(value.is_number());
+        assert_eq!(decoded.is_unsupported_number(value), unsupported, "{path}");
+        assert_eq!(decoded.number_token_bytes(value), Some(bytes), "{path}");
+        Ok(())
+    }
+
+    fn assert_projected_number_tokens(decoded: &Decoded) -> Result<(), &'static str> {
         for (path, bytes) in [("/z/0", 5), ("/z/2", 6), ("/a/n", 3), ("/tail", 18)] {
-            let value = root.pointer(path).ok_or("missing unsupported fixture")?;
-            assert!(value.is_number());
-            assert!(decoded.is_unsupported_number(value), "{path}");
-            assert_eq!(decoded.number_token_bytes(value), Some(bytes), "{path}");
+            assert_number_token(decoded, path, bytes, true)?;
         }
         for (path, bytes) in [("/z/1", 3), ("/z/3", 7)] {
-            let zero = root.pointer(path).ok_or("missing exact zero")?;
+            assert_number_token(decoded, path, bytes, false)?;
+            let zero = decoded.root().pointer(path).ok_or("missing exact zero")?;
             assert_eq!(zero.as_f64(), Some(0.0));
-            assert!(!decoded.is_unsupported_number(zero), "{path}");
-            assert_eq!(decoded.number_token_bytes(zero), Some(bytes), "{path}");
         }
+        Ok(())
+    }
+
+    fn assert_non_number_tokens(decoded: &Decoded) -> Result<(), &'static str> {
+        let root = decoded.root();
         let text = root.pointer("/a/text").ok_or("missing string")?;
         assert_eq!(text.as_str(), Some("0.1"));
         assert_eq!(decoded.number_token_bytes(text), None);
@@ -378,14 +429,25 @@ mod tests {
         assert!(null.is_null());
         assert_eq!(decoded.number_token_bytes(null), None);
         assert!(root.pointer("/a/missing").is_none());
-
-        let resolved_decoded = decode(b" \n-12.30E+400 \t").map_err(|_| "valid JSON number")?;
-        assert!(resolved_decoded.is_unsupported_number(resolved_decoded.root()));
-        assert_eq!(
-            resolved_decoded.number_token_bytes(resolved_decoded.root()),
-            Some(11)
-        );
         Ok(())
+    }
+
+    fn assert_resolved_number_token() -> Result<(), &'static str> {
+        let decoded = decode(b" \n-12.30E+400 \t").map_err(|_| "valid JSON number")?;
+        assert!(decoded.is_unsupported_number(decoded.root()));
+        assert_eq!(decoded.number_token_bytes(decoded.root()), Some(11));
+        Ok(())
+    }
+
+    #[test]
+    fn number_tokens_track_node_identity_not_projected_value() -> Result<(), &'static str> {
+        let decoded = decode(
+            br#"{"z":[ 1e400 ,0.0,1e-400,0e00000],"a":{"n":0.1,"text":"0.1","null":null},"tail":9007199254740993.0}"#,
+        )
+        .map_err(|_| "valid JSON document")?;
+        assert_projected_number_tokens(&decoded)?;
+        assert_non_number_tokens(&decoded)?;
+        assert_resolved_number_token()
     }
 
     #[test]

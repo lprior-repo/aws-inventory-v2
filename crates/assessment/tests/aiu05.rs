@@ -23,9 +23,9 @@ use inventory_assessment::maps::inherited_ownership::{
     InheritedOwnershipPublication, InheritedOwnershipQuery, InheritedOwnershipStatus,
 };
 use inventory_assessment::ownership::app::{
-    ApplicationId, ApplicationMembershipInput, ApprovedMapping, CatalogCoverage, CatalogEntry,
-    EvidenceCoverage, ServiceCatalogId, ServiceCatalogRef, ServiceId, SourceRef as AppSourceRef,
-    group_applications,
+    ApplicationId, ApplicationMembershipEvidence, ApplicationMembershipInput, ApplicationTarget,
+    ApprovedMapping, CatalogCoverage, CatalogEntry, EvidenceCoverage, ServiceCatalogId,
+    ServiceCatalogRef, ServiceId, SourceRef as AppSourceRef, group_applications,
 };
 use inventory_assessment::ownership::report::{CoverageAsset, CoverageClass, OwnershipReport};
 use inventory_assessment::report::compose::compose_report_with_ownership;
@@ -39,8 +39,8 @@ use inventory_assessment::ownership::u02::{
     DirectOwnerQuery, OwnerId, SourceRef as OwnershipSourceRef, TagKey, TagObservationRef,
 };
 use inventory_assessment::ownership::u03::{
-    AccountClass, AllowedRelation, DirectoryScope, InheritanceEdge, InheritanceRelation,
-    ServiceOwnerDirectoryFact, SharedAccountOptIn,
+    AccountClass, AllowedRelation, DirectoryOwner, DirectoryScope, InheritanceEdge,
+    InheritanceRelation, ServiceOwnerDirectoryFact, SharedAccountOptIn,
 };
 use inventory_core::inventory::{
     AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey, ScopeOutcome, Tag, TagCoverage,
@@ -136,9 +136,11 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     let facts = [ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner_resource.clone(),
-        OwnerId::parse("team-blue")?,
-        OwnershipSourceRef::parse("directory:payments")?,
+        DirectoryOwner::new(
+            owner_resource.clone(),
+            OwnerId::parse("team-blue")?,
+            OwnershipSourceRef::parse("directory:payments")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?];
@@ -242,20 +244,20 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     );
     let mapping = ApprovedMapping::new(
         "mapping:payments".to_owned(),
-        app_id,
-        service_id.clone(),
-        None,
+        ApplicationTarget::new(app_id, service_id.clone(), None),
         app_source,
         true,
     )?;
     let membership = ApplicationMembershipInput::new(
         service.clone(),
         "payments-service".to_owned(),
-        vec![declaration.clone()],
-        vec![mapping],
-        vec![],
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![declaration.clone()],
+            vec![mapping],
+            vec![],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        ),
     )?;
     let app_catalog =
         ServiceCatalogRef::new(catalog_id, vec![declaration], CatalogCoverage::Complete)?;
@@ -1013,9 +1015,11 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         let collision_facts = [ServiceOwnerDirectoryFact::new(
             service.clone(),
             DirectoryScope::for_service(&service),
-            owner_resource.clone(),
-            OwnerId::parse(owner)?,
-            OwnershipSourceRef::parse("directory:collision")?,
+            DirectoryOwner::new(
+                owner_resource.clone(),
+                OwnerId::parse(owner)?,
+                OwnershipSourceRef::parse("directory:collision")?,
+            ),
             EdgeSource::ReviewedRule,
             ScopeOutcome::Complete,
         )?];

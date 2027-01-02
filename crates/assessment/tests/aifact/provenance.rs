@@ -2,43 +2,57 @@ use super::*;
 
 #[test]
 fn adverse_explanation_retains_its_own_provenance_on_replay() -> TestResult {
-    let original = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        b"cost-explorer",
-        evidence_reference(b"cost-explorer"),
-        7,
-        Envelope::new(context()?, Cov::Fresh, Why::None, 10, 900, GROSS)?,
-    )?;
+    let original = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: b"cost-explorer",
+        evidence_reference: evidence_reference(b"cost-explorer"),
+        period: 7,
+        envelope: Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: context()?,
+            coverage_class: Cov::Fresh,
+            reason_code: Why::None,
+            observed_at_ms: 10,
+            confidence_permille: 900,
+            amount_basis: GROSS,
+        })?,
+    })?;
     for adverse in [
-        Envelope::new(context()?, Cov::NoCoverage, Why::FieldAbsent, 20, 0, ABSENT)?,
-        Envelope::new(
-            context()?,
-            Cov::Fresh,
-            Why::RuleVersionMismatch,
-            20,
-            900,
-            GROSS,
-        )?,
-        Envelope::new(
-            EvidenceContext::unknown_scope(Eligibility::Eligible),
-            Cov::Fresh,
-            Why::None,
-            20,
-            900,
-            GROSS,
-        )?,
+        Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: context()?,
+            coverage_class: Cov::NoCoverage,
+            reason_code: Why::FieldAbsent,
+            observed_at_ms: 20,
+            confidence_permille: 0,
+            amount_basis: ABSENT,
+        })?,
+        Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: context()?,
+            coverage_class: Cov::Fresh,
+            reason_code: Why::RuleVersionMismatch,
+            observed_at_ms: 20,
+            confidence_permille: 900,
+            amount_basis: GROSS,
+        })?,
+        Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::unknown_scope(Eligibility::Eligible),
+            coverage_class: Cov::Fresh,
+            reason_code: Why::None,
+            observed_at_ms: 20,
+            confidence_permille: 900,
+            amount_basis: GROSS,
+        })?,
     ] {
-        let cur = Finding::new(
-            RULE,
-            VERSION,
-            SUBJECT,
-            b"cur",
-            evidence_reference(b"cur"),
-            7,
-            adverse,
-        )?;
+        let cur = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: b"cur",
+            evidence_reference: evidence_reference(b"cur"),
+            period: 7,
+            envelope: adverse,
+        })?;
         for (first, second) in [(&original, &cur), (&cur, &original)] {
             let mut log = FindingLog::new();
             added(&mut log, first, "first observation")?;
@@ -102,15 +116,16 @@ fn eligibility_review_retains_the_contributing_secondary_reference() -> TestResu
                     env_with_context(inventory, Cov::Fresh, Why::None, 900, GROSS)?,
                 ),
             ] {
-                let observation = Finding::new(
-                    RULE,
-                    VERSION,
-                    SUBJECT,
-                    source,
-                    evidence_reference(source),
-                    7,
-                    envelope,
-                )?;
+                let observation =
+                    Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+                        rule_id: RULE,
+                        rule_version: VERSION,
+                        subject_key: SUBJECT,
+                        evidence_source: source,
+                        evidence_reference: evidence_reference(source),
+                        period: 7,
+                        envelope,
+                    })?;
                 log.record(&observation)?;
             }
             let merged = first_entry(&log)?;
@@ -201,25 +216,32 @@ fn source_differences_deduplicate_and_retain_provenance() -> TestResult {
 
 #[test]
 fn equal_timestamp_sources_choose_the_same_lexical_winner() -> TestResult {
-    let envelope = Envelope::new(context()?, Cov::Fresh, Why::None, OBSERVED, 900, GROSS)?;
-    let cost_explorer = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        b"cost-explorer",
-        evidence_reference(b"cost-explorer"),
-        7,
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: context()?,
+        coverage_class: Cov::Fresh,
+        reason_code: Why::None,
+        observed_at_ms: OBSERVED,
+        confidence_permille: 900,
+        amount_basis: GROSS,
+    })?;
+    let cost_explorer = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: b"cost-explorer",
+        evidence_reference: evidence_reference(b"cost-explorer"),
+        period: 7,
         envelope,
-    )?;
-    let cur = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        b"cur",
-        evidence_reference(b"cur"),
-        7,
+    })?;
+    let cur = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: b"cur",
+        evidence_reference: evidence_reference(b"cur"),
+        period: 7,
         envelope,
-    )?;
+    })?;
     let expected_digest = stable_digest(RULE, VERSION, SUBJECT, b"cost-explorer")?;
     let mut canonical = None;
 
@@ -288,15 +310,22 @@ fn equal_timestamp_sources_choose_the_same_lexical_winner() -> TestResult {
 #[test]
 fn secondary_provenance_is_independent_of_ingestion_order() -> TestResult {
     let make = |source: &[u8], time| {
-        Finding::new(
-            RULE,
-            VERSION,
-            SUBJECT,
-            source,
-            evidence_reference(source),
-            7,
-            Envelope::new(context()?, Cov::Fresh, Why::None, time, 900, GROSS)?,
-        )
+        Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: source,
+            evidence_reference: evidence_reference(source),
+            period: 7,
+            envelope: Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+                context: context()?,
+                coverage_class: Cov::Fresh,
+                reason_code: Why::None,
+                observed_at_ms: time,
+                confidence_permille: 900,
+                amount_basis: GROSS,
+            })?,
+        })
     };
     let a = make(b"cost-explorer", 1)?;
     let b = make(b"cur", 2)?;
@@ -337,15 +366,22 @@ fn secondary_provenance_is_independent_of_ingestion_order() -> TestResult {
 fn full_secondary_provenance_sorts_by_source_before_timestamp() -> TestResult {
     let eligible = context()?;
     let make = |source: &[u8], time| {
-        Finding::new(
-            RULE,
-            VERSION,
-            SUBJECT,
-            source,
-            evidence_reference(source),
-            7,
-            Envelope::new(eligible, Cov::Fresh, Why::None, time, 900, GROSS)?,
-        )
+        Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: source,
+            evidence_reference: evidence_reference(source),
+            period: 7,
+            envelope: Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+                context: eligible,
+                coverage_class: Cov::Fresh,
+                reason_code: Why::None,
+                observed_at_ms: time,
+                confidence_permille: 900,
+                amount_basis: GROSS,
+            })?,
+        })
     };
     let a = make(b"source-a", 80)?;
     let b = make(b"source-b", 90)?;
@@ -399,24 +435,24 @@ fn full_secondary_provenance_sorts_by_source_before_timestamp() -> TestResult {
 fn equal_timestamp_cross_scope_sources_choose_the_same_lexical_winner() -> TestResult {
     let account_one = EvidenceContext::known(Eligibility::Eligible, b"aws/account-1")?;
     let account_two = EvidenceContext::known(Eligibility::Eligible, b"aws/account-2")?;
-    let cost_explorer = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        b"cost-explorer",
-        evidence_reference(b"cost-explorer"),
-        7,
-        env_with_context(account_one, Cov::Fresh, Why::None, 900, GROSS)?,
-    )?;
-    let cur = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        b"cur",
-        evidence_reference(b"cur"),
-        7,
-        env_with_context(account_two, Cov::Fresh, Why::None, 900, GROSS)?,
-    )?;
+    let cost_explorer = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: b"cost-explorer",
+        evidence_reference: evidence_reference(b"cost-explorer"),
+        period: 7,
+        envelope: env_with_context(account_one, Cov::Fresh, Why::None, 900, GROSS)?,
+    })?;
+    let cur = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: b"cur",
+        evidence_reference: evidence_reference(b"cur"),
+        period: 7,
+        envelope: env_with_context(account_two, Cov::Fresh, Why::None, 900, GROSS)?,
+    })?;
     let expected_digest = stable_digest(RULE, VERSION, SUBJECT, b"cost-explorer")?;
 
     for (first, second) in [(&cost_explorer, &cur), (&cur, &cost_explorer)] {
@@ -464,24 +500,24 @@ fn equal_timestamp_same_source_different_references_choose_lexically() -> TestRe
     let account_two = EvidenceContext::known(Eligibility::Eligible, b"aws/account-2")?;
     let smaller_reference = EvidenceReference::from_bytes([1; 32]);
     let larger_reference = EvidenceReference::from_bytes([2; 32]);
-    let smaller = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        b"cur",
-        smaller_reference,
-        7,
-        env_with_context(account_two, Cov::Fresh, Why::None, 900, GROSS)?,
-    )?;
-    let larger = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        b"cur",
-        larger_reference,
-        7,
-        env_with_context(account_one, Cov::Fresh, Why::None, 900, GROSS)?,
-    )?;
+    let smaller = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: b"cur",
+        evidence_reference: smaller_reference,
+        period: 7,
+        envelope: env_with_context(account_two, Cov::Fresh, Why::None, 900, GROSS)?,
+    })?;
+    let larger = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: b"cur",
+        evidence_reference: larger_reference,
+        period: 7,
+        envelope: env_with_context(account_one, Cov::Fresh, Why::None, 900, GROSS)?,
+    })?;
 
     for (first, second) in [(&smaller, &larger), (&larger, &smaller)] {
         let mut log = FindingLog::new();
@@ -535,24 +571,24 @@ fn equal_timestamp_identical_provenance_breaks_context_ties_deterministically() 
     let reference = evidence_reference(b"same-reference");
 
     for (left_context, right_context, merged_context, expected_context) in cases {
-        let left = Finding::new(
-            RULE,
-            VERSION,
-            SUBJECT,
-            b"cur",
-            reference,
-            7,
-            env_with_context(left_context, Cov::Fresh, Why::None, 900, GROSS)?,
-        )?;
-        let right = Finding::new(
-            RULE,
-            VERSION,
-            SUBJECT,
-            b"cur",
-            reference,
-            7,
-            env_with_context(right_context, Cov::Fresh, Why::None, 900, GROSS)?,
-        )?;
+        let left = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: b"cur",
+            evidence_reference: reference,
+            period: 7,
+            envelope: env_with_context(left_context, Cov::Fresh, Why::None, 900, GROSS)?,
+        })?;
+        let right = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: b"cur",
+            evidence_reference: reference,
+            period: 7,
+            envelope: env_with_context(right_context, Cov::Fresh, Why::None, 900, GROSS)?,
+        })?;
         for (first, second) in [(&left, &right), (&right, &left)] {
             let mut log = FindingLog::new();
             added(

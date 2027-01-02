@@ -40,7 +40,7 @@ use inventory_assessment::ops::certificate_expiry::{
 use inventory_assessment::ops::eks_lifecycle::{EksCalendarRow, parse_eks_milestone};
 use inventory_assessment::ops::health_change::{
     HealthEventCategory, HealthEventDelivery, HealthEventPage, HealthEventStatus,
-    HealthEvidenceError, HealthStatusCode, ScheduledChange,
+    HealthEvidenceError, HealthStatusCode, ScheduledChange, ScheduledChangeInput,
 };
 use inventory_assessment::ops::lambda_lifecycle::{
     LambdaCalendarRow, RuntimeId, parse_lambda_milestone,
@@ -60,15 +60,15 @@ use inventory_core::inventory::{EpochMillis, Region};
 const HEALTH_ARN: &str = "arn:aws:health:us-east-1::event/EC2/AWS_EC2_SYSTEM_MAINTENANCE_EVENT/AWS_EC2_SYSTEM_MAINTENANCE_EVENT_123";
 
 fn try_event(source_id: &str, millis: i64) -> Result<ScheduledChange, HealthEvidenceError> {
-    ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
-        source_id.to_owned(),
-        HealthEventStatus::Unknown,
-        Some(Vec::new()),
-        Region::parse("us-east-1").expect("valid test region"),
-        EpochMillis::new(millis).expect("valid epoch millis"),
-        Some(EpochMillis::new(millis + 3_600_000).expect("valid event end")),
-    )
+    ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
+        source_id: source_id.to_owned(),
+        status: HealthEventStatus::Unknown,
+        affected_resources: Some(Vec::new()),
+        region: Region::parse("us-east-1").expect("valid test region"),
+        start: EpochMillis::new(millis).expect("valid epoch millis"),
+        end: Some(EpochMillis::new(millis + 3_600_000).expect("valid event end")),
+    })
 }
 
 fn event(source_id: &str, millis: i64) -> ScheduledChange {
@@ -496,25 +496,25 @@ fn same_date_sources_are_both_retained_in_identity_order() {
 
 #[test]
 fn same_origin_and_start_order_by_their_distinct_deadlines() {
-    let first = ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
-        "health:same".to_owned(),
-        HealthEventStatus::Unknown,
-        Some(Vec::new()),
-        Region::parse("us-east-1").expect("valid test region"),
-        EpochMillis::new(1_933_156_800_000).expect("valid start"),
-        Some(EpochMillis::new(1_933_160_400_000).expect("valid first deadline")),
-    )
+    let first = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
+        source_id: "health:same".to_owned(),
+        status: HealthEventStatus::Unknown,
+        affected_resources: Some(Vec::new()),
+        region: Region::parse("us-east-1").expect("valid test region"),
+        start: EpochMillis::new(1_933_156_800_000).expect("valid start"),
+        end: Some(EpochMillis::new(1_933_160_400_000).expect("valid first deadline")),
+    })
     .expect("valid scheduled change");
-    let second = ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
-        "health:same".to_owned(),
-        HealthEventStatus::Unknown,
-        Some(Vec::new()),
-        Region::parse("us-east-1").expect("valid test region"),
-        EpochMillis::new(1_933_156_800_000).expect("valid start"),
-        Some(EpochMillis::new(1_933_167_600_000).expect("valid second deadline")),
-    )
+    let second = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
+        source_id: "health:same".to_owned(),
+        status: HealthEventStatus::Unknown,
+        affected_resources: Some(Vec::new()),
+        region: Region::parse("us-east-1").expect("valid test region"),
+        start: EpochMillis::new(1_933_156_800_000).expect("valid start"),
+        end: Some(EpochMillis::new(1_933_167_600_000).expect("valid second deadline")),
+    })
     .expect("valid scheduled change");
 
     let forward = [first.clone(), second.clone()];
@@ -533,15 +533,15 @@ fn same_origin_and_start_order_by_their_distinct_deadlines() {
 #[test]
 fn tied_health_pages_have_permutation_invariant_calendar_order() {
     let change = |page_number| {
-        ScheduledChange::new(
-            HEALTH_ARN.to_owned(),
-            "health:page-tie".to_owned(),
-            HealthEventStatus::Unknown,
-            Some(Vec::new()),
-            Region::parse("us-east-1").expect("valid test region"),
-            EpochMillis::new(1_933_156_800_000).expect("valid start"),
-            Some(EpochMillis::new(1_933_160_400_000).expect("valid end")),
-        )
+        ScheduledChange::new(ScheduledChangeInput {
+            event_arn: HEALTH_ARN.to_owned(),
+            source_id: "health:page-tie".to_owned(),
+            status: HealthEventStatus::Unknown,
+            affected_resources: Some(Vec::new()),
+            region: Region::parse("us-east-1").expect("valid test region"),
+            start: EpochMillis::new(1_933_156_800_000).expect("valid start"),
+            end: Some(EpochMillis::new(1_933_160_400_000).expect("valid end")),
+        })
         .expect("valid scheduled change")
         .with_delivery(HealthEventDelivery {
             status_code: Some(HealthStatusCode::Open),
@@ -597,15 +597,15 @@ fn tied_health_delivery_keys_order_by_resource_account_kind_and_page_total() {
             kind: Kind::parse(kind).expect("valid test kind"),
             id: ResourceId::parse("node-1").expect("valid test resource"),
         };
-        ScheduledChange::new(
-            HEALTH_ARN.to_owned(),
-            "health:delivery-tie".to_owned(),
-            HealthEventStatus::Unknown,
-            Some(vec![target]),
-            Region::parse("us-east-1").expect("valid test region"),
-            EpochMillis::new(1_933_156_800_000).expect("valid start"),
-            Some(EpochMillis::new(1_933_160_400_000).expect("valid end")),
-        )
+        ScheduledChange::new(ScheduledChangeInput {
+            event_arn: HEALTH_ARN.to_owned(),
+            source_id: "health:delivery-tie".to_owned(),
+            status: HealthEventStatus::Unknown,
+            affected_resources: Some(vec![target]),
+            region: Region::parse("us-east-1").expect("valid test region"),
+            start: EpochMillis::new(1_933_156_800_000).expect("valid start"),
+            end: Some(EpochMillis::new(1_933_160_400_000).expect("valid end")),
+        })
         .expect("valid scheduled change")
         .with_delivery(HealthEventDelivery {
             status_code: Some(HealthStatusCode::Open),

@@ -7,8 +7,8 @@ use vstd::prelude::*;
 use inventory_core::inventory::ScopeOutcome;
 
 use crate::snapshot::s05::{
-    Endpoint, EndpointEvidenceSet, MAX_SECTION_ENTRIES, ReferenceOutcome, Resolution,
-    ResolutionStatus,
+    Endpoint, EndpointEvidenceSet, MAX_SECTION_ENTRIES, OperationScope, ReferenceOutcome,
+    Resolution, ResolutionStatus,
 };
 use crate::snapshot::s06::{AuthorityScope, AuthoritySnapshot, RecordOutcome, SweepOutcome};
 
@@ -67,27 +67,14 @@ impl<'scope, 'data> NativeAuthorityEvidence<'scope, 'data> {
 
     pub(crate) fn operation_census<'query>(
         &'query self,
-        account: &'query str,
-        region: &'query str,
-        service: &'query str,
-        operation: &'query str,
-        sweep_id: &'query str,
+        operation_scope: &OperationScope<'query>,
     ) -> Option<impl Iterator<Item = &'data inventory_core::inventory::Observation> + Clone + 'query>
     {
-        self.evidence
-            .operation_census(account, region, service, operation, sweep_id)
+        self.evidence.operation_census(operation_scope)
     }
 
-    pub(crate) fn operation_scope_is_complete(
-        &self,
-        account: &str,
-        region: &str,
-        service: &str,
-        operation: &str,
-        sweep_id: &str,
-    ) -> bool {
-        self.evidence
-            .operation_scope_is_complete(account, region, service, operation, sweep_id)
+    pub(crate) fn operation_scope_is_complete(&self, operation_scope: &OperationScope<'_>) -> bool {
+        self.evidence.operation_scope_is_complete(operation_scope)
     }
 
     fn member_for(&self, target: &Endpoint<'_>, requested_scope: usize) -> Option<u32> {
@@ -345,7 +332,7 @@ impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
 
     #[must_use]
     pub fn selected_prefixes(&self) -> Option<(&'data str, &'scope [&'data str])> {
-        selected_prefixes(self.authority_scope()?)
+        selected_prefixes_of(self.authority_scope()?)
     }
 
     #[must_use]
@@ -356,7 +343,7 @@ impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
 
     #[must_use]
     pub fn completeness(&self) -> ScopeCompleteness {
-        scope_completeness(self.state)
+        scope_completeness_of(self.state)
     }
 }
 
@@ -469,7 +456,7 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
 
     #[must_use]
     pub fn reference_completeness(&self) -> ScopeCompleteness {
-        reference_completeness(self.reference_state)
+        reference_completeness_of(self.reference_state)
     }
 
     #[must_use]
@@ -548,7 +535,7 @@ impl<'query, 'index, 'data, 'scope> Neighborhood<'query, 'index, 'data, 'scope> 
 
     #[must_use]
     pub fn selected_prefixes(&self) -> Option<(&'data str, &'scope [&'data str])> {
-        selected_prefixes(self.authority_scope()?)
+        selected_prefixes_of(self.authority_scope()?)
     }
 
     #[must_use]
@@ -558,12 +545,12 @@ impl<'query, 'index, 'data, 'scope> Neighborhood<'query, 'index, 'data, 'scope> 
 
     #[must_use]
     pub fn scope_completeness(&self) -> ScopeCompleteness {
-        scope_completeness(self.scope_state)
+        scope_completeness_of(self.scope_state)
     }
 
     #[must_use]
     pub fn reference_completeness(&self) -> ScopeCompleteness {
-        reference_completeness(self.reference_state)
+        reference_completeness_of(self.reference_state)
     }
 
     #[must_use]
@@ -607,16 +594,7 @@ fn index_scopes<'scope, 'data>(
     }
     for scope in scopes {
         let source_is_indexed = scope_source_is_indexed(scope, references);
-        let linked = if let Some(native) = scope.native_authority {
-            native.matches_scope(scope)
-                && if scope.source.is_some() {
-                    source_is_indexed
-                } else {
-                    native.admits_empty_target_scope(scope)
-                }
-        } else {
-            decision::scope_reference_admitted(scope.source.is_some(), source_is_indexed)
-        };
+        let linked = scope_linked_to_authority(scope, source_is_indexed);
         let state = if !linked && scope.state != ScopeState::Missing {
             ScopeState::Incomplete
         } else {
@@ -644,6 +622,29 @@ fn index_scopes<'scope, 'data>(
         return Err(EdgeIndexError::StorageLimit);
     }
     Ok((indexed, storage_bytes))
+}
+
+fn scope_linked_to_authority<'scope, 'data>(
+    scope: &ScopeEvidence<'scope, 'data>,
+    source_is_indexed: bool,
+) -> bool {
+    match scope.native_authority {
+        Some(native) => {
+            native.matches_scope(scope) && admitted_native_scope(native, scope, source_is_indexed)
+        }
+        None => decision::scope_reference_admitted(scope.source.is_some(), source_is_indexed),
+    }
+}
+
+fn admitted_native_scope<'scope, 'data>(
+    native: &NativeAuthorityEvidence<'scope, 'data>,
+    scope: &ScopeEvidence<'scope, 'data>,
+    source_is_indexed: bool,
+) -> bool {
+    if scope.source.is_some() {
+        return source_is_indexed;
+    }
+    native.admits_empty_target_scope(scope)
 }
 
 fn scope_source_is_indexed<'scope, 'data>(
@@ -694,7 +695,7 @@ fn latest_authority_sweep<'scope, 'data>(
         .max_by_key(|sweep| sweep.sequence)
 }
 
-fn selected_prefixes<'scope, 'data>(
+fn selected_prefixes_of<'scope, 'data>(
     authority_scope: &'scope AuthorityScope<'data>,
 ) -> Option<(&'data str, &'scope [&'data str])> {
     latest_authority_sweep(authority_scope)
@@ -938,15 +939,21 @@ fn count_offset_groups<'data>(
     let mut count = 0usize;
     let mut previous = None;
     for (endpoint, _) in entries {
-        if previous != Some(endpoint) {
-            count = count.checked_add(1).ok_or(EdgeIndexError::CountLimit)?;
-            if count > max_count {
-                return Err(EdgeIndexError::CountLimit);
-            }
-            previous = Some(endpoint);
+        if previous == Some(endpoint) {
+            continue;
         }
+        count = bumped_offset_count(count, max_count)?;
+        previous = Some(endpoint);
     }
     Ok(count)
+}
+
+fn bumped_offset_count(count: usize, max_count: usize) -> Result<usize, EdgeIndexError> {
+    let bumped = count.checked_add(1).ok_or(EdgeIndexError::CountLimit)?;
+    if bumped > max_count {
+        return Err(EdgeIndexError::CountLimit);
+    }
+    Ok(bumped)
 }
 
 fn append_offset_groups<'data>(
@@ -954,19 +961,13 @@ fn append_offset_groups<'data>(
     offsets: &mut Vec<EndpointOffset<'data>>,
 ) -> Result<(), EdgeIndexError> {
     for (index, (endpoint, state)) in entries.enumerate() {
+        let next_end = index.checked_add(1).ok_or(EdgeIndexError::StorageLimit)?;
         match offsets.last_mut() {
             Some((last_endpoint, (_, end), last_state)) if *last_endpoint == endpoint => {
-                *end = index.checked_add(1).ok_or(EdgeIndexError::StorageLimit)?;
+                *end = next_end;
                 *last_state = merge_reference_state(*last_state, state);
             }
-            _ => offsets.push((
-                endpoint,
-                (
-                    index,
-                    index.checked_add(1).ok_or(EdgeIndexError::StorageLimit)?,
-                ),
-                state,
-            )),
+            _ => offsets.push((endpoint, (index, next_end), state)),
         }
     }
     Ok(())
@@ -977,16 +978,16 @@ fn lookup<'query, 'data, T>(
     offsets: &[EndpointOffset<'data>],
     endpoint: &Endpoint<'_>,
 ) -> &'query [T] {
-    match offsets.binary_search_by(|(key, _, _)| endpoint_order(key, endpoint)) {
-        Ok(index) => offsets
-            .get(index)
-            .and_then(|(_, (start, end), _)| {
-                let (inner_start, inner_end) =
-                    decision::bounded_lookup_range(*start, *end, entries.len());
-                entries.get(inner_start..inner_end)
-            })
-            .unwrap_or_default(),
-        Err(_) => &[],
+    let Ok(index) = offsets.binary_search_by(|(key, _, _)| endpoint_order(key, endpoint)) else {
+        return &[];
+    };
+    let Some((_, (start, end), _)) = offsets.get(index) else {
+        return &[];
+    };
+    let (inner_start, inner_end) = decision::bounded_lookup_range(*start, *end, entries.len());
+    match entries.get(inner_start..inner_end) {
+        Some(slice) => slice,
+        None => &[],
     }
 }
 
@@ -1141,7 +1142,7 @@ fn scope_state(
     )
 }
 
-fn scope_completeness(state: ScopeState) -> ScopeCompleteness {
+fn scope_completeness_of(state: ScopeState) -> ScopeCompleteness {
     if state == ScopeState::Complete {
         ScopeCompleteness::Complete
     } else {
@@ -1149,7 +1150,7 @@ fn scope_completeness(state: ScopeState) -> ScopeCompleteness {
     }
 }
 
-fn reference_completeness(state: ReferenceState) -> ScopeCompleteness {
+fn reference_completeness_of(state: ReferenceState) -> ScopeCompleteness {
     if state == ReferenceState::Complete {
         ScopeCompleteness::Complete
     } else {

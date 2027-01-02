@@ -5,7 +5,7 @@ use crate::support::{
 use inventory_assessment::snapshot::s01::MAX_FILE_BYTES;
 use inventory_assessment::snapshot::s05::{
     BoundContext, CodecError, EndpointEvidence, MAX_SECTION_ENTRIES, Reference, ReferenceOutcome,
-    ReferenceSection, ReferenceTerm,
+    ReferenceRelation, ReferenceScope, ReferenceSection, ReferenceTerm,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, Observation};
@@ -31,8 +31,7 @@ fn bound_context_claim(
 fn resolved_claim(target: Reference<'static>) -> Result<ReferenceOutcome<'static>, CodecError> {
     ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target,
         endpoint("i-target")?,
         &["evidence-a", "evidence-b"],
@@ -128,8 +127,14 @@ fn compound_claim(
     (mode, path, value): CompoundTerm,
     (next_mode, next_path, next_value): CompoundTerm,
 ) -> Result<ReferenceOutcome<'static>, CodecError> {
-    let target = Reference::new(ACCOUNT, REGION, KIND, mode, path, value, &[KIND])?
-        .with_components(vec![ReferenceTerm::new(next_mode, next_path, next_value)?])?;
+    let target = Reference::new(
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
+        mode,
+        path,
+        value,
+        &[KIND],
+    )?
+    .with_components(vec![ReferenceTerm::new(next_mode, next_path, next_value)?])?;
     resolved_claim(target)
 }
 

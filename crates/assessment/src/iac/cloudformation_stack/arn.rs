@@ -284,8 +284,8 @@ stack_regions! {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => requires resource.valid(), ensures result == resource_grammar(resource),))]
-fn valid_resource(resource: Span<'_>) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => requires resource.valid(), ensures result == resource_grammar(*resource),))]
+fn valid_resource(resource: &Span<'_>) -> bool {
     let Some((kind, rest)) = resource.cut(b'/') else {
         return false;
     };
@@ -352,5 +352,5 @@ pub(super) fn validate(value: &str, expected_region: &str) -> bool {
     let Some((account, resource)) = remaining_text.cut(b':') else {
         return false;
     };
-    account.len() == 12 && account.all(Alphabet::Digit) && valid_resource(resource)
+    account.len() == 12 && account.all(Alphabet::Digit) && valid_resource(&resource)
 }

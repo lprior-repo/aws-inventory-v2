@@ -45,25 +45,47 @@ pub struct DiscoveryProjection {
     request: Arc<Record>,
 }
 
+#[derive(Clone, Debug)]
+pub struct DiscoveryFrameIdentity<'a> {
+    pub service: ServiceId,
+    pub operation: OperationId,
+    pub ordinal: u32,
+    pub branch: Option<&'a str>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DiscoveryValueQuery<'a> {
+    pub service: &'a str,
+    pub operation: &'a str,
+    pub branch: Option<&'a str>,
+    pub source: ContextSource,
+    pub path: &'a [FieldId],
+}
+
 impl DiscoveryFrame {
     pub fn project_first(
-        source: (ServiceId, OperationId, Option<&str>),
-        ordinal: u32,
+        identity: &DiscoveryFrameIdentity<'_>,
         plan: &ContextProjectionPlan,
         selected: &dyn RecordRead,
         response: &Record,
         request: &Record,
     ) -> Result<(Self, DiscoveryProjection), ContextError> {
-        let frame = Self {
-            service: source.0,
-            operation: source.1,
+        let DiscoveryFrameIdentity {
+            service,
+            operation,
             ordinal,
+            branch,
+        } = identity;
+        let frame = Self {
+            service: service.clone(),
+            operation: operation.clone(),
+            ordinal: *ordinal,
             branch: None,
             selected: projection::project(selected, &plan.selected)?,
             response: Arc::new(projection::project(response, &plan.response)?),
             request: Arc::new(projection::project(request, &plan.request)?),
         }
-        .with_branch(source.2)?;
+        .with_branch(*branch)?;
         let projection = DiscoveryProjection {
             response: Arc::clone(&frame.response),
             request: Arc::clone(&frame.request),
@@ -72,42 +94,52 @@ impl DiscoveryFrame {
     }
 
     pub fn project_with(
-        source: (ServiceId, OperationId, Option<&str>),
-        ordinal: u32,
+        identity: &DiscoveryFrameIdentity<'_>,
         plan: &ContextProjectionPlan,
         selected: &dyn RecordRead,
         projection: &DiscoveryProjection,
     ) -> Result<Self, ContextError> {
-        Self {
-            service: source.0,
-            operation: source.1,
+        let DiscoveryFrameIdentity {
+            service,
+            operation,
             ordinal,
+            branch,
+        } = identity;
+        Self {
+            service: service.clone(),
+            operation: operation.clone(),
+            ordinal: *ordinal,
             branch: None,
             selected: projection::project(selected, &plan.selected)?,
             response: Arc::clone(&projection.response),
             request: Arc::clone(&projection.request),
         }
-        .with_branch(source.2)
+        .with_branch(*branch)
     }
 
     pub fn project(
-        service: ServiceId,
-        operation: OperationId,
-        ordinal: u32,
+        identity: &DiscoveryFrameIdentity<'_>,
         plan: &ContextProjectionPlan,
         selected: &dyn RecordRead,
         response: &Record,
         request: &Record,
     ) -> Result<Self, ContextError> {
-        Ok(Self {
+        let DiscoveryFrameIdentity {
             service,
             operation,
             ordinal,
+            branch,
+        } = identity;
+        Self {
+            service: service.clone(),
+            operation: operation.clone(),
+            ordinal: *ordinal,
             branch: None,
             selected: projection::project(selected, &plan.selected)?,
             response: Arc::new(projection::project(response, &plan.response)?),
             request: Arc::new(projection::project(request, &plan.request)?),
-        })
+        }
+        .with_branch(*branch)
     }
 
     pub fn with_branch(mut self, branch: Option<&str>) -> Result<Self, ContextError> {
@@ -219,47 +251,13 @@ impl DiscoveryContext {
 
     pub fn value<'a>(
         &'a self,
-        service: &str,
-        operation: &str,
-        source: ContextSource,
-        path: &[FieldId],
-    ) -> Result<Option<ValueRef<'a>>, ContextError> {
-        self.resolve(None, service, operation, source, path)
-    }
-
-    pub fn value_from_branch<'a>(
-        &'a self,
-        service: &str,
-        operation: &str,
-        branch: &str,
-        source: ContextSource,
-        path: &[FieldId],
-    ) -> Result<Option<ValueRef<'a>>, ContextError> {
-        self.resolve(Some(branch), service, operation, source, path)
-    }
-
-    fn resolve<'a>(
-        &'a self,
-        branch: Option<&str>,
-        service: &str,
-        operation: &str,
-        source: ContextSource,
-        path: &[FieldId],
+        query: &DiscoveryValueQuery<'_>,
     ) -> Result<Option<ValueRef<'a>>, ContextError> {
         let mut current = self.tail.as_deref();
         for _ in 0..MAX_DISCOVERY_FRAMES {
             let Some(node) = current else { return Ok(None) };
-            let frame = &node.frame;
-            if frame.service.as_str() == service
-                && frame.operation.as_str() == operation
-                && (branch.is_none() || frame.branch.as_deref() == branch)
-            {
-                let record = match source {
-                    ContextSource::SelectedItem => &frame.selected,
-                    ContextSource::Response => &frame.response,
-                    ContextSource::Request => &frame.request,
-                };
-                return projection::value(record, path);
+            if let Some(found) = frame_value(node, query)? {
+                return Ok(found);
             }
             current = node.previous.as_deref();
         }
@@ -268,6 +266,25 @@ impl DiscoveryContext {
         }
         Ok(None)
     }
+}
+
+fn frame_value<'a>(
+    node: &'a FrameNode,
+    query: &DiscoveryValueQuery<'_>,
+) -> Result<Option<Option<ValueRef<'a>>>, ContextError> {
+    let frame = &node.frame;
+    if frame.service.as_str() != query.service
+        || frame.operation.as_str() != query.operation
+        || (query.branch.is_some() && frame.branch.as_deref() != query.branch)
+    {
+        return Ok(None);
+    }
+    let record = match query.source {
+        ContextSource::SelectedItem => &frame.selected,
+        ContextSource::Response => &frame.response,
+        ContextSource::Request => &frame.request,
+    };
+    projection::value(record, query.path).map(Some)
 }
 
 #[cfg(test)]

@@ -137,7 +137,7 @@ fn hash_map(
     depth: usize,
 ) -> Result<(), RecordError> {
     sink.begin_map()?;
-    map.iter()?.try_for_each(|entry| {
+    map.try_iter()?.try_for_each(|entry| {
         let (key, value) = entry?;
         hash_entry(sink, key, &value, scope, depth)
     })?;
@@ -205,7 +205,7 @@ fn hash_list(
     depth: usize,
 ) -> Result<(), RecordError> {
     sink.begin_array()?;
-    list.iter()?
+    list.try_iter()?
         .try_for_each(|item| hash_value(sink, &item?, scope, depth))?;
     sink.end()?;
     Ok(())

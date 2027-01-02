@@ -28,7 +28,7 @@ pub(super) struct Writer {
 impl Writer {
     pub async fn create(paths: &mut Paths, options: ExportOptions) -> Result<Self, ReadError> {
         if options.mode == super::ExportMode::Snapshot {
-            return Self::with_file(paths.create_snapshot_partial().await?, options).await;
+            return Self::with_file(paths.create_snapshot_partial().await?, &options).await;
         }
         let mut open = File::options();
         open.read(true).write(true).create_new(true);
@@ -41,10 +41,10 @@ impl Writer {
                 ReadError::from(error)
             }
         })?;
-        Self::with_file(file, options).await
+        Self::with_file(file, &options).await
     }
 
-    async fn with_file(file: File, options: ExportOptions) -> Result<Self, ReadError> {
+    async fn with_file(file: File, options: &ExportOptions) -> Result<Self, ReadError> {
         let data_lock = file.try_clone().await?.into_std().await;
         lock_file(&data_lock)?;
         Ok(Self {
@@ -53,7 +53,7 @@ impl Writer {
             rows: 0,
             bytes: 0,
             hash: Sha256::new(),
-            options,
+            options: *options,
             buffer: Vec::with_capacity(1_024),
         })
     }
@@ -76,7 +76,7 @@ impl Writer {
             .write(true)
             .open(paths.partial())
             .await?;
-        let mut writer = Self::with_file(file, options).await?;
+        let mut writer = Self::with_file(file, &options).await?;
         let mut remaining = checkpoint.bytes;
         let mut buffer = vec![0_u8; 65_536];
         while remaining > 0 {

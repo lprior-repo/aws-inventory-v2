@@ -225,7 +225,11 @@ fn count_unreviewed(
 ) -> Result<(), CheckError> {
     let [enumerate, expand, unclassified] = counts;
     for operation in model.operation_names() {
-        match facts.get(operation).copied().unwrap_or(Class::Unclassified) {
+        let class = match facts.get(operation) {
+            Some(class) => *class,
+            None => Class::Unclassified,
+        };
+        match class {
             Class::Enumerate => increment_count(enumerate)?,
             Class::Expand => increment_count(expand)?,
             Class::Unclassified => increment_count(unclassified)?,

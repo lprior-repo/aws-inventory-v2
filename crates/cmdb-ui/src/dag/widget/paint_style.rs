@@ -1,6 +1,15 @@
 use crate::dag::layout::{LayoutEdge, LayoutRect};
 use crate::dag::view::f32_of;
 
+const MAX_OVERVIEW_NODES: usize = 320;
+const MAX_OVERVIEW_EDGES: usize = 400;
+const MEDIUM_OVERVIEW_NODES: usize = 150;
+const MEDIUM_OVERVIEW_EDGES: usize = 190;
+const SMALL_OVERVIEW_NODES: usize = 80;
+const SMALL_OVERVIEW_EDGES: usize = 100;
+const HALO_SELECTED: f32 = 0.9;
+const HALO_HOVER: f32 = 0.55;
+const QUIET_EDGE_ALPHA: f32 = 0.25;
 const FLOW_CYCLES_PER_SECOND: f64 = 0.6;
 
 pub(super) const EDGE_COLOR: u32 = 0x6b768c;
@@ -117,6 +126,90 @@ pub(super) fn edge_style(edge: &LayoutEdge, selection: Option<usize>) -> (u32, f
         return (OVERLAY_COLOR, 1.6);
     }
     (EDGE_COLOR, 1.8)
+}
+
+pub(super) fn overview_threshold(nodes: usize, edges: usize) -> Option<f32> {
+    match () {
+        _ if nodes >= MAX_OVERVIEW_NODES || edges >= MAX_OVERVIEW_EDGES => Some(1.15),
+        _ if nodes >= MEDIUM_OVERVIEW_NODES || edges >= MEDIUM_OVERVIEW_EDGES => Some(0.98),
+        _ if nodes >= SMALL_OVERVIEW_NODES && edges >= SMALL_OVERVIEW_EDGES => Some(0.84),
+        _ => None,
+    }
+}
+
+pub(super) struct EdgeStyleContext {
+    pub(super) alpha: f32,
+    pub(super) style_width: f32,
+    pub(super) glow: f32,
+    pub(super) grid: bool,
+    pub(super) quiet: bool,
+    pub(super) emphasized: bool,
+    pub(super) overview: bool,
+    pub(super) chosen: bool,
+    pub(super) centered: bool,
+}
+
+pub(super) fn edge_style_weights(
+    ctx: EdgeStyleContext,
+    centered_style: impl FnOnce() -> (f32, f32),
+) -> (f32, f32) {
+    let EdgeStyleContext {
+        alpha,
+        style_width,
+        glow,
+        grid,
+        quiet,
+        emphasized,
+        overview,
+        chosen,
+        centered,
+    } = ctx;
+    match () {
+        _ if centered => centered_style(),
+        _ if grid && quiet => (alpha * 0.60, 1.3),
+        _ if grid && emphasized => (alpha, style_width + 1.0 + glow * 0.9),
+        _ if quiet => (alpha * QUIET_EDGE_ALPHA, 0.8),
+        _ if overview && !emphasized => (alpha * 0.42, 0.8),
+        _ if chosen => (alpha, style_width + 1.6 + glow * 0.9),
+        _ => (alpha, style_width + glow * 0.9),
+    }
+}
+
+pub(super) fn centered_opacity(
+    alpha: f32,
+    active: bool,
+    selected_edge: bool,
+    accent_neighbor: bool,
+) -> f32 {
+    match () {
+        _ if active => alpha,
+        _ if selected_edge => alpha * 0.35,
+        _ if accent_neighbor => alpha * 1.0,
+        _ => alpha * 0.82,
+    }
+}
+
+pub(super) fn halo_strength_for(selected: bool, hovered: bool, marked: bool, fade: f32) -> f32 {
+    match () {
+        _ if selected => HALO_SELECTED,
+        _ if hovered => HALO_HOVER * fade,
+        _ if marked => HALO_HOVER,
+        _ => 0.0,
+    }
+}
+
+pub(super) fn title_limit_for(
+    focused_kinds: bool,
+    detailed: bool,
+    room: f64,
+    title_line_height: f64,
+) -> usize {
+    match () {
+        _ if focused_kinds && room >= title_line_height * 2.0 => 2,
+        _ if detailed && room >= title_line_height * 3.0 => 3,
+        _ if detailed && room >= title_line_height * 2.0 => 2,
+        _ => 1,
+    }
 }
 
 #[cfg(test)]

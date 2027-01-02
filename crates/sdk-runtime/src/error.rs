@@ -361,17 +361,12 @@ fn response_error_message(
     raw: Option<&RawErrorMetadata>,
     detail: String,
 ) -> String {
-    if status.is_some_and(|item_status| item_status.is_client_error())
-        && raw.is_some_and(|metadata| !metadata.is_json_object)
+    if raw.is_some_and(|metadata| !metadata.is_json_object)
+        && let Some(present_status) = status.filter(|item_status| item_status.is_client_error())
     {
-        return match status {
-            Some(present_status) => {
-                format!(
-                    "HTTP {present_status}: invalid response: service error JSON is not an object"
-                )
-            }
-            None => "invalid response: service error JSON is not an object".to_owned(),
-        };
+        return format!(
+            "HTTP {present_status}: invalid response: service error JSON is not an object"
+        );
     }
     format!("response decode failure: {detail}")
 }
@@ -474,8 +469,14 @@ fn dispatch_failure_kind(
 }
 
 pub(crate) fn is_name_resolution_error(source: &(dyn Error + 'static)) -> bool {
-    std::iter::successors(Some(source), |&cause| cause.source())
-        .any(|cause| is_name_resolution_message(&cause.to_string()))
+    let mut cause = Some(source);
+    while let Some(current) = cause {
+        if is_name_resolution_message(&current.to_string()) {
+            return true;
+        }
+        cause = current.source();
+    }
+    false
 }
 
 fn is_name_resolution_message(message: &str) -> bool {

@@ -41,7 +41,7 @@ pub(super) fn string_list<'a>(
     let mut text = String::new();
     write!(text, "list:{count}")
         .map_err(|_| SweepError::Operation("identity formatting failed"))?;
-    list.iter()?
+    list.try_iter()?
         .take(65)
         .try_for_each(|value| append_member(&mut text, &value?, max_item_bytes, element))?;
     Ok(Cow::Owned(text))

@@ -12,8 +12,9 @@ use super::decision::{
 use super::records::ScanBudget;
 use super::{
     BoundContext, CodecError, EdgeSource, Endpoint, EndpointEvidence, EndpointEvidenceSet,
-    Reference, ReferenceGrantKey, ReferenceGrants, ReferenceOutcome, ReferenceSection,
-    ReferenceTerm, RelationTargetMode, Resolution, ResolutionStatus, ResourceId, VERSION,
+    Reference, ReferenceGrantKey, ReferenceGrants, ReferenceOutcome, ReferenceRelation,
+    ReferenceScope, ReferenceSection, ReferenceTerm, RelationTargetMode, Resolution,
+    ResolutionStatus, ResourceId, VERSION,
 };
 use committed::{committed_records, committed_snapshot, current_authority};
 use inventory_core::inventory::{InventoryError, Observation};
@@ -40,9 +41,7 @@ fn endpoint(id: &str) -> Result<Endpoint<'_>, CodecError> {
 
 fn selected_text(value: &str) -> Result<Reference<'_>, CodecError> {
     Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         value,
@@ -365,8 +364,7 @@ fn resolved_text<'a>(
 ) -> Result<ReferenceOutcome<'a>, CodecError> {
     ReferenceOutcome::resolved(
         source,
-        "uses",
-        EdgeSource::Model,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
         selected_text(value)?,
         to,
         KEYS,
@@ -389,15 +387,19 @@ fn authority_reload(stale: bool, missing_member: bool) -> Result<(), CodecError>
     let entries = [&source_record, &target_record, &alternative_record]
         .map(|observation| EndpointEvidence::new(observation, &[]));
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "v",
         &[KIND, OTHER_KIND],
     )?;
-    let claim = ReferenceOutcome::resolved(source, "uses", EdgeSource::Model, target, to, KEYS)?;
+    let claim = ReferenceOutcome::resolved(
+        source,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
+        target,
+        to,
+        KEYS,
+    )?;
     let edges = ReferenceSection::new(vec![claim])?;
     let mut authority = current_authority(&entries)?;
     let (directory, file) = committed_snapshot(&entries, &authority, Some(&edges))?;
@@ -582,9 +584,7 @@ fn wildcard_cohort_reload(omit_exact: bool) -> Result<(), CodecError> {
         .each_ref()
         .map(|record| EndpointEvidence::new(record, &[]));
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "v",
@@ -635,8 +635,7 @@ fn wildcard_cohort_section<'a>(
     let ambiguity = |selector, candidates: &[Endpoint<'a>], key: &'a str| {
         ReferenceOutcome::ambiguous(
             source,
-            "uses",
-            EdgeSource::Model,
+            &ReferenceRelation::new("uses", EdgeSource::Model),
             selector,
             candidates,
             &[key],
@@ -644,8 +643,7 @@ fn wildcard_cohort_section<'a>(
     };
     let resolved = ReferenceOutcome::resolved(
         source,
-        "uses",
-        EdgeSource::Model,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
         target.clone(),
         unique,
         KEYS,
@@ -705,9 +703,7 @@ fn unresolved_kind_mask_reload() -> Result<(), CodecError> {
         .each_ref()
         .map(|record| EndpointEvidence::new(record, &[]));
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "v",
@@ -716,7 +712,12 @@ fn unresolved_kind_mask_reload() -> Result<(), CodecError> {
     let key = ReferenceGrantKey::new(source, "uses", EdgeSource::Model, &target)?;
     let missing = ResourceId::parse("y").map_err(|_| CodecError::Target)?;
     let expected_targets = [Some(&missing)];
-    let outcome = ReferenceOutcome::unresolved(source, "uses", EdgeSource::Model, target, KEYS)?;
+    let outcome = ReferenceOutcome::unresolved(
+        source,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
+        target,
+        KEYS,
+    )?;
     let section = ReferenceSection::new(vec![outcome])?;
 
     for kind_mask in [3, 7] {
@@ -931,12 +932,10 @@ fn ambiguity_reload(case: u8, pinned: bool) -> Result<(), CodecError> {
     let wire = if case == 0 {
         ReferenceOutcome::ambiguous_with_evidence(
             source,
-            "uses",
-            EdgeSource::Model,
+            &ReferenceRelation::new("uses", EdgeSource::Model),
             target,
             &[left, right],
-            &evidence,
-            KEYS,
+            &(&evidence, KEYS),
         )?
         .encode_to_vec()?
     } else {
@@ -1120,7 +1119,12 @@ fn compound_resolution(same_path: bool, conflicting: bool) -> Result<(), CodecEr
     let target = compound_target(vec![component])?;
     check_compound_ambiguous(source, target.clone(), &[left, right], &evidence, rejected)?;
 
-    let unresolved = ReferenceOutcome::unresolved(source, "uses", EdgeSource::Model, target, KEYS)?;
+    let unresolved = ReferenceOutcome::unresolved(
+        source,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
+        target,
+        KEYS,
+    )?;
     let wire = unresolved.encode_to_vec()?;
     let decoded = ReferenceOutcome::decode_with_evidence(&wire, &evidence)?;
     assert_eq!(decoded, unresolved);
@@ -1142,9 +1146,7 @@ fn compound_resolution(same_path: bool, conflicting: bool) -> Result<(), CodecEr
 
 fn compound_target(terms: Vec<ReferenceTerm<'static>>) -> Result<Reference<'static>, CodecError> {
     Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedFields,
         &[101],
         "v",
@@ -1162,12 +1164,10 @@ fn check_compound_resolved(
 ) -> Result<(), CodecError> {
     let result = ReferenceOutcome::resolved_with_evidence(
         source,
-        "uses",
-        EdgeSource::Model,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
         target,
         to,
-        evidence,
-        KEYS,
+        &(evidence, KEYS),
     );
     if rejected {
         assert_eq!(result, Err(CodecError::Resolution));
@@ -1205,12 +1205,10 @@ fn check_compound_ambiguous(
 ) -> Result<(), CodecError> {
     let result = ReferenceOutcome::ambiguous_with_evidence(
         source,
-        "uses",
-        EdgeSource::Model,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
         target,
         candidates,
-        evidence,
-        KEYS,
+        &(evidence, KEYS),
     );
     if rejected {
         assert_eq!(result, Err(CodecError::Resolution));
@@ -1239,9 +1237,7 @@ fn canonical_resolution(broken: bool) -> Result<(), CodecError> {
     let (directory, file) = committed_records(&entries)?;
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::CanonicalId,
         &[],
         if broken { "y" } else { "x" },
@@ -1249,12 +1245,10 @@ fn canonical_resolution(broken: bool) -> Result<(), CodecError> {
     )?;
     let result = ReferenceOutcome::resolved_with_evidence(
         source,
-        "uses",
-        EdgeSource::Model,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
         target,
         source,
-        &evidence,
-        KEYS,
+        &(&evidence, KEYS),
     );
     if broken {
         assert_eq!(result, Err(CodecError::Resolution));
@@ -1290,15 +1284,19 @@ fn context_authority_binding() -> Result<(), CodecError> {
         EndpointEvidence::new(&foreign_context_record, &[]),
     ];
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::BoundContextRootText,
         &[],
         "namespace",
         &[KIND],
     )?;
-    let outcome = ReferenceOutcome::resolved(source, "uses", EdgeSource::Model, target, to, KEYS)?;
+    let outcome = ReferenceOutcome::resolved(
+        source,
+        &ReferenceRelation::new("uses", EdgeSource::Model),
+        target,
+        to,
+        KEYS,
+    )?;
     let edges = ReferenceSection::new(vec![outcome])?;
     let authority = current_authority(&entries)?;
     let (directory, file) = committed_snapshot(&entries, &authority, Some(&edges))?;
@@ -1404,12 +1402,10 @@ fn equal_edge_keys_authority_binding(changed_generation: bool) -> Result<(), Cod
     let resolve = |evidence: &EndpointEvidenceSet<'_>| {
         ReferenceOutcome::resolved_with_evidence(
             source,
-            "uses",
-            EdgeSource::Model,
+            &ReferenceRelation::new("uses", EdgeSource::Model),
             selected_text("v")?,
             to,
-            evidence,
-            KEYS,
+            &(evidence, KEYS),
         )
     };
     let first = resolve(&first_authority)?;

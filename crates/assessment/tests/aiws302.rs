@@ -1357,27 +1357,28 @@ fn retained_consumer_state_rejects_adverse_replay_after_success() -> Result<(), 
     let adverse_observed_at_ms = OBSERVED_AT_MS
         .checked_add(1)
         .ok_or_else(|| std::io::Error::other("adverse observation time overflow"))?;
-    let prior_priced_envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross {
-            usd_micros: 12_500_000,
-        },
-    )?;
-    let prior_priced_finding = Finding::new(
-        CheckId::StaleNoncurrentVersions.as_str().as_bytes(),
-        RULE_VERSION,
-        resource.id.as_str().as_bytes(),
-        policy_for(CheckId::StaleNoncurrentVersions)
+    let prior_priced_envelope =
+        Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: OBSERVED_AT_MS,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross {
+                usd_micros: 12_500_000,
+            },
+        })?;
+    let prior_priced_finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: CheckId::StaleNoncurrentVersions.as_str().as_bytes(),
+        rule_version: RULE_VERSION,
+        subject_key: resource.id.as_str().as_bytes(),
+        evidence_source: policy_for(CheckId::StaleNoncurrentVersions)
             .aws_source
             .as_bytes(),
-        period_reference(49)?,
-        49,
-        prior_priced_envelope,
-    )?;
+        evidence_reference: period_reference(49)?,
+        period: 49,
+        envelope: prior_priced_envelope,
+    })?;
     let accepted_result = assess_observation(PolicyObservationInput {
         check: CheckId::StaleNoncurrentVersions,
         evidence: accepted,

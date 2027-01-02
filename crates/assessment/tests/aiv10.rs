@@ -25,7 +25,7 @@ use inventory_assessment::finance::cur_attribution::attribute_reconciliation;
 use inventory_assessment::finance::cur2_adapter::Cur2ExportRow;
 use inventory_assessment::maps::financial::{
     AmountError, FinancialAvailability, FinancialProjectionError, FinancialPublication,
-    project_financial,
+    ProjectionInput, project_financial,
 };
 use inventory_assessment::maps::graph::{
     CanonicalGraph, NeighborhoodAssessmentIndex, SnapshotCoverage, SnapshotEvidence,
@@ -42,8 +42,8 @@ use inventory_assessment::report::json::{
     decode as decode_assessment_json, encode as encode_assessment_json,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, Resolution,
-    ResolutionStatus,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope, Resolution, ResolutionStatus,
 };
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
 use inventory_core::inventory::{
@@ -114,20 +114,16 @@ fn resolved_reference<'a>(
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     Ok(ReferenceOutcome::resolved_with_evidence(
         target,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::SelectedFields,
             &[101],
             ID,
             &[KIND],
         )?,
         target,
-        census,
-        EVIDENCE_KEY,
+        &(census, EVIDENCE_KEY),
     )?)
 }
 
@@ -196,14 +192,14 @@ fn attributed_and_unattributed_cur_spend_survive_the_public_consumer() -> Result
             euro,
         ];
 
-        let view = project_financial(
-            "financial-accepted",
-            &rows,
-            &catalog,
+        let view = project_financial(&ProjectionInput {
+            source_id: "financial-accepted",
+            rows: &rows,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         assert_eq!(view.availability(), FinancialAvailability::Available);
         assert_eq!(view.line_count(), 3);
         assert_eq!(view.matched_count(), 1);
@@ -248,34 +244,34 @@ fn attributed_and_unattributed_cur_spend_survive_the_public_consumer() -> Result
         );
         assert_eq!(unattributed.line_count(), 2);
 
-        let repeated = project_financial(
-            "financial-accepted",
-            &rows,
-            &catalog,
+        let repeated = project_financial(&ProjectionInput {
+            source_id: "financial-accepted",
+            rows: &rows,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         assert_eq!(view, repeated);
 
         let mut publication = FinancialPublication::default();
-        publication.replace(
-            "financial-accepted",
-            &rows,
-            &catalog,
+        publication.replace(&ProjectionInput {
+            source_id: "financial-accepted",
+            rows: &rows,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         assert_eq!(publication.get(), Some(&view));
-        publication.replace(
-            "financial-accepted",
-            &rows,
-            &catalog,
+        publication.replace(&ProjectionInput {
+            source_id: "financial-accepted",
+            rows: &rows,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         assert_eq!(publication.get(), Some(&repeated));
 
         let scene = prepare_published_financial_scene(&publication, graph)?
@@ -330,14 +326,14 @@ fn financial_projection_rejects_partial_coverage_without_publication() -> Result
         }];
         let ownership = OwnershipView::from_graph(graph, &ownership_rows)?;
         let rows = [row(1, Some(ID), "1.0000000000")];
-        let view = project_financial(
-            "financial-partial-coverage",
-            &rows,
-            &catalog,
+        let view = project_financial(&ProjectionInput {
+            source_id: "financial-partial-coverage",
+            rows: &rows,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         assert_eq!(view.graph_coverage(), SnapshotCoverage::Partial);
         assert!(!view.ownership_complete());
         assert!(!view.is_complete());
@@ -384,14 +380,14 @@ fn partial_graph_unique_matches_do_not_certify_complete_financial_attribution()
         assert_eq!(published["complete_attribution"], false);
 
         let ownership = OwnershipView::from_graph(graph, &[])?;
-        let view = project_financial(
-            "financial-partial-unique-match",
-            &rows,
-            &catalog,
+        let view = project_financial(&ProjectionInput {
+            source_id: "financial-partial-unique-match",
+            rows: &rows,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         assert_eq!(view.graph_coverage(), SnapshotCoverage::Partial);
         assert_eq!(view.matched_count(), 1);
         assert_eq!(view.unresolved_count(), 0);
@@ -467,14 +463,14 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             row(2, None, "0.5000000000"),
         ];
         let mut publication = FinancialPublication::default();
-        publication.replace(
-            "financial-graph-binding",
-            &rows,
-            &catalog,
+        publication.replace(&ProjectionInput {
+            source_id: "financial-graph-binding",
+            rows: &rows,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         let original_scene = prepare_published_financial_scene(&publication, graph)?
             .ok_or("original financial graph was not published")?;
         let baseline = render_mermaid(&original_scene, RenderLimits::default())?;
@@ -483,9 +479,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
 
         let target = endpoint()?;
         let selector = Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::CanonicalId,
             &[],
             ID,
@@ -493,8 +487,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         )?;
         let changed_edges = [ReferenceOutcome::resolved(
             target,
-            "changed-relation",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("changed-relation", EdgeSource::ReviewedRule),
             selector,
             target,
             &["changed-edge-evidence"],
@@ -524,12 +517,10 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
             EndpointEvidenceSet::new(&metadata_entries, &metadata_directory, &metadata_file)?;
         let partial_edges = [ReferenceOutcome::resolved_with_evidence(
             original_edge.from(),
-            original_edge.relation(),
-            original_edge.provenance(),
+            &ReferenceRelation::new(original_edge.relation(), original_edge.provenance()),
             original_edge.target().clone(),
             target,
-            &metadata_census,
-            EVIDENCE_KEY,
+            &(&metadata_census, EVIDENCE_KEY),
         )?];
         let changed_coverage_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
             coverage: SnapshotCoverage::Partial,
@@ -550,38 +541,36 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         let changed_coverage_ownership =
             OwnershipView::from_graph(&changed_coverage_graph, &changed_coverage_owner)?;
         assert!(matches!(
-            project_financial(
-                "financial-changed-ownership-coverage",
-                &rows,
-                &catalog,
+            project_financial(&ProjectionInput {
+                source_id: "financial-changed-ownership-coverage",
+                rows: &rows,
+                catalog: &catalog,
                 graph,
                 index,
-                &changed_coverage_ownership,
-            ),
+                ownership: &changed_coverage_ownership,
+            }),
             Err(FinancialProjectionError::OwnershipGraphMismatch)
         ));
         let mut rejected_coverage_publication = FinancialPublication::default();
         assert!(matches!(
-            rejected_coverage_publication.replace(
-                "financial-changed-ownership-coverage",
-                &rows,
-                &catalog,
+            rejected_coverage_publication.replace(&ProjectionInput {
+                source_id: "financial-changed-ownership-coverage",
+                rows: &rows,
+                catalog: &catalog,
                 graph,
                 index,
-                &changed_coverage_ownership,
-            ),
+                ownership: &changed_coverage_ownership,
+            }),
             Err(FinancialProjectionError::OwnershipGraphMismatch)
         ));
         assert!(rejected_coverage_publication.get().is_none());
 
         let changed_metadata_edges = [ReferenceOutcome::resolved_with_evidence(
             original_edge.from(),
-            original_edge.relation(),
-            original_edge.provenance(),
+            &ReferenceRelation::new(original_edge.relation(), original_edge.provenance()),
             original_edge.target().clone(),
             target,
-            &metadata_census,
-            EVIDENCE_KEY,
+            &(&metadata_census, EVIDENCE_KEY),
         )?];
         assert!(changed_metadata_edges[0].eq(&**original_edge));
         assert!(
@@ -607,12 +596,10 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         ));
         let changed_verified_relation_edges = [ReferenceOutcome::resolved_with_evidence(
             original_edge.from(),
-            "changed-relation",
-            original_edge.provenance(),
+            &ReferenceRelation::new("changed-relation", original_edge.provenance()),
             original_edge.target().clone(),
             target,
-            &metadata_census,
-            EVIDENCE_KEY,
+            &(&metadata_census, EVIDENCE_KEY),
         )?];
         assert_eq!(
             changed_verified_relation_edges[0].resolution(),
@@ -646,12 +633,13 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         };
         let changed_verified_edges = [ReferenceOutcome::resolved_with_evidence(
             changed_verified_original.from(),
-            changed_verified_original.relation(),
-            changed_verified_original.provenance(),
+            &ReferenceRelation::new(
+                changed_verified_original.relation(),
+                changed_verified_original.provenance(),
+            ),
             changed_verified_original.target().clone(),
             *changed_verified_target,
-            &metadata_census,
-            &["changed-edge-evidence"],
+            &(&metadata_census, &["changed-edge-evidence"]),
         )?];
         assert_ne!(changed_verified_edges[0], *changed_verified_original);
         assert_eq!(
@@ -685,8 +673,7 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         };
         let unverified_edges = [ReferenceOutcome::resolved(
             original_edge.from(),
-            original_edge.relation(),
-            original_edge.provenance(),
+            &ReferenceRelation::new(original_edge.relation(), original_edge.provenance()),
             original_edge.target().clone(),
             *resolved_target,
             original_edge.evidence_keys(),
@@ -730,26 +717,26 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         ));
         let unverified_ownership = OwnershipView::from_graph(&unverified_graph, &[])?;
         assert!(matches!(
-            project_financial(
-                "financial-changed-ownership-nodes",
-                &rows,
-                &catalog,
+            project_financial(&ProjectionInput {
+                source_id: "financial-changed-ownership-nodes",
+                rows: &rows,
+                catalog: &catalog,
                 graph,
                 index,
-                &unverified_ownership,
-            ),
+                ownership: &unverified_ownership,
+            }),
             Err(FinancialProjectionError::OwnershipGraphMismatch)
         ));
         let mut rejected_nodes_publication = FinancialPublication::default();
         assert!(matches!(
-            rejected_nodes_publication.replace(
-                "financial-changed-ownership-nodes",
-                &rows,
-                &catalog,
+            rejected_nodes_publication.replace(&ProjectionInput {
+                source_id: "financial-changed-ownership-nodes",
+                rows: &rows,
+                catalog: &catalog,
                 graph,
                 index,
-                &unverified_ownership,
-            ),
+                ownership: &unverified_ownership,
+            }),
             Err(FinancialProjectionError::OwnershipGraphMismatch)
         ));
         assert!(rejected_nodes_publication.get().is_none());
@@ -787,26 +774,26 @@ fn financial_scene_rejects_changed_graphs_and_proof_metadata() -> Result<(), Box
         let superset_ownership =
             OwnershipView::from_graph(&superset_graph, &superset_ownership_evidence)?;
         assert!(matches!(
-            project_financial(
-                "financial-changed-ownership-nodes",
-                &rows,
-                &catalog,
+            project_financial(&ProjectionInput {
+                source_id: "financial-changed-ownership-nodes",
+                rows: &rows,
+                catalog: &catalog,
                 graph,
                 index,
-                &superset_ownership,
-            ),
+                ownership: &superset_ownership,
+            }),
             Err(FinancialProjectionError::OwnershipGraphMismatch)
         ));
         let mut rejected_superset_publication = FinancialPublication::default();
         assert!(matches!(
-            rejected_superset_publication.replace(
-                "financial-changed-ownership-nodes",
-                &rows,
-                &catalog,
+            rejected_superset_publication.replace(&ProjectionInput {
+                source_id: "financial-changed-ownership-nodes",
+                rows: &rows,
+                catalog: &catalog,
                 graph,
                 index,
-                &superset_ownership,
-            ),
+                ownership: &superset_ownership,
+            }),
             Err(FinancialProjectionError::OwnershipGraphMismatch)
         ));
         assert!(rejected_superset_publication.get().is_none());
@@ -835,14 +822,14 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
         let invalid = [row(2, Some(ID), "1e3")];
         let mut fresh = FinancialPublication::default();
         let error = fresh
-            .replace(
-                "financial-fresh-invalid",
-                &invalid,
-                &catalog,
+            .replace(&ProjectionInput {
+                source_id: "financial-fresh-invalid",
+                rows: &invalid,
+                catalog: &catalog,
                 graph,
                 index,
-                &ownership,
-            )
+                ownership: &ownership,
+            })
             .err()
             .ok_or("a fresh publication must reject an invalid amount")?;
         assert!(matches!(
@@ -856,14 +843,14 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
         assert!(prepare_published_financial_scene(&fresh, graph)?.is_none());
 
         let mut publication = FinancialPublication::default();
-        publication.replace(
-            "financial-before-invalid",
-            &valid,
-            &catalog,
+        publication.replace(&ProjectionInput {
+            source_id: "financial-before-invalid",
+            rows: &valid,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         let accepted = publication
             .get()
             .ok_or("valid CUR case was not published")?;
@@ -873,14 +860,14 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
         let accepted_line_count = accepted.line_count();
 
         let error = publication
-            .replace(
-                "financial-invalid",
-                &invalid,
-                &catalog,
+            .replace(&ProjectionInput {
+                source_id: "financial-invalid",
+                rows: &invalid,
+                catalog: &catalog,
                 graph,
                 index,
-                &ownership,
-            )
+                ownership: &ownership,
+            })
             .err()
             .ok_or("invalid CUR amount must be rejected")?;
         assert!(matches!(
@@ -893,27 +880,27 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
         assert!(publication.get().is_none());
         assert!(prepare_published_financial_scene(&publication, graph)?.is_none());
 
-        publication.replace(
-            "financial-before-missing",
-            &valid,
-            &catalog,
+        publication.replace(&ProjectionInput {
+            source_id: "financial-before-missing",
+            rows: &valid,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         let missing = [Cur2ExportRow {
             amount: None,
             ..row(3, Some(ID), "1.0000000000")
         }];
         let error = publication
-            .replace(
-                "financial-missing",
-                &missing,
-                &catalog,
+            .replace(&ProjectionInput {
+                source_id: "financial-missing",
+                rows: &missing,
+                catalog: &catalog,
                 graph,
                 index,
-                &ownership,
-            )
+                ownership: &ownership,
+            })
             .err()
             .ok_or("missing CUR amount must be rejected")?;
         assert!(matches!(
@@ -930,14 +917,14 @@ fn invalid_and_missing_amounts_clear_prior_publication_and_recover() -> Result<(
             row(4, Some(ID), "2.0000000000"),
             row(5, None, "0.7500000000"),
         ];
-        publication.replace(
-            "financial-recovered",
-            &recovered_rows,
-            &catalog,
+        publication.replace(&ProjectionInput {
+            source_id: "financial-recovered",
+            rows: &recovered_rows,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         let recovered = publication
             .get()
             .ok_or("valid recovery was not published")?;
@@ -1016,14 +1003,14 @@ fn partial_coverage_is_not_complete_ownership() -> Result<(), Box<dyn Error>> {
     }];
     let ownership = OwnershipView::from_graph(&graph, &ownership_rows)?;
     let rows = [row(1, Some(ID), "1.0000000000")];
-    let view = project_financial(
-        "partial-coverage",
-        &rows,
-        &catalog()?,
-        &graph,
-        &index,
-        &ownership,
-    )?;
+    let view = project_financial(&ProjectionInput {
+        source_id: "partial-coverage",
+        rows: &rows,
+        catalog: &catalog()?,
+        graph: &graph,
+        index: &index,
+        ownership: &ownership,
+    })?;
     assert_eq!(view.availability(), FinancialAvailability::Available);
     assert_eq!(view.graph_coverage(), SnapshotCoverage::Partial);
     assert!(!view.ownership_complete());
@@ -1054,14 +1041,14 @@ fn model_only_ownership_evidence_remains_unknown() -> Result<(), Box<dyn Error>>
         }];
         let ownership = OwnershipView::from_graph(graph, &ownership_rows)?;
         let rows = [row(1, Some(ID), "1.0000000000")];
-        let view = project_financial(
-            "model-only-ownership",
-            &rows,
-            &catalog()?,
+        let view = project_financial(&ProjectionInput {
+            source_id: "model-only-ownership",
+            rows: &rows,
+            catalog: &catalog()?,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         assert!(!view.ownership_complete());
         let resource_node = view
             .nodes()
@@ -1097,25 +1084,25 @@ fn ownership_view_must_match_graph_coverage_and_nodes() -> Result<(), Box<dyn Er
         let node_ownership = OwnershipView::from_graph(&node_graph, &node_ownership_rows)?;
         let mut node_publication = FinancialPublication::default();
         assert!(matches!(
-            project_financial(
-                "ownership-node-mismatch",
-                &rows,
-                &catalog,
+            project_financial(&ProjectionInput {
+                source_id: "ownership-node-mismatch",
+                rows: &rows,
+                catalog: &catalog,
                 graph,
                 index,
-                &node_ownership,
-            ),
+                ownership: &node_ownership,
+            }),
             Err(FinancialProjectionError::OwnershipGraphMismatch)
         ));
         assert!(matches!(
-            node_publication.replace(
-                "ownership-node-mismatch",
-                &rows,
-                &catalog,
+            node_publication.replace(&ProjectionInput {
+                source_id: "ownership-node-mismatch",
+                rows: &rows,
+                catalog: &catalog,
                 graph,
                 index,
-                &node_ownership,
-            ),
+                ownership: &node_ownership,
+            }),
             Err(FinancialProjectionError::OwnershipGraphMismatch)
         ));
         assert!(node_publication.get().is_none());
@@ -1135,25 +1122,25 @@ fn ownership_view_must_match_graph_coverage_and_nodes() -> Result<(), Box<dyn Er
             OwnershipView::from_graph(&partial_graph, &coverage_ownership_rows)?;
         let mut coverage_publication = FinancialPublication::default();
         assert!(matches!(
-            project_financial(
-                "ownership-coverage-mismatch",
-                &rows,
-                &catalog,
+            project_financial(&ProjectionInput {
+                source_id: "ownership-coverage-mismatch",
+                rows: &rows,
+                catalog: &catalog,
                 graph,
                 index,
-                &coverage_ownership,
-            ),
+                ownership: &coverage_ownership,
+            }),
             Err(FinancialProjectionError::OwnershipGraphMismatch)
         ));
         assert!(matches!(
-            coverage_publication.replace(
-                "ownership-coverage-mismatch",
-                &rows,
-                &catalog,
+            coverage_publication.replace(&ProjectionInput {
+                source_id: "ownership-coverage-mismatch",
+                rows: &rows,
+                catalog: &catalog,
                 graph,
                 index,
-                &coverage_ownership,
-            ),
+                ownership: &coverage_ownership,
+            }),
             Err(FinancialProjectionError::OwnershipGraphMismatch)
         ));
         assert!(coverage_publication.get().is_none());
@@ -1169,27 +1156,27 @@ fn no_cur_lines_publish_unavailable_instead_of_a_zero_cost_graph() -> Result<(),
         let valid = [row(1, Some(ID), "1.0000000000")];
         let empty = [];
         let mut publication = FinancialPublication::default();
-        publication.replace(
-            "financial-before-empty",
-            &valid,
-            &catalog,
+        publication.replace(&ProjectionInput {
+            source_id: "financial-before-empty",
+            rows: &valid,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         let accepted = publication
             .get()
             .ok_or("valid pre-boundary case was not published")?;
         assert_eq!(accepted.line_count(), 1);
 
-        publication.replace(
-            "financial-empty",
-            &empty,
-            &catalog,
+        publication.replace(&ProjectionInput {
+            source_id: "financial-empty",
+            rows: &empty,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
         let unavailable = publication
             .get()
             .ok_or("empty CUR input did not publish its unavailable state")?;
@@ -1226,14 +1213,14 @@ fn provisional_unauthenticated_source_prevents_complete_certification() -> Resul
         }];
         let ownership = OwnershipView::from_graph(graph, &ownership_rows)?;
         let rows = [row(1, Some(ID), "1.0000000000")];
-        let view = project_financial(
-            "financial-provisional",
-            &rows,
-            &catalog,
+        let view = project_financial(&ProjectionInput {
+            source_id: "financial-provisional",
+            rows: &rows,
+            catalog: &catalog,
             graph,
             index,
-            &ownership,
-        )?;
+            ownership: &ownership,
+        })?;
 
         assert_eq!(view.graph_coverage(), SnapshotCoverage::Complete);
         assert!(view.ownership_complete());

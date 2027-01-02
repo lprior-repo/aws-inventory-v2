@@ -74,12 +74,13 @@ fn sid_string(sid: *mut c_void) -> io::Result<String> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let _memory = LocalMemory(wide.cast());
-    let mut len = 0;
-    while unsafe { *wide.add(len) } != 0 {
-        len = len.checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
+    for len in 0..=usize::MAX {
+        if unsafe { *wide.add(len) } == 0 {
+            let units = unsafe { std::slice::from_raw_parts(wide, len) };
+            return Ok(String::from_utf16_lossy(units));
+        }
     }
-    let units = unsafe { std::slice::from_raw_parts(wide, len) };
-    Ok(String::from_utf16_lossy(units))
+    Err(io::ErrorKind::InvalidData.into())
 }
 
 fn token_user_sid(token: &OwnedHandle) -> io::Result<String> {

@@ -42,7 +42,9 @@ impl FrameTimeRecorder {
         if let Some(file) = self.output.as_mut() {
             let line = format!("{},{elapsed},{node_count}\n", self.frames);
             if let Err(error) = file.write_all(line.as_bytes()) {
-                eprintln!("frame log write failed, recording stopped: {error}");
+                cmdb_ui::output::stderr(format_args!(
+                    "frame log write failed, recording stopped: {error}\n"
+                ));
                 self.output = None;
             }
         }
@@ -53,7 +55,7 @@ impl FrameTimeRecorder {
         if let Some(mut file) = self.output.take()
             && let Err(error) = file.flush()
         {
-            eprintln!("frame log flush failed: {error}");
+            cmdb_ui::output::stderr(format_args!("frame log flush failed: {error}\n"));
         }
     }
 }

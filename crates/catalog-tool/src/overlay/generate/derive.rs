@@ -34,7 +34,14 @@ fn candidate(
     super::safety::output(model, operation)?;
     let pagination = plans::pagination(model, id, vocabulary).map_err(|error| error.to_string())?;
     let entry = build_entry(model, operation, scope, &pagination, vocabulary)?;
-    dry_run(model, operation, &facts, vocabulary, deny, entry)
+    dry_run(DryRun {
+        model,
+        operation,
+        facts: &facts,
+        vocabulary,
+        deny,
+        entry,
+    })
 }
 
 fn build_entry(
@@ -69,27 +76,29 @@ pub(super) fn owner_filter(model: &Model<'_>, id: &str) -> Result<(), String> {
     }
 }
 
-fn dry_run(
-    model: &Model<'_>,
-    operation: &str,
-    facts: &classes::OperationFacts<'_>,
-    vocabulary: &Vocabulary,
-    deny: &DenyList<'_>,
+struct DryRun<'a, 'm, 'd> {
+    model: &'a Model<'m>,
+    operation: &'a str,
+    facts: &'a classes::OperationFacts<'a>,
+    vocabulary: &'a Vocabulary,
+    deny: &'a DenyList<'d>,
     entry: OperationOverlay,
-) -> Result<OperationOverlay, String> {
+}
+
+fn dry_run(context: DryRun<'_, '_, '_>) -> Result<OperationOverlay, String> {
     let overlays = BTreeMap::new();
     let result = validation::operation(validation::StateArgs {
-        service: facts.service,
-        name: operation,
-        item: Some(entry.clone()),
+        service: context.facts.service,
+        name: context.operation,
+        item: Some(context.entry.clone()),
         class: Class::Enumerate,
-        model,
-        deny,
-        vocabulary,
+        model: context.model,
+        deny: context.deny,
+        vocabulary: context.vocabulary,
         overlays: &overlays,
     });
     accept(result)?;
-    Ok(entry)
+    Ok(context.entry)
 }
 
 pub(super) fn accept(result: validation::OperationResult) -> Result<(), String> {

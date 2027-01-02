@@ -58,32 +58,52 @@ fn render(service: &ServiceIr, shape: &ShapeIr, value: &Value, out: &mut String)
         }
         (ShapeKind::List(list), Value::List(items)) => {
             let target = service.shape(list.element.target)?;
-            out.push('[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    out.push(',');
-                }
-                render(service, target, item, out)?;
-            }
-            out.push(']');
+            render_list(service, target, items, out)?;
         }
         (ShapeKind::Map(map), Value::Map(entries)) => {
             let target = service.shape(map.value.target)?;
-            out.push('<');
-            for (index, (key, item)) in entries.iter().enumerate() {
-                let Key::Name(name) = key else {
-                    return Err("field key inside a map".into());
-                };
-                if index > 0 {
-                    out.push(',');
-                }
-                write!(out, "{name}:")?;
-                render(service, target, item, out)?;
-            }
-            out.push('>');
+            render_map(service, target, entries, out)?;
         }
         _ => render_scalar(shape, value, out)?,
     }
+    Ok(())
+}
+
+fn render_list(
+    service: &ServiceIr,
+    target: &ShapeIr,
+    items: &[Value],
+    out: &mut String,
+) -> TestResult<()> {
+    out.push('[');
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        render(service, target, item, out)?;
+    }
+    out.push(']');
+    Ok(())
+}
+
+fn render_map(
+    service: &ServiceIr,
+    target: &ShapeIr,
+    entries: &BTreeMap<Key, Value>,
+    out: &mut String,
+) -> TestResult<()> {
+    out.push('<');
+    for (index, (key, item)) in entries.iter().enumerate() {
+        let Key::Name(name) = key else {
+            return Err("field key inside a map".into());
+        };
+        if index > 0 {
+            out.push(',');
+        }
+        write!(out, "{name}:")?;
+        render(service, target, item, out)?;
+    }
+    out.push('>');
     Ok(())
 }
 

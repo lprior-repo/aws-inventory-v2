@@ -172,8 +172,8 @@ mod tests {
     use crate::ownership::u01::ConfiguredStrategy;
     use crate::ownership::u02::{SourceRef, TagKey, TagObservationRef};
     use crate::ownership::u03::{
-        DirectoryScope, InheritanceEdge, InheritanceRelation, ServiceOwnerDirectoryFact,
-        SharedAccountOptIn,
+        DirectoryOwner, DirectoryScope, InheritanceEdge, InheritanceRelation,
+        ServiceOwnerDirectoryFact, SharedAccountOptIn,
     };
     use inventory_core::inventory::{
         AccountId, EdgeSource, Kind, Region, ResourceId, ScopeOutcome, Tag, TagCoverage,
@@ -225,9 +225,11 @@ mod tests {
         ServiceOwnerDirectoryFact::new(
             service.clone(),
             DirectoryScope::for_service(service),
-            owner_resource.clone(),
-            OwnerId::parse("team-blue").expect("fixture owner"),
-            SourceRef::parse("directory:consumer").expect("fixture source"),
+            DirectoryOwner::new(
+                owner_resource.clone(),
+                OwnerId::parse("team-blue").expect("fixture owner"),
+                SourceRef::parse("directory:consumer").expect("fixture source"),
+            ),
             EdgeSource::ReviewedRule,
             ScopeOutcome::Complete,
         )

@@ -257,11 +257,39 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
         return report_with_issue(coverage, RdsExposureReportIssue::InputLimitExceeded);
     }
 
+    let indexed_calendar = match index_calendar(calendar) {
+        Ok(indexed) => indexed,
+        Err(issue) => return report_with_issue(coverage, issue),
+    };
     let horizon_end = horizon_end(as_of, horizon_days);
-    let mut sorted_calendar: Vec<(&'calendar RdsMilestone, usize)> = Vec::new();
-    if sorted_calendar.try_reserve(calendar.len()).is_err() {
-        return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
+    let mut accumulated = ExposureAccumulation::default();
+    for deployment in resources {
+        if let Err(issue) = assess_deployment(
+            deployment,
+            &indexed_calendar,
+            as_of,
+            horizon_end,
+            &mut accumulated,
+        ) {
+            return report_with_issue(coverage, issue);
+        }
     }
+    finish_report(coverage, &mut accumulated)
+}
+
+#[derive(Default)]
+struct ExposureAccumulation<'resource, 'calendar> {
+    exposures: Vec<RdsExposure<'resource, 'calendar>>,
+    unknowns: Vec<RdsUnknownLifecycle<'resource>>,
+}
+
+fn index_calendar(
+    calendar: &[RdsMilestone],
+) -> Result<Vec<decision::LifecycleIndex<'_>>, RdsExposureReportIssue> {
+    let mut sorted_calendar: Vec<(&RdsMilestone, usize)> = Vec::new();
+    sorted_calendar
+        .try_reserve(calendar.len())
+        .map_err(|_| RdsExposureReportIssue::Allocation)?;
     sorted_calendar.extend(
         calendar
             .iter()
@@ -277,10 +305,10 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
         )
         .then_with(|| left_index.cmp(right_index))
     });
-    let mut indexed_calendar: Vec<decision::LifecycleIndex<'calendar>> = Vec::new();
-    if indexed_calendar.try_reserve(calendar.len()).is_err() {
-        return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
-    }
+    let mut indexed_calendar: Vec<decision::LifecycleIndex<'_>> = Vec::new();
+    indexed_calendar
+        .try_reserve(calendar.len())
+        .map_err(|_| RdsExposureReportIssue::Allocation)?;
     for (milestone, _) in sorted_calendar {
         if let Some(indexed) = indexed_calendar.last_mut()
             && decision::same_engine_version(
@@ -301,82 +329,95 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
             });
         }
     }
-    let mut exposures = Vec::new();
-    let mut unknowns = Vec::new();
+    Ok(indexed_calendar)
+}
 
-    for deployment in resources {
-        let (standard, extended, duplicate) = indexed_calendar
-            .binary_search_by(|indexed| {
-                decision::compare_engine_version(
-                    indexed.engine.as_str(),
-                    indexed.version.as_str(),
-                    deployment.engine.as_str(),
-                    deployment.version.as_str(),
-                )
-            })
-            .ok()
-            .and_then(|index| indexed_calendar.get(index))
-            .map_or((None, None, false), |indexed| {
-                (
-                    indexed.milestones.standard,
-                    indexed.milestones.extended,
-                    indexed.milestones.duplicate,
-                )
-            });
-
-        let support_window_valid = standard.zip(extended).is_some_and(|(start, end)| {
-            let start_date = start.date();
-            let end_date = end.date();
-            date_precedes(
-                start_date.year(),
-                start_date.ordinal(),
-                end_date.year(),
-                end_date.ordinal(),
+fn lifecycle_milestones<'calendar>(
+    indexed_calendar: &[decision::LifecycleIndex<'calendar>],
+    deployment: &RdsDeployment<'_>,
+) -> decision::LifecycleMilestones<'calendar> {
+    indexed_calendar
+        .binary_search_by(|indexed| {
+            decision::compare_engine_version(
+                indexed.engine.as_str(),
+                indexed.version.as_str(),
+                deployment.engine.as_str(),
+                deployment.version.as_str(),
             )
-        });
-        let reason = lifecycle_unknown_reason(
-            duplicate,
-            standard.is_some(),
-            extended.is_some(),
-            support_window_valid,
-        );
+        })
+        .ok()
+        .and_then(|index| indexed_calendar.get(index))
+        .map_or_else(decision::LifecycleMilestones::default, |indexed| {
+            indexed.milestones
+        })
+}
 
-        if let Some(present_reason) = reason {
-            if unknowns.try_reserve(1).is_err() {
-                return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
-            }
-            let projection = decision::project_lifecycle(deployment.resource, None::<CalendarDate>);
-            if let decision::LifecycleProjectionState::Unknown = projection.state {
-                unknowns.push(RdsUnknownLifecycle {
-                    resource: projection.resource,
-                    engine: deployment.engine,
-                    version: deployment.version,
-                    reason: present_reason,
-                });
-            }
-            continue;
-        }
+fn assess_deployment<'resource, 'calendar>(
+    deployment: &'resource RdsDeployment<'resource>,
+    indexed_calendar: &[decision::LifecycleIndex<'calendar>],
+    as_of: CalendarDate,
+    horizon_end: Option<CalendarDate>,
+    accumulated: &mut ExposureAccumulation<'resource, 'calendar>,
+) -> Result<(), RdsExposureReportIssue> {
+    let milestones = lifecycle_milestones(indexed_calendar, deployment);
+    let standard = milestones.standard;
+    let extended = milestones.extended;
+    let support_window_valid = standard.zip(extended).is_some_and(|(start, end)| {
+        let start_date = start.date();
+        let end_date = end.date();
+        date_precedes(
+            start_date.year(),
+            start_date.ordinal(),
+            end_date.year(),
+            end_date.ordinal(),
+        )
+    });
+    let reason = lifecycle_unknown_reason(
+        milestones.duplicate,
+        standard.is_some(),
+        extended.is_some(),
+        support_window_valid,
+    );
 
-        if let Some(milestone) = standard
-            && let Some(exposure) =
-                exposure_for_milestone(deployment, milestone, as_of, horizon_end)
-        {
-            if exposures.try_reserve(1).is_err() {
-                return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
-            }
-            exposures.push(exposure);
+    if let Some(present_reason) = reason {
+        accumulated
+            .unknowns
+            .try_reserve(1)
+            .map_err(|_| RdsExposureReportIssue::Allocation)?;
+        let projection = decision::project_lifecycle(deployment.resource, None::<CalendarDate>);
+        if let decision::LifecycleProjectionState::Unknown = projection.state {
+            accumulated.unknowns.push(RdsUnknownLifecycle {
+                resource: projection.resource,
+                engine: deployment.engine,
+                version: deployment.version,
+                reason: present_reason,
+            });
         }
-        if let Some(milestone) = extended
-            && let Some(exposure) =
-                exposure_for_milestone(deployment, milestone, as_of, horizon_end)
-        {
-            if exposures.try_reserve(1).is_err() {
-                return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
-            }
-            exposures.push(exposure);
-        }
+        return Ok(());
     }
 
+    for milestone in [standard, extended].into_iter().flatten() {
+        if let Some(exposure) = exposure_for_milestone(deployment, milestone, as_of, horizon_end) {
+            accumulated
+                .exposures
+                .try_reserve(1)
+                .map_err(|_| RdsExposureReportIssue::Allocation)?;
+            accumulated.exposures.push(exposure);
+        }
+    }
+    Ok(())
+}
+
+fn finish_report<'resource, 'calendar>(
+    coverage: ScopeOutcome,
+    accumulated: &mut ExposureAccumulation<'resource, 'calendar>,
+) -> RdsExposureReport<'resource, 'calendar> {
+    let ExposureAccumulation {
+        exposures,
+        unknowns,
+    } = accumulated;
+    let mut exposures = std::mem::take(exposures);
+    let unknowns = std::mem::take(unknowns);
     let has_unknowns = !unknowns.is_empty();
     if has_unknowns {
         exposures.clear();
@@ -427,12 +468,9 @@ fn milestone_in_horizon(
 ) -> bool {
     match horizon_end {
         Some(end) => date_within_horizon(
-            as_of.year(),
-            as_of.ordinal(),
-            milestone_date.year(),
-            milestone_date.ordinal(),
-            end.year(),
-            end.ordinal(),
+            (as_of.year(), as_of.ordinal()),
+            (milestone_date.year(), milestone_date.ordinal()),
+            (end.year(), end.ordinal()),
         ),
         None => date_on_or_before(
             as_of.year(),

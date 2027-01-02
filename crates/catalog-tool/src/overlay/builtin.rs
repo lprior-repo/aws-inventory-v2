@@ -161,6 +161,8 @@ pub(super) fn service(
     service: &str,
     operations: Vec<(&str, OperationOverlay)>,
 ) -> Result<ServiceOverlay, NameError> {
+    use inventory_core::catalog::runtime::EvidenceStatus;
+
     validate_service(service, operations.len())?;
     let resolved_operations = operation_map(service, operations)?;
     let format = if resolved_operations.iter().any(|(_, operation)| {
@@ -180,10 +182,10 @@ pub(super) fn service(
         reviewed: "2026-11-15".to_owned(),
         reviewer: "Automated pinned-model review".to_owned(),
         evidence: super::ReviewEvidence {
-            machine_reviewed: true,
-            manually_reviewed: false,
-            fixture_tested: false,
-            emulator_tested: false,
+            machine_reviewed: EvidenceStatus::Recorded,
+            manually_reviewed: EvidenceStatus::NotRecorded,
+            fixture_tested: EvidenceStatus::NotRecorded,
+            emulator_tested: EvidenceStatus::NotRecorded,
         },
         operations: resolved_operations,
         origin: BTreeMap::new(),

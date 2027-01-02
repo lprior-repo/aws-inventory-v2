@@ -1,7 +1,9 @@
 use inventory_assessment::maps::graph::{
     CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence,
 };
-use inventory_assessment::snapshot::s05::{CodecError, Endpoint, Reference, ReferenceOutcome};
+use inventory_assessment::snapshot::s05::{
+    CodecError, Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{
     AccountId, EdgeSource, InventoryError, Kind, Region, ResourceId, ResourceKey,
@@ -50,9 +52,7 @@ pub fn reference_with<'a>(
     id: &'a str,
 ) -> Result<Reference<'a>, CodecError> {
     Reference::new(
-        account,
-        region,
-        kind,
+        &ReferenceScope::new(account, region, kind),
         RelationTargetMode::CanonicalId,
         &[],
         id,
@@ -66,9 +66,7 @@ pub fn instance_edge<'a>(
     relation: &'a str,
 ) -> Result<ReferenceOutcome<'a>, CodecError> {
     let reference = Reference::new(
-        ACCOUNT,
-        REGION,
-        INSTANCE_KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, INSTANCE_KIND),
         RelationTargetMode::CanonicalId,
         &[],
         to_id,
@@ -76,8 +74,7 @@ pub fn instance_edge<'a>(
     )?;
     ReferenceOutcome::resolved(
         instance_endpoint(from_id)?,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         reference,
         instance_endpoint(to_id)?,
         &["instance-id"],

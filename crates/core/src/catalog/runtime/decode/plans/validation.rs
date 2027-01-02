@@ -412,7 +412,7 @@ pub(super) fn exclusions(
     super::metadata::bounded(
         paths,
         |value| {
-            let path = super::metadata::id_path(super::list_value(*value)?)?;
+            let path = super::metadata::id_path(super::list_value(value)?)?;
             tags::resolve(service, item, &path).map(|_| ())
         },
         4096,

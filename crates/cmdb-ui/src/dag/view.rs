@@ -16,6 +16,24 @@ pub const LABEL_FIT_SCALE: f32 = 0.7;
 pub const LARGE_LABEL_FIT_SCALE: f32 = 0.6;
 pub const GRID_FIT_MAX_SCALE: f32 = 1.25;
 
+#[derive(Clone, Copy, Debug)]
+pub struct LabelFitOptions {
+    extent: [f32; 4],
+    focus: Option<(f32, f32)>,
+    floor: f32,
+}
+
+impl LabelFitOptions {
+    #[must_use]
+    pub const fn new(extent: [f32; 4], focus: Option<(f32, f32)>, floor: f32) -> Self {
+        Self {
+            extent,
+            focus,
+            floor,
+        }
+    }
+}
+
 fn bounded_min_scale(floor: f32) -> f32 {
     // Explicit Fit passes zero to let the entire neighborhood fit below MIN_SCALE.
     if floor.is_finite() && floor >= 0.0 {
@@ -87,8 +105,8 @@ impl ViewTransform {
         ))
     }
 
-    pub(super) fn zoom_floor(rect: Rect, width: f32, height: f32) -> f32 {
-        Self::fit_scale(rect, width, height).map_or(MIN_SCALE, |fit| fit.min(MIN_SCALE))
+    pub(super) fn zoom_floor(rect: &Rect, width: f32, height: f32) -> f32 {
+        Self::fit_scale(*rect, width, height).map_or(MIN_SCALE, |fit| fit.min(MIN_SCALE))
     }
 
     #[must_use]
@@ -138,25 +156,24 @@ impl ViewTransform {
         focus: Option<(f32, f32)>,
         floor: f32,
     ) -> Self {
-        Self::label_fit_extent(rect, width, height, [0.0, 0.0, width, height], focus, floor)
+        let options = LabelFitOptions::new([0.0, 0.0, width, height], focus, floor);
+        Self::label_fit_extent(rect, width, height, &options)
     }
 
     pub fn label_fit_extent(
         rect: Rect,
         width: f32,
         height: f32,
-        extent: [f32; 4],
-        focus: Option<(f32, f32)>,
-        floor: f32,
+        options: &LabelFitOptions,
     ) -> Self {
-        let mut view = Self::fit_within(rect, width, height, floor);
-        let Some((focus_x, focus_y)) = focus else {
+        let mut view = Self::fit_within(rect, width, height, options.floor);
+        let Some((focus_x, focus_y)) = options.focus else {
             return view;
         };
         let scale = f64::from(view.scale);
         let content = dvec2(f64::from(width) * scale, f64::from(height) * scale);
         let inset = f64::from(FIT_MARGIN);
-        let [min_x, min_y, max_x, max_y] = extent.map(f64::from);
+        let [min_x, min_y, max_x, max_y] = options.extent.map(f64::from);
         if content.x > rect.size.x {
             view.offset.x = overflow_pan(
                 rect.size.x,
@@ -231,10 +248,10 @@ impl ViewTransform {
     #[must_use]
     pub fn zoomed_within(self, factor: f32, anchor: DVec2, rect: Rect, min_scale: f32) -> Self {
         let scale = (self.scale * factor).clamp(bounded_min_scale(min_scale), MAX_SCALE);
-        self.zoom_to(scale, anchor, rect)
+        self.zoom_to(scale, anchor, &rect)
     }
 
-    pub(super) fn zoom_to(self, scale: f32, anchor: DVec2, rect: Rect) -> Self {
+    pub(super) fn zoom_to(self, scale: f32, anchor: DVec2, rect: &Rect) -> Self {
         if self.scale == scale || self.scale <= 0.0 || !scale.is_finite() {
             return self;
         }
@@ -350,14 +367,12 @@ mod tests {
     #[test]
     fn middle_roots_stay_visible_when_dense_relationship_graph_overflows() {
         for root_x in [2_850.0, 3_100.0] {
-            let view = ViewTransform::label_fit_extent(
-                screen(),
-                5_950.0,
-                100.0,
+            let options = super::LabelFitOptions::new(
                 [20.0, 20.0, 5_930.0, 80.0],
                 Some((root_x, 50.0)),
                 super::LABEL_FIT_SCALE,
             );
+            let view = ViewTransform::label_fit_extent(screen(), 5_950.0, 100.0, &options);
             assert_eq!(view.scale, super::LABEL_FIT_SCALE);
             let root = view.to_screen(screen(), root_x, 50.0);
             assert!((root.x - 465.0).abs() < 1e-6);
@@ -502,7 +517,7 @@ mod tests {
 
     #[test]
     fn a_lower_floor_frames_a_world_the_shared_floor_cannot() {
-        let fit = ViewTransform::zoom_floor(CANVAS, 20_000.0, 2_000.0);
+        let fit = ViewTransform::zoom_floor(&CANVAS, 20_000.0, 2_000.0);
         assert!(fit < super::MIN_SCALE);
         assert_eq!(
             ViewTransform::fit(CANVAS, 20_000.0, 2_000.0).scale,

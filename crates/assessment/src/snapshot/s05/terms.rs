@@ -57,7 +57,10 @@ impl<'a> ReferenceTerm<'a> {
     }
     #[must_use]
     pub fn path(&self) -> &[u32] {
-        self.path.get(..self.path_len).unwrap_or_default()
+        match self.path.get(..self.path_len) {
+            Some(path) => path,
+            None => &[],
+        }
     }
     #[must_use]
     pub fn value(&self) -> &'a str {
@@ -117,7 +120,11 @@ pub(super) fn read_text<'a>(
 ) -> Result<&'a str, CodecError> {
     let start = decoder.position();
     let bytes = decoder.input().get(start..).ok_or(CodecError::Malformed)?;
-    let mut bounded = Decoder::new(bytes.get(..limit.saturating_add(9)).unwrap_or(bytes));
+    let bounded_bytes = match bytes.get(..limit.saturating_add(9)) {
+        Some(prefix) => prefix,
+        None => bytes,
+    };
+    let mut bounded = Decoder::new(bounded_bytes);
     let text = bounded.str().map_err(|_| CodecError::Malformed)?;
     if text.len() > limit {
         return Err(error);

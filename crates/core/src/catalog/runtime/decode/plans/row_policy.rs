@@ -19,7 +19,7 @@ pub(super) fn read(fields: &IndexedFields<'_, 27>) -> Result<RowPolicyPlan, Runt
 }
 
 pub(super) fn read_value(value: &ValueRef<'_>) -> Result<RowPolicyPlan, RuntimeCatalogError> {
-    let fields = super::map(*value)?;
+    let fields = super::map(value)?;
     metadata::only_fields(fields, &[1, 2, 3])?;
     let owned = fields
         .get_field(FieldId::new(1)?)?
@@ -31,7 +31,7 @@ pub(super) fn read_value(value: &ValueRef<'_>) -> Result<RowPolicyPlan, RuntimeC
     let child = fields
         .get_field(FieldId::new(3)?)?
         .map(|item_value| {
-            let resolved_fields = super::map(item_value)?;
+            let resolved_fields = super::map(&item_value)?;
             metadata::only_fields(resolved_fields, &[1, 2])?;
             let operation = metadata::text(resolved_fields, 1)?;
             if operation.is_empty() || operation.len() > 256 {
@@ -51,7 +51,7 @@ pub(super) fn read_value(value: &ValueRef<'_>) -> Result<RowPolicyPlan, RuntimeC
 }
 
 fn predicate(value: &ValueRef<'_>) -> Result<RowPredicatePlan, RuntimeCatalogError> {
-    let fields = super::map(*value)?;
+    let fields = super::map(value)?;
     match metadata::integer(fields, 1)? {
         0 => {
             metadata::only_fields(fields, &[1, 2])?;
@@ -152,7 +152,7 @@ fn string_predicate_value(value: &ValueRef<'_>) -> Result<Box<str>, RuntimeCatal
 }
 
 fn operand(value: &ValueRef<'_>) -> Result<RowOperandPlan, RuntimeCatalogError> {
-    let fields = super::map(*value)?;
+    let fields = super::map(value)?;
     metadata::only_fields(fields, &[1, 2, 3])?;
     Ok(RowOperandPlan {
         source: super::selection::source(metadata::integer(fields, 1)?)?,

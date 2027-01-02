@@ -65,11 +65,11 @@ fn same_linkage_text(left: &str, right: &str) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == linkage_matches_spec(source, target),
+    result == linkage_matches_spec(*source, *target),
 ))]
 pub(super) fn linkage_matches<'source, 'target>(
-    source: LinkageIdentity<'source>,
-    target: LinkageIdentity<'target>,
+    source: &LinkageIdentity<'source>,
+    target: &LinkageIdentity<'target>,
 ) -> bool {
     if !same_linkage_text(source.payer_account, target.payer_account) {
         return false;
@@ -135,11 +135,11 @@ mod tests {
             ..source
         };
 
-        assert!(linkage_matches(source, source));
-        assert!(!linkage_matches(missing_source, missing_target));
-        assert!(!linkage_matches(missing_source, source));
-        assert!(!linkage_matches(source, missing_target));
-        assert!(!linkage_matches(source, different_target));
+        assert!(linkage_matches(&source, &source));
+        assert!(!linkage_matches(&missing_source, &missing_target));
+        assert!(!linkage_matches(&missing_source, &source));
+        assert!(!linkage_matches(&source, &missing_target));
+        assert!(!linkage_matches(&source, &different_target));
     }
 }
 
@@ -171,7 +171,7 @@ pub(super) fn qualify_linked_usage(
     target_amount: i128,
     usage_amount: i128,
 ) -> Option<EligibleLinkedUsage> {
-    if !linkage_matches(source, target)
+    if !linkage_matches(&source, &target)
         || target_category != ChargeCategory::Usage
         || target_amount <= 0
         || usage_amount <= 0
@@ -388,11 +388,15 @@ mod kani_proofs {
         let remainder = remaining.checked_sub(allocated);
         if eligible.is_some() && capacity > 0 {
             assert!(remainder.is_some());
+            let remainder_value = match remainder {
+                Some(value) => value,
+                None => 0,
+            };
             if remaining < 0 {
                 assert!(allocated <= 0);
                 assert!(allocated >= remaining);
                 assert!(allocated >= -capacity);
-                assert!(remainder.unwrap_or(0) <= 0);
+                assert!(remainder_value <= 0);
                 if remaining <= -capacity {
                     assert_eq!(allocated, -capacity);
                     assert_eq!(remainder, remaining.checked_add(capacity));
@@ -404,7 +408,7 @@ mod kani_proofs {
                 assert!(allocated >= 0);
                 assert!(allocated <= remaining || remaining >= capacity);
                 assert!(allocated <= capacity);
-                assert!(remainder.unwrap_or(0) >= 0);
+                assert!(remainder_value >= 0);
                 if remaining < capacity {
                     assert_eq!(allocated, remaining);
                     assert_eq!(remainder, Some(0));

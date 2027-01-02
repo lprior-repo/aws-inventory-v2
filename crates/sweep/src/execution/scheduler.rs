@@ -92,21 +92,44 @@ impl ScheduleState {
         pages_remain: bool,
     ) {
         self.refresh_generation(generation);
-        if let Ok(page) = result.as_ref() {
-            if page.work_available() {
-                self.work_version = self.work_version.saturating_add(1);
-                self.availability = ClaimAvailability::MayHaveWork;
-            } else if pages_remain
-                && matches!(
-                    self.availability,
-                    ClaimAvailability::Empty { claimed_at, .. }
-                        if now.saturating_duration_since(claimed_at)
-                            >= EMPTY_CLAIM_RECHECK_INTERVAL
-                )
-            {
-                self.availability = ClaimAvailability::MayHaveWork;
-            }
+        self.record_page_availability(result.as_ref(), now, pages_remain);
+        self.record_page_summary(result);
+    }
+
+    fn record_page_availability(
+        &mut self,
+        page: Result<&impl PageOutcome, &SweepError>,
+        now: tokio::time::Instant,
+        pages_remain: bool,
+    ) {
+        if let Ok(page) = page {
+            self.record_successful_page(page.work_available(), now, pages_remain);
         }
+    }
+
+    fn record_successful_page(
+        &mut self,
+        work_available: bool,
+        now: tokio::time::Instant,
+        pages_remain: bool,
+    ) {
+        if work_available {
+            self.work_version = self.work_version.saturating_add(1);
+            self.availability = ClaimAvailability::MayHaveWork;
+        } else if pages_remain && self.empty_claim_expired(now) {
+            self.availability = ClaimAvailability::MayHaveWork;
+        }
+    }
+
+    fn empty_claim_expired(&self, now: tokio::time::Instant) -> bool {
+        matches!(
+            self.availability,
+            ClaimAvailability::Empty { claimed_at, .. }
+                if now.saturating_duration_since(claimed_at) >= EMPTY_CLAIM_RECHECK_INTERVAL
+        )
+    }
+
+    fn record_page_summary(&mut self, result: Result<impl PageOutcome, SweepError>) {
         if self.first_error.is_none()
             && let Err(error) = result
                 .map(PageOutcome::into_parts)
@@ -183,6 +206,86 @@ struct ClaimLoop<'a, MayClaim, Gen, Clock, ClaimF, ProcessF, CompletedF> {
     completed: &'a mut CompletedF,
 }
 
+struct ClaimedPages<'a, PageFut, Gen, Clock, ProcessF, CompletedF> {
+    in_flight: &'a mut FuturesUnordered<PageFut>,
+    state: &'a mut ScheduleState,
+    generation: &'a mut Gen,
+    now: &'a mut Clock,
+    process: &'a mut ProcessF,
+    completed: &'a mut CompletedF,
+}
+
+struct ClaimMetadata {
+    before: usize,
+    claim_generation: u64,
+    work_version: u64,
+    final_probe: bool,
+}
+
+enum ClaimDecision<L> {
+    Retry,
+    Stop,
+    Leases(Vec<L>),
+}
+
+fn classify_claim<L>(
+    claimed: Result<Vec<L>, SweepError>,
+    state: &mut ScheduleState,
+) -> ClaimDecision<L> {
+    match claimed {
+        Err(error) => {
+            state.fail(error);
+            ClaimDecision::Retry
+        }
+        Ok(_) if state.first_error.is_some() => ClaimDecision::Stop,
+        Ok(leases) => ClaimDecision::Leases(leases),
+    }
+}
+
+fn start_claimed_pages<L, PageFut, Page, Gen, Clock, ProcessF, CompletedF>(
+    leases: Vec<L>,
+    ctx: ClaimedPages<'_, PageFut, Gen, Clock, ProcessF, CompletedF>,
+    metadata: ClaimMetadata,
+    final_claimed: &mut bool,
+) where
+    PageFut: Future<Output = Result<Page, SweepError>>,
+    Page: PageOutcome,
+    Gen: FnMut() -> u64,
+    Clock: FnMut() -> tokio::time::Instant,
+    ProcessF: FnMut(L) -> PageFut,
+    CompletedF: FnMut(usize),
+{
+    let ClaimedPages {
+        in_flight,
+        state,
+        generation,
+        now,
+        process,
+        completed,
+    } = ctx;
+    let ClaimMetadata {
+        before,
+        claim_generation,
+        work_version,
+        final_probe,
+    } = metadata;
+    let no_completion = in_flight.len() == before;
+    state.record_claim(
+        leases.is_empty() && (no_completion || !in_flight.is_empty()),
+        claim_generation,
+        work_version,
+        now(),
+    );
+    *final_claimed |= final_probe;
+    let poll_pages = before > 0 && no_completion && !leases.is_empty();
+    for lease in leases {
+        in_flight.push(process(lease));
+    }
+    if poll_pages {
+        drain_ready(in_flight, state, generation, now, completed);
+    }
+}
+
 async fn await_claim<T, F: Future>(
     pending_claim: impl Future<Output = T>,
     in_flight: &mut FuturesUnordered<F>,
@@ -238,27 +341,29 @@ async fn try_claim<L, ClaimFut, PageFut, Page, MayClaim, Gen, Clock, ClaimF, Pro
             completed(remaining);
         })
         .await;
-        match claimed {
-            Err(error) => state.fail(error),
-            Ok(_) if state.first_error.is_some() => break,
-            Ok(leases) => {
-                let no_completion = in_flight.len() == before;
-                state.record_claim(
-                    leases.is_empty() && (no_completion || !in_flight.is_empty()),
-                    claim_generation,
-                    work_version,
-                    now(),
-                );
-                final_claimed |= final_probe;
-                let poll_pages = before > 0 && no_completion && !leases.is_empty();
-                for lease in leases {
-                    in_flight.push(process(lease));
-                }
-                if poll_pages {
-                    drain_ready(in_flight, state, generation, now, completed);
-                }
-            }
-        }
+        let leases = match classify_claim(claimed, state) {
+            ClaimDecision::Retry => continue,
+            ClaimDecision::Stop => break,
+            ClaimDecision::Leases(leases) => leases,
+        };
+        start_claimed_pages(
+            leases,
+            ClaimedPages {
+                in_flight,
+                state,
+                generation,
+                now,
+                process,
+                completed,
+            },
+            ClaimMetadata {
+                before,
+                claim_generation,
+                work_version,
+                final_probe,
+            },
+            &mut final_claimed,
+        );
     }
 }
 

@@ -197,14 +197,15 @@ pub fn classify(
     ev: SnapshotEvidence<'_>,
 ) -> Classification {
     if !complete_for(row.scope, ev) {
-        Classification::Unknown
-    } else if contains(ev.members, row.resource_id) {
-        Classification::Present
-    } else if contains(historical_ids, row.resource_id) {
-        Classification::Deleted
-    } else {
-        Classification::NeverSeen
+        return Classification::Unknown;
     }
+    if contains(ev.members, row.resource_id) {
+        return Classification::Present;
+    }
+    if contains(historical_ids, row.resource_id) {
+        return Classification::Deleted;
+    }
+    Classification::NeverSeen
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -226,16 +227,17 @@ impl<'a> MemberIndex<'a> {
         })
     }
 
-    fn classify(&self, row: OrphanRow<'_>, ev: SnapshotEvidence<'_>) -> Classification {
-        if !complete_for(row.scope, ev) {
-            Classification::Unknown
-        } else if self.members.contains(row.resource_id) {
-            Classification::Present
-        } else if self.historical.contains(row.resource_id) {
-            Classification::Deleted
-        } else {
-            Classification::NeverSeen
+    fn classify(&self, row: &OrphanRow<'_>, ev: &SnapshotEvidence<'_>) -> Classification {
+        if !complete_for(row.scope, *ev) {
+            return Classification::Unknown;
         }
+        if self.members.contains(row.resource_id) {
+            return Classification::Present;
+        }
+        if self.historical.contains(row.resource_id) {
+            return Classification::Deleted;
+        }
+        Classification::NeverSeen
     }
 }
 
@@ -261,7 +263,7 @@ pub fn deleted_cost<'a>(
     Ok(rows
         .iter()
         .copied()
-        .filter(|row| index.classify(*row, ev) == Classification::Deleted)
+        .filter(|row| index.classify(row, &ev) == Classification::Deleted)
         .try_fold(0u64, |acc, row| acc.checked_add(row.amount_scaled)))
 }
 
@@ -288,7 +290,7 @@ pub fn assess<'a>(
     let index = MemberIndex::build(ev.members, historical_ids)?;
     let mut cost = Some(0u64);
     for row in rows.iter().copied() {
-        let classification = index.classify(row, ev);
+        let classification = index.classify(&row, &ev);
         if classification == Classification::Deleted {
             cost = cost.and_then(|sum| sum.checked_add(row.amount_scaled));
         }

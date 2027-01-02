@@ -4,8 +4,8 @@ use crate::support::{
 };
 use inventory_assessment::snapshot::s05::{
     BoundContext, CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, MAX_PATH_FIELDS,
-    Reference, ReferenceGrants, ReferenceOutcome, ReferenceSection, ReferenceTerm, Resolution,
-    ResolutionStatus,
+    Reference, ReferenceGrants, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+    ReferenceSection, ReferenceTerm, Resolution, ResolutionStatus,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, Observation};
@@ -258,9 +258,7 @@ proptest! {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let target = Reference::new(
-            target_account_value,
-            target_region_value,
-            primary_kind,
+            &ReferenceScope::new(target_account_value, target_region_value, primary_kind),
             test_mode(mode_code),
             &target_path,
             &target_value,
@@ -300,24 +298,21 @@ proptest! {
         let outcome = match resolution_kind {
             0 => ReferenceOutcome::resolved(
                 from_endpoint,
-                relation,
-                provenance,
+                &ReferenceRelation::new(relation, provenance),
                 target,
                 resolved_endpoint,
                 &key_refs,
             ),
             1 => ReferenceOutcome::ambiguous(
                 from_endpoint,
-                relation,
-                provenance,
+                &ReferenceRelation::new(relation, provenance),
                 target,
                 &candidate_endpoints,
                 &key_refs,
             ),
             _ => ReferenceOutcome::unresolved(
                 from_endpoint,
-                relation,
-                provenance,
+                &ReferenceRelation::new(relation, provenance),
                 target,
                 &key_refs,
             ),
@@ -359,15 +354,15 @@ proptest! {
         let decoded_again = ReferenceOutcome::decode(&reencoded).map_err(prop_failure)?;
         prop_assert_eq!(&decoded_again, &decoded);
         let (second_target, matches, nonmatch) = if resolution_kind == 1 {
-            let exact = Reference::new(target_account_value, target_region_value, primary_kind,
+            let exact = Reference::new(&ReferenceScope::new(target_account_value, target_region_value, primary_kind),
                 RelationTargetMode::CanonicalId, &[], resolved_id, &kind_refs).map_err(prop_failure)?;
             (exact, candidate_endpoints.as_slice(), Some(resolved_endpoint))
         } else {
             (outcome.target().clone(), std::slice::from_ref(&resolved_endpoint), None)
         };
-        let other = ReferenceOutcome::resolved(from_endpoint, "second", provenance,
+        let other = ReferenceOutcome::resolved(from_endpoint, &ReferenceRelation::new("second", provenance),
             second_target, resolved_endpoint, &other_key_refs).map_err(prop_failure)?;
-        let missing = ReferenceOutcome::unresolved(from_endpoint, "missing", provenance,
+        let missing = ReferenceOutcome::unresolved(from_endpoint, &ReferenceRelation::new("missing", provenance),
             outcome.target().clone(), &key_refs).map_err(prop_failure)?;
         let mut both = [
             wildcard_for(&decoded).map_err(prop_failure)?,

@@ -1,4 +1,5 @@
 use super::*;
+use inventory_assessment::snapshot::s05::ReferenceScope;
 
 #[test]
 fn global_presentation_keeps_cross_region_identities_typed_edge_and_duplicates()
@@ -291,9 +292,7 @@ fn ambiguous_relationship_keeps_candidates_and_is_not_success()
     )?];
     let from = endpoint("123456789012", "us-west-2", "aws::ec2::instance", "source")?;
     let target = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::volume",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::volume"),
         RelationTargetMode::CanonicalId,
         &[],
         "candidate",

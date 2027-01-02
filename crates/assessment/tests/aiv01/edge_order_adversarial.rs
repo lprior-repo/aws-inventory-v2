@@ -1,5 +1,5 @@
 use super::*;
-use inventory_assessment::snapshot::s05::{CodecError, ResolutionStatus};
+use inventory_assessment::snapshot::s05::{CodecError, ReferenceRelation, ResolutionStatus};
 
 fn mixed_claims<'a>(
     wire: &'a [u8],
@@ -13,7 +13,12 @@ fn mixed_claims<'a>(
     Ok([
         ReferenceOutcome::decode_with_evidence(wire, evidence)?,
         ReferenceOutcome::decode(wire)?,
-        ReferenceOutcome::unresolved(from, relation, provenance, target, evidence_keys)?,
+        ReferenceOutcome::unresolved(
+            from,
+            &ReferenceRelation::new(relation, provenance),
+            target,
+            evidence_keys,
+        )?,
     ])
 }
 
@@ -30,14 +35,18 @@ fn edge_permutation(
             if resolved {
                 ReferenceOutcome::resolved(
                     from,
-                    "references",
-                    provenance,
+                    &ReferenceRelation::new("references", provenance),
                     target,
                     endpoint("r2")?,
                     EDGE_PROOF,
                 )
             } else {
-                ReferenceOutcome::unresolved(from, "references", provenance, target, EDGE_PROOF)
+                ReferenceOutcome::unresolved(
+                    from,
+                    &ReferenceRelation::new("references", provenance),
+                    target,
+                    EDGE_PROOF,
+                )
             }
         })
         .collect()
@@ -126,8 +135,7 @@ fn mixed_claim_states_are_permutation_stable_without_promoting_unverified_edges(
     let evidence_keys = ["proof-a", "proof-b"];
     let resolved = ReferenceOutcome::resolved(
         from,
-        relation,
-        provenance,
+        &ReferenceRelation::new(relation, provenance),
         target.clone(),
         to,
         &evidence_keys,

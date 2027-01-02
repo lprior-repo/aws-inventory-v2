@@ -126,7 +126,10 @@ fn operation(
         let size = requested.or_else(|| fixed_limit(plan, stage)).or(limit);
         let requests = SCALE.map(|n| estimate(plan, stage, size, n));
         let downstream = index.downstream_count(stage.id());
-        let policy = stage.branch().and_then(|b| b.row_policy.as_ref()).unwrap_or_else(|| plan.row_policy());
+        let policy = match stage.branch().and_then(|b| b.row_policy.as_ref()) {
+            Some(policy) => policy,
+            None => plan.row_policy(),
+        };
         let conditional_child = policy.child.as_ref().map(|child| child.operation.as_ref());
         let parents: Vec<_> = index.parents(stage.id()).iter().filter_map(|parent| index.stage(*parent))
             .filter_map(|s| index.plan(s.plan_id())).map(|p| [p.service_name(), p.operation_name()]).collect();
@@ -184,7 +187,11 @@ fn read_trace<'a>(catalog: &'a RuntimeCatalog<'_>, path: &Path) -> Result<TraceM
     let mut line = String::new();
     let mut remaining = input.get_ref().metadata()?.len();
     ensure!(remaining <= 1 << 30, "trace exceeds 1 GiB");
-    while remaining != 0 {
+    let trace_bytes = remaining;
+    for _ in 0..trace_bytes {
+        if remaining == 0 {
+            break;
+        }
         line.clear();
         let size = (&mut input)
             .take(remaining.min(1_048_577))

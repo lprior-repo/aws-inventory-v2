@@ -26,10 +26,13 @@ use generate::generate;
 use measure::measure;
 use pipeline::BenchDatabase;
 use std::error::Error;
+use std::future::Future;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::pin::Pin;
 
 mod compare;
+mod error;
 mod generate;
 #[cfg(feature = "desktop")]
 mod layout;
@@ -231,60 +234,70 @@ fn main() -> Result<std::process::ExitCode, Box<dyn Error>> {
         .block_on(run_command())
 }
 
-async fn run_command() -> Result<std::process::ExitCode, Box<dyn Error>> {
-    let mut args = std::env::args().skip(1).peekable();
-    let comparing = args.peek().is_some_and(|word| word == "compare");
-    let command = match parse_command(args) {
-        Ok(command) => command,
-        Err(error) if comparing => {
-            eprintln!("comparison refused: {error}");
-            return Ok(std::process::ExitCode::from(2));
-        }
-        Err(error) => return Err(error),
-    };
-    let result = match command {
-        #[cfg(all(feature = "collector", unix))]
-        Command::Sweep(sweep_args) => benchmark_exit(sweep::run(sweep_args).await),
-        Command::Suite(suite_args) => {
-            return suite::run(suite_args)
+type CommandFuture = Pin<Box<dyn Future<Output = Result<std::process::ExitCode, Box<dyn Error>>>>>;
+
+fn run_command() -> CommandFuture {
+    Box::pin(async {
+        let mut args = std::env::args().skip(1).peekable();
+        let comparing = args.peek().is_some_and(|word| word == "compare");
+        let command = match parse_command(args) {
+            Ok(command) => command,
+            Err(error) if comparing => {
+                eprintln!("comparison refused: {error}");
+                return Ok(std::process::ExitCode::from(2));
+            }
+            Err(error) => return Err(error),
+        };
+        dispatch(command).await
+    })
+}
+
+fn dispatch(command: Command) -> CommandFuture {
+    Box::pin(async move {
+        let result = match command {
+            #[cfg(all(feature = "collector", unix))]
+            Command::Sweep(sweep_args) => benchmark_exit(sweep::run(sweep_args).await),
+            Command::Suite(suite_args) => {
+                return suite::run(suite_args)
+                    .await
+                    .map_err(|error| -> Box<dyn Error> { error });
+            }
+            Command::Open(open_args) => open::run(&open_args).await.map_err(Into::into),
+            Command::Compare(compare_args) => {
+                return Ok(match compare::run(&compare_args) {
+                    Ok(true) => std::process::ExitCode::SUCCESS,
+                    Ok(false) => std::process::ExitCode::FAILURE,
+                    Err(error) => {
+                        eprintln!("comparison refused: {error}");
+                        std::process::ExitCode::from(2)
+                    }
+                });
+            }
+            Command::Pipeline(workload) => pipeline::run(workload)
                 .await
-                .map_err(|error| -> Box<dyn Error> { error });
-        }
-        Command::Open(open_args) => open::run(&open_args).await.map_err(Into::into),
-        Command::Compare(compare_args) => {
-            return Ok(match compare::run(&compare_args) {
-                Ok(true) => std::process::ExitCode::SUCCESS,
-                Ok(false) => std::process::ExitCode::FAILURE,
-                Err(error) => {
-                    eprintln!("comparison refused: {error}");
-                    std::process::ExitCode::from(2)
-                }
-            });
-        }
-        Command::Pipeline(workload) => pipeline::run(workload)
-            .await
-            .map_err(|error| -> Box<dyn Error> { error }),
-        Command::SqlBatch(workload) => pipeline::run_batch(&workload)
-            .await
-            .map_err(|error| -> Box<dyn Error> { error }),
-        Command::SqlTrickle(workload) => pipeline::run_trickle(&workload)
-            .await
-            .map_err(|error| -> Box<dyn Error> { error }),
-        Command::Generate {
-            target,
-            catalog,
-            accounts,
-            per_account,
-        } => generate(target, catalog, accounts, per_account).await,
-        Command::Measure { target } => measure(target).await,
-        #[cfg(feature = "desktop")]
-        Command::Layout(layout_args) => layout::run(&layout_args).map_err(Into::into),
-    };
-    result.map(|()| std::process::ExitCode::SUCCESS)
+                .map_err(|error| -> Box<dyn Error> { error }),
+            Command::SqlBatch(workload) => pipeline::run_batch(&workload)
+                .await
+                .map_err(|error| -> Box<dyn Error> { error }),
+            Command::SqlTrickle(workload) => pipeline::run_trickle(&workload)
+                .await
+                .map_err(|error| -> Box<dyn Error> { error }),
+            Command::Generate {
+                target,
+                catalog,
+                accounts,
+                per_account,
+            } => generate(target, catalog, accounts, per_account).await,
+            Command::Measure { target } => measure(target).await,
+            #[cfg(feature = "desktop")]
+            Command::Layout(layout_args) => layout::run(&layout_args).map_err(Into::into),
+        };
+        result.map(|()| std::process::ExitCode::SUCCESS)
+    })
 }
 
 #[cfg(all(feature = "collector", unix))]
-fn benchmark_exit(outcome: Result<bool, String>) -> Result<(), Box<dyn Error>> {
+fn benchmark_exit(outcome: error::BenchResult<bool>) -> Result<(), Box<dyn Error>> {
     match outcome? {
         true => Ok(()),
         false => {

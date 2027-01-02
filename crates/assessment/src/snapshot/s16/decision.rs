@@ -126,14 +126,15 @@ pub(crate) fn field_update(
         existing_is_map,
         incoming_is_map,
     ) {
-        FieldUpdate::Reject
-    } else if existing_present && preserve_existing(existing_is_map, incoming_is_map) {
-        FieldUpdate::PreserveMap
-    } else if existing_present && remove_descendants(existing_is_map, incoming_is_map) {
-        FieldUpdate::ReplaceSubtree
-    } else {
-        FieldUpdate::Replace
+        return FieldUpdate::Reject;
     }
+    if existing_present && preserve_existing(existing_is_map, incoming_is_map) {
+        return FieldUpdate::PreserveMap;
+    }
+    if existing_present && remove_descendants(existing_is_map, incoming_is_map) {
+        return FieldUpdate::ReplaceSubtree;
+    }
+    FieldUpdate::Replace
 }
 
 #[cfg_attr(flux, flux::sig(fn(value: usize, limit: usize) -> bool[value <= limit]))]

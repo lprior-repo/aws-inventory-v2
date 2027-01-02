@@ -29,6 +29,105 @@ struct Group<'a> {
     members: Vec<&'a HoodNode>,
 }
 
+struct MergeContext<'a> {
+    hood: &'a Hood,
+    root: &'a str,
+    loaded: &'a BTreeMap<GroupKey, usize>,
+    keep_each: usize,
+    over: usize,
+    result: Merge,
+    budget: usize,
+    held_room: usize,
+}
+
+struct Neighbourhood<'a> {
+    kinds: BTreeMap<&'a str, &'a HoodNode>,
+    groups: BTreeMap<GroupKey, Group<'a>>,
+    loaded: BTreeMap<GroupKey, usize>,
+    direct: Vec<&'a HoodNode>,
+    wide: bool,
+}
+
+struct Admission<'a> {
+    root: &'a str,
+    stack: Option<String>,
+    group: Option<String>,
+}
+
+fn cluster_edges<'a>(
+    hood: &'a Hood,
+    root: &str,
+    fresh: &BTreeMap<&str, &'a HoodNode>,
+    kinds: &BTreeMap<&str, &'a HoodNode>,
+) -> (BTreeMap<GroupKey, Group<'a>>, BTreeMap<GroupKey, usize>) {
+    let mut groups: BTreeMap<GroupKey, Group<'a>> = BTreeMap::new();
+    let mut loaded: BTreeMap<GroupKey, usize> = BTreeMap::new();
+    let mut counted: BTreeSet<(GroupKey, &str)> = BTreeSet::new();
+    let mut assigned: BTreeSet<&str> = BTreeSet::new();
+    for edge in &hood.edges {
+        let Some((other, outgoing)) = neighbour(edge, root) else {
+            continue;
+        };
+        let Some(&node) = kinds.get(other) else {
+            continue;
+        };
+        let key: GroupKey = (edge.relation.clone(), outgoing, node.kind.clone());
+        if counted.insert((key.clone(), other)) {
+            let count = loaded.entry(key.clone()).or_insert(0);
+            *count = count.saturating_add(1);
+        }
+        let group = groups.entry(key).or_insert_with(|| Group {
+            source: edge.source.clone(),
+            members: Vec::new(),
+        });
+        if let Some(&fresh_node) = fresh.get(other)
+            && assigned.insert(other)
+        {
+            group.members.push(fresh_node);
+        }
+    }
+    (groups, loaded)
+}
+
+fn member_ids<'a>(groups: &BTreeMap<GroupKey, Group<'a>>) -> BTreeSet<&'a str> {
+    groups
+        .values()
+        .flat_map(|group| group.members.iter().map(|node| node.id.as_str()))
+        .collect()
+}
+
+fn group_total(hood: &Hood, relation: &str, outgoing: bool, kind: &str) -> Option<usize> {
+    hood.totals
+        .iter()
+        .find(|t| t.relation == relation && t.outgoing == outgoing && t.kind == kind)
+        .map(|t| t.total)
+}
+
+fn needs_stack(
+    ctx: &MergeContext<'_>,
+    members: &[&HoodNode],
+    existing: bool,
+    total: Option<usize>,
+    held: usize,
+) -> bool {
+    let folds = existing || members.len() > ctx.over || total.is_some_and(|t| t > held);
+    let admitted = members.len().min(ctx.held_room);
+    let visible_room = ctx.keep_each.min(ctx.budget.saturating_sub(1));
+    folds && (existing || total.is_some() || admitted > visible_room)
+}
+
+fn wide_groups(hood: &Hood, groups: &BTreeMap<GroupKey, Group<'_>>) -> bool {
+    let count = if hood.totals.is_empty() {
+        groups
+            .values()
+            .filter(|group| !group.members.is_empty())
+            .count()
+    } else {
+        hood.totals.len()
+    };
+    count > WIDE_GROUPS
+}
+
 impl ExploreGraph {
     pub fn seed(&mut self, hood: &Hood) {
         self.nodes.clear();
@@ -50,18 +149,54 @@ impl ExploreGraph {
     pub fn merge(&mut self, hood: &Hood) -> Merge {
         let root = hood.root.as_str();
         let mut result = Merge::default();
-        let incoming = self.unheld(&hood.nodes);
+        let held_room = self.begin_merge(hood, &mut result);
+        self.promote_folded(hood, &mut result);
+        self.mark_seen(hood);
+        let Neighbourhood {
+            kinds,
+            groups,
+            loaded,
+            direct,
+            wide,
+        } = self.neighbourhood(hood, root);
+        let mut ctx = MergeContext {
+            hood,
+            root,
+            loaded: &loaded,
+            keep_each: if wide { WIDE_KEEP } else { FOLD_KEEP },
+            over: if wide { WIDE_FOLD_OVER } else { FOLD_OVER },
+            result,
+            budget: MAX_NODES.saturating_sub(self.node_count()),
+            held_room,
+        };
+        for node in direct {
+            if !self.admit_within_budget(&mut ctx, node, None) {
+                break;
+            }
+        }
+        for (key, mut group) in groups {
+            self.merge_group(&mut ctx, &key, &mut group);
+        }
+        let mut result = ctx.result;
+        self.tag_groups(hood, root, &kinds);
+        self.link_edges(hood, &mut result);
+        result
+    }
 
+    fn begin_merge(&mut self, hood: &Hood, result: &mut Merge) -> usize {
+        let incoming = self.unheld(&hood.nodes);
         let held_room = admit(self.nodes.len(), incoming, MAX_HELD);
         if held_room < incoming {
             result.limit_reached = true;
             self.truncated = true;
         }
-        let mut inner_held_room = held_room;
         self.merge_coverage(hood);
         self.expanded.insert(hood.root.clone());
-        self.release(root);
+        self.release(&hood.root);
+        held_room
+    }
 
+    fn promote_folded(&mut self, hood: &Hood, result: &mut Merge) {
         let mut room = MAX_NODES.saturating_sub(self.node_count());
         let mut promoted = false;
         for node in &hood.nodes {
@@ -83,52 +218,45 @@ impl ExploreGraph {
         if promoted {
             self.tidy();
         }
+    }
+
+    fn mark_seen(&mut self, hood: &Hood) {
         for node in &hood.nodes {
             if let Some(stored) = self.nodes.get_mut(&node.id) {
                 stored.seen_from.insert(hood.root.clone());
             }
         }
+    }
 
-        let fresh: BTreeMap<&str, &HoodNode> = hood
+    fn neighbourhood<'a>(&self, hood: &'a Hood, root: &str) -> Neighbourhood<'a> {
+        let kinds: BTreeMap<&'a str, &'a HoodNode> = hood
             .nodes
+            .iter()
+            .map(|node| (node.id.as_str(), node))
+            .collect();
+        let fresh = self.fresh_nodes(hood, root);
+        let (groups, loaded) = cluster_edges(hood, root, &fresh, &kinds);
+        let assigned = member_ids(&groups);
+        let wide = wide_groups(hood, &groups);
+        Neighbourhood {
+            kinds,
+            groups,
+            loaded,
+            direct: self.direct_nodes(hood, &assigned),
+            wide,
+        }
+    }
+
+    fn fresh_nodes<'a>(&self, hood: &'a Hood, root: &str) -> BTreeMap<&'a str, &'a HoodNode> {
+        hood.nodes
             .iter()
             .filter(|node| node.id.as_str() != root && !self.nodes.contains_key(&node.id))
             .map(|node| (node.id.as_str(), node))
-            .collect();
-        let kinds: BTreeMap<&str, &HoodNode> = hood
-            .nodes
-            .iter()
-            .map(|node| (node.id.as_str(), node))
-            .collect();
-        let mut assigned: BTreeSet<&str> = BTreeSet::new();
-        let mut groups: BTreeMap<GroupKey, Group<'_>> = BTreeMap::new();
+            .collect()
+    }
 
-        let mut loaded: BTreeMap<GroupKey, usize> = BTreeMap::new();
-        let mut counted: BTreeSet<(GroupKey, &str)> = BTreeSet::new();
-        for edge in &hood.edges {
-            let Some((other, outgoing)) = neighbour(edge, root) else {
-                continue;
-            };
-            let Some(&node) = kinds.get(other) else {
-                continue;
-            };
-            let key: GroupKey = (edge.relation.clone(), outgoing, node.kind.clone());
-            if counted.insert((key.clone(), other)) {
-                let count = loaded.entry(key.clone()).or_insert(0);
-                *count = count.saturating_add(1);
-            }
-            let group = groups.entry(key).or_insert_with(|| Group {
-                source: edge.source.clone(),
-                members: Vec::new(),
-            });
-            if let Some(&fresh_node) = fresh.get(other)
-                && assigned.insert(other)
-            {
-                group.members.push(fresh_node);
-            }
-        }
-
-        let mut direct: Vec<&HoodNode> = Vec::new();
+    fn direct_nodes<'a>(&self, hood: &'a Hood, assigned: &BTreeSet<&str>) -> Vec<&'a HoodNode> {
+        let mut direct = Vec::new();
         let mut listed: BTreeSet<&str> = BTreeSet::new();
         for node in &hood.nodes {
             let id = node.id.as_str();
@@ -136,142 +264,10 @@ impl ExploreGraph {
                 direct.push(node);
             }
         }
+        direct
+    }
 
-        let mut budget = MAX_NODES.saturating_sub(self.node_count());
-        for node in direct {
-            if budget == 0 {
-                result.limit_reached = true;
-                break;
-            }
-            if inner_held_room == 0 {
-                result.limit_reached = true;
-                self.truncated = true;
-                break;
-            }
-            self.admit_fresh(node, root, None, None, &mut inner_held_room);
-            budget = budget.saturating_sub(1);
-            result.added_nodes = result.added_nodes.saturating_add(1);
-        }
-
-        let group_count = if hood.totals.is_empty() {
-            groups
-                .values()
-                .filter(|group| !group.members.is_empty())
-                .count()
-        } else {
-            hood.totals.len()
-        };
-        let wide = group_count > WIDE_GROUPS;
-        let keep_each = if wide { WIDE_KEEP } else { FOLD_KEEP };
-        for (key, group) in groups {
-            let (relation, outgoing, kind) = key.clone();
-            let mut members = group.members;
-            members.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
-            let id = stack_id(root, &relation, outgoing, &kind);
-            let total = hood
-                .totals
-                .iter()
-                .find(|t| t.relation == relation && t.outgoing == outgoing && t.kind == kind)
-                .map(|t| t.total);
-            let held = loaded.get(&key).copied().unwrap_or(0);
-            let existing = self.stacks.contains_key(&id);
-            let over = if wide { WIDE_FOLD_OVER } else { FOLD_OVER };
-            let folds = existing || members.len() > over || total.is_some_and(|t| t > held);
-            let admitted = members.len().min(inner_held_room);
-            let visible_room = keep_each.min(budget.saturating_sub(1));
-            let needs_stack = folds && (existing || total.is_some() || admitted > visible_room);
-            if !needs_stack {
-                for node in members {
-                    if budget == 0 {
-                        result.limit_reached = true;
-                        break;
-                    }
-                    if inner_held_room == 0 {
-                        result.limit_reached = true;
-                        self.truncated = true;
-                        break;
-                    }
-                    self.admit_fresh(node, root, None, Some(id.clone()), &mut inner_held_room);
-                    budget = budget.saturating_sub(1);
-                    result.added_nodes = result.added_nodes.saturating_add(1);
-                }
-                continue;
-            }
-
-            let reserve = usize::from(!existing);
-            if budget < reserve {
-                result.limit_reached = true;
-                continue;
-            }
-            budget = budget.saturating_sub(reserve);
-            if !existing {
-                self.stacks.insert(
-                    id.clone(),
-                    Stack {
-                        kind,
-                        members: Vec::new(),
-                        root: root.to_owned(),
-                        relation: relation.clone(),
-                        outgoing,
-                        total: None,
-                        loaded: 0,
-                        partial: false,
-                    },
-                );
-                let (from, to) = if outgoing {
-                    (root.to_owned(), id.clone())
-                } else {
-                    (id.clone(), root.to_owned())
-                };
-                if self.edges.insert(HoodEdge {
-                    from,
-                    to,
-                    relation,
-                    source: group.source,
-                }) {
-                    result.added_edges = result.added_edges.saturating_add(1);
-                }
-            }
-
-            let keep = if existing {
-                0
-            } else {
-                keep_each.min(members.len())
-            };
-            let mut folded_ids = Vec::new();
-            for (index, node) in members.iter().enumerate() {
-                if index < keep && budget > 0 && inner_held_room > 0 {
-                    self.admit_fresh(node, root, None, Some(id.clone()), &mut inner_held_room);
-                    budget = budget.saturating_sub(1);
-                } else {
-                    if index < keep {
-                        result.limit_reached = true;
-                    }
-                    if inner_held_room > 0 {
-                        self.admit_fresh(
-                            node,
-                            root,
-                            Some(id.clone()),
-                            Some(id.clone()),
-                            &mut inner_held_room,
-                        );
-                        folded_ids.push(node.id.clone());
-                    } else {
-                        result.limit_reached = true;
-                        self.truncated = true;
-                    }
-                }
-            }
-            if let Some(stack) = self.stacks.get_mut(&id) {
-                stack.members.extend(folded_ids.iter().cloned());
-                stack.total = total.or(stack.total);
-                stack.partial = total.is_some() && hood.totals_partial;
-                stack.loaded = stack.loaded.max(held);
-            }
-            result.added_nodes = result.added_nodes.saturating_add(members.len());
-            result.folded = result.folded.saturating_add(folded_ids.len());
-        }
-
+    fn tag_groups(&mut self, hood: &Hood, root: &str, kinds: &BTreeMap<&str, &HoodNode>) {
         for edge in &hood.edges {
             let Some((other, outgoing)) = neighbour(edge, root) else {
                 continue;
@@ -285,12 +281,187 @@ impl ExploreGraph {
                     .insert(stack_id(root, &edge.relation, outgoing, &node.kind));
             }
         }
+    }
+
+    fn link_edges(&mut self, hood: &Hood, result: &mut Merge) {
         for edge in &hood.edges {
             if self.stored(&edge.from) && self.stored(&edge.to) && self.edges.insert(edge.clone()) {
                 result.added_edges = result.added_edges.saturating_add(1);
             }
         }
-        result
+    }
+
+    fn admit_within_budget(
+        &mut self,
+        ctx: &mut MergeContext<'_>,
+        node: &HoodNode,
+        group: Option<String>,
+    ) -> bool {
+        if ctx.budget == 0 {
+            ctx.result.limit_reached = true;
+            return false;
+        }
+        if ctx.held_room == 0 {
+            ctx.result.limit_reached = true;
+            self.truncated = true;
+            return false;
+        }
+        self.admit_fresh(
+            node,
+            &Admission {
+                root: ctx.root,
+                stack: None,
+                group,
+            },
+            &mut ctx.held_room,
+        );
+        ctx.budget = ctx.budget.saturating_sub(1);
+        ctx.result.added_nodes = ctx.result.added_nodes.saturating_add(1);
+        true
+    }
+
+    fn merge_group(&mut self, ctx: &mut MergeContext<'_>, key: &GroupKey, group: &mut Group<'_>) {
+        let (relation, outgoing, kind) = key.clone();
+        let mut members = std::mem::take(&mut group.members);
+        members.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        let id = stack_id(ctx.root, &relation, outgoing, &kind);
+        let total = group_total(ctx.hood, &relation, outgoing, &kind);
+        let held = ctx.loaded.get(key).copied().unwrap_or(0);
+        let existing = self.stacks.contains_key(&id);
+        if !needs_stack(ctx, &members, existing, total, held) {
+            self.admit_group_members(ctx, &id, &members);
+            return;
+        }
+        if !self.reserve_stack(ctx, existing) {
+            return;
+        }
+        if !existing {
+            self.create_stack(ctx, &id, relation, outgoing, kind, group);
+        }
+        let keep = if existing {
+            0
+        } else {
+            ctx.keep_each.min(members.len())
+        };
+        let folded_ids = self.fold_members(ctx, &id, keep, &members);
+        self.update_stack(ctx, &id, total, held, &folded_ids);
+        ctx.result.added_nodes = ctx.result.added_nodes.saturating_add(members.len());
+    }
+
+    fn reserve_stack(&mut self, ctx: &mut MergeContext<'_>, existing: bool) -> bool {
+        let reserve = usize::from(!existing);
+        if ctx.budget < reserve {
+            ctx.result.limit_reached = true;
+            return false;
+        }
+        ctx.budget = ctx.budget.saturating_sub(reserve);
+        true
+    }
+
+    fn create_stack(
+        &mut self,
+        ctx: &mut MergeContext<'_>,
+        id: &str,
+        relation: String,
+        outgoing: bool,
+        kind: String,
+        group: &mut Group<'_>,
+    ) {
+        self.stacks.insert(
+            id.to_owned(),
+            Stack {
+                kind,
+                members: Vec::new(),
+                root: ctx.root.to_owned(),
+                relation: relation.clone(),
+                outgoing,
+                total: None,
+                loaded: 0,
+                partial: false,
+            },
+        );
+        let (from, to) = if outgoing {
+            (ctx.root.to_owned(), id.to_owned())
+        } else {
+            (id.to_owned(), ctx.root.to_owned())
+        };
+        if self.edges.insert(HoodEdge {
+            from,
+            to,
+            relation,
+            source: std::mem::take(&mut group.source),
+        }) {
+            ctx.result.added_edges = ctx.result.added_edges.saturating_add(1);
+        }
+    }
+
+    fn update_stack(
+        &mut self,
+        ctx: &mut MergeContext<'_>,
+        id: &str,
+        total: Option<usize>,
+        held: usize,
+        folded_ids: &[String],
+    ) {
+        if let Some(stack) = self.stacks.get_mut(id) {
+            stack.members.extend(folded_ids.iter().cloned());
+            stack.total = total.or(stack.total);
+            stack.partial = total.is_some() && ctx.hood.totals_partial;
+            stack.loaded = stack.loaded.max(held);
+        }
+        ctx.result.folded = ctx.result.folded.saturating_add(folded_ids.len());
+    }
+
+    fn admit_group_members(&mut self, ctx: &mut MergeContext<'_>, id: &str, members: &[&HoodNode]) {
+        for node in members {
+            if !self.admit_within_budget(ctx, node, Some(id.to_owned())) {
+                break;
+            }
+        }
+    }
+
+    fn fold_members(
+        &mut self,
+        ctx: &mut MergeContext<'_>,
+        id: &str,
+        keep: usize,
+        members: &[&HoodNode],
+    ) -> Vec<String> {
+        let mut folded_ids = Vec::new();
+        for (index, node) in members.iter().enumerate() {
+            if index < keep && ctx.budget > 0 && ctx.held_room > 0 {
+                self.admit_fresh(
+                    node,
+                    &Admission {
+                        root: ctx.root,
+                        stack: None,
+                        group: Some(id.to_owned()),
+                    },
+                    &mut ctx.held_room,
+                );
+                ctx.budget = ctx.budget.saturating_sub(1);
+                continue;
+            }
+            if index < keep {
+                ctx.result.limit_reached = true;
+            }
+            if ctx.held_room > 0 {
+                self.admit_fresh(
+                    node,
+                    &Admission {
+                        root: ctx.root,
+                        stack: Some(id.to_owned()),
+                        group: Some(id.to_owned()),
+                    },
+                    &mut ctx.held_room,
+                );
+                folded_ids.push(node.id.clone());
+            } else {
+                ctx.result.limit_reached = true;
+                self.truncated = true;
+            }
+        }
+        folded_ids
     }
 
     pub fn unfold(&mut self, stack_id: &str) -> usize {
@@ -320,7 +491,8 @@ impl ExploreGraph {
         self.drop_stacks_of(id);
         let focus = self.trail.last().cloned();
         let mut removed = 0_usize;
-        loop {
+        let budget = self.nodes.len();
+        for _ in 0..budget {
             let orphans: Vec<String> = self
                 .nodes
                 .iter()
@@ -332,7 +504,7 @@ impl ExploreGraph {
                 .map(|(node_id, _)| node_id.clone())
                 .collect();
             if orphans.is_empty() {
-                return removed;
+                break;
             }
             for node_id in &orphans {
                 self.nodes.remove(node_id);
@@ -340,6 +512,7 @@ impl ExploreGraph {
             removed = removed.saturating_add(orphans.len());
             self.tidy();
         }
+        removed
     }
 
     fn drop_stacks_of(&mut self, root: &str) {
@@ -395,15 +568,8 @@ impl ExploreGraph {
         );
     }
 
-    fn admit_fresh(
-        &mut self,
-        node: &HoodNode,
-        root: &str,
-        stack: Option<String>,
-        group: Option<String>,
-        held_room: &mut usize,
-    ) {
-        self.admit(node, root, stack, group);
+    fn admit_fresh(&mut self, node: &HoodNode, state: &Admission<'_>, held_room: &mut usize) {
+        self.admit(node, state.root, state.stack.clone(), state.group.clone());
         *held_room = held_room.saturating_sub(1);
     }
 

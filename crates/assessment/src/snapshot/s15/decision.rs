@@ -428,11 +428,10 @@ macro_rules! history_scan {
     (
         [$($signature:tt)*] [$returned:ident => $($post:tt)*]
         [$($init:tt)*]
-        while [$($condition:tt)*]
+        while let [$($binding:tt)*]
         invariant [$($invariants:tt)*]
         decreases [$($decrease:tt)*]
         {
-            [$($read:tt)*]
             if [$($matches:tt)*] {
                 proof { $($hit:tt)* }
                 [$($on_hit:tt)*]
@@ -449,11 +448,10 @@ macro_rules! history_scan {
                 ensures $($post)*,
             {
                 $($init)*
-                while $($condition)*
+                while let $($binding)*
                     invariant $($invariants)*
                     decreases $($decrease)*,
                 {
-                    $($read)*
                     if $($matches)* {
                         proof { $($hit)* }
                         $($on_hit)*
@@ -469,8 +467,7 @@ macro_rules! history_scan {
         #[cfg(not(inventory_verus))]
         $($signature)* -> bool {
             $($init)*
-            while $($condition)* {
-                $($read)*
+            while let $($binding)* {
                 if $($matches)* {
                     $($on_hit)*
                 }
@@ -485,7 +482,7 @@ history_scan! {
     [pub(crate) fn continuation_digest_seen(seen: &[[u8; 32]], digest: [u8; 32])]
     [found => found == continuation_digest_seen_spec(seen@, digest)]
     [let mut index = 0_usize;]
-    while [index < seen.len()]
+    while let [Some(entry) = seen.get(index)]
     invariant [
         index <= seen@.len(),
         forall|position: int| 0 <= position && position < index as int
@@ -493,7 +490,6 @@ history_scan! {
     ]
     decreases [seen@.len() - index]
     {
-        [let Some(entry) = seen.get(index) else { return false; };]
         if [digest_equal(entry, &digest)] {
             proof {
                 assert(seen@[index as int] == *entry);
@@ -684,31 +680,43 @@ pub(crate) fn page_action(
     verified: bool,
 ) -> PageAction {
     if progress.blocked {
-        PageAction::Blocked
-    } else if progress.terminal {
-        PageAction::AlreadyFinished
-    } else if !source_matches {
-        PageAction::SourceMismatch
-    } else if !cursor.cursor_matches {
-        PageAction::CursorMismatch
-    } else if !continuation_shape_valid(cursor.done, cursor.next_present, cursor.digest_present) {
-        PageAction::InvalidShape
-    } else if progress.accepted_pages >= MAX_PAGES {
-        PageAction::PageLimit
-    } else if !cursor.valid {
-        PageAction::InvalidCursor
-    } else if !verified {
-        if progress.retries_remaining == 0 {
-            PageAction::RetryExhausted
-        } else {
-            PageAction::Retry
-        }
-    } else if cursor.done {
-        PageAction::Complete
-    } else if progress.accepted_pages >= MAX_PAGES - 1 {
-        PageAction::PageLimit
+        return PageAction::Blocked;
+    }
+    if progress.terminal {
+        return PageAction::AlreadyFinished;
+    }
+    if !source_matches {
+        return PageAction::SourceMismatch;
+    }
+    if !cursor.cursor_matches {
+        return PageAction::CursorMismatch;
+    }
+    if !continuation_shape_valid(cursor.done, cursor.next_present, cursor.digest_present) {
+        return PageAction::InvalidShape;
+    }
+    if progress.accepted_pages >= MAX_PAGES {
+        return PageAction::PageLimit;
+    }
+    if !cursor.valid {
+        return PageAction::InvalidCursor;
+    }
+    if !verified {
+        return retry_action(progress);
+    }
+    if cursor.done {
+        return PageAction::Complete;
+    }
+    if progress.accepted_pages >= MAX_PAGES - 1 {
+        return PageAction::PageLimit;
+    }
+    PageAction::Continue
+}
+
+fn retry_action(progress: Progress) -> PageAction {
+    if progress.retries_remaining == 0 {
+        PageAction::RetryExhausted
     } else {
-        PageAction::Continue
+        PageAction::Retry
     }
 }
 
@@ -720,37 +728,36 @@ pub(crate) fn transition_page(progress: Progress, action: PageAction) -> Progres
         || matches!(action, PageAction::Blocked)
         || (matches!(action, PageAction::AlreadyFinished) && progress.terminal)
     {
-        progress
-    } else if matches!(action, PageAction::Retry)
-        && !progress.terminal
-        && progress.retries_remaining > 0
-    {
-        Progress {
+        return progress;
+    }
+    if matches!(action, PageAction::Retry) && !progress.terminal && progress.retries_remaining > 0 {
+        return Progress {
             retries_remaining: progress.retries_remaining.saturating_sub(1),
             ..progress
-        }
-    } else if matches!(action, PageAction::Continue)
+        };
+    }
+    if matches!(action, PageAction::Continue)
         && !progress.terminal
         && progress.accepted_pages < MAX_PAGES - 1
     {
-        Progress {
+        return Progress {
             accepted_pages: progress.accepted_pages.saturating_add(1),
             retries_remaining: MAX_RETRIES,
             ..progress
-        }
-    } else if matches!(action, PageAction::Complete)
+        };
+    }
+    if matches!(action, PageAction::Complete)
         && !progress.terminal
         && progress.accepted_pages < MAX_PAGES
     {
-        Progress {
+        return Progress {
             accepted_pages: progress.accepted_pages.saturating_add(1),
             retries_remaining: MAX_RETRIES,
             terminal: true,
             ..progress
-        }
-    } else {
-        invalidate_progress(progress)
+        };
     }
+    invalidate_progress(progress)
 }
 
 #[cfg_attr(flux, flux::sig(fn(admission: &ChildAdmission) -> bool[admission.source_matches && admission.child_index < admission.children_len]))]
@@ -810,18 +817,18 @@ pub(crate) fn child_action(
     evidence: ChildEvidence,
 ) -> ChildAction {
     if !child_update_admitted(admission) {
-        ChildAction::Reject
-    } else if already_ready {
-        match evidence {
+        return ChildAction::Reject;
+    }
+    if already_ready {
+        return match evidence {
             ChildEvidence::Verified => ChildAction::Duplicate,
             ChildEvidence::Unknown | ChildEvidence::Partial => ChildAction::Keep,
-        }
-    } else {
-        match evidence {
-            ChildEvidence::Unknown => ChildAction::MarkUnknown,
-            ChildEvidence::Partial => ChildAction::MarkPartial,
-            ChildEvidence::Verified => ChildAction::MarkReady,
-        }
+        };
+    }
+    match evidence {
+        ChildEvidence::Unknown => ChildAction::MarkUnknown,
+        ChildEvidence::Partial => ChildAction::MarkPartial,
+        ChildEvidence::Verified => ChildAction::MarkReady,
     }
 }
 

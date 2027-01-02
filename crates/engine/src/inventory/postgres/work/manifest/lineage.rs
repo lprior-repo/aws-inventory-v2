@@ -11,15 +11,15 @@ pub(super) fn scope_parameters(scopes: &[Vec<u8>]) -> Result<Vec<&[u8]>, StoreEr
 }
 
 pub(super) fn catalog_authority(
-    fingerprint: [u8; 32],
+    fingerprint: &[u8; 32],
     expected: &[u8],
     current: Option<&[u8]>,
 ) -> Option<[u8; 32]> {
-    (current == Some(expected)).then_some(fingerprint)
+    (current == Some(expected)).then_some(*fingerprint)
 }
 
-pub(super) fn root(fingerprint: [u8; 32], root: Option<Vec<u8>>) -> Option<([u8; 32], Vec<u8>)> {
-    root.map(|key| (fingerprint, key))
+pub(super) fn root(fingerprint: &[u8; 32], root: Option<&[u8]>) -> Option<([u8; 32], Vec<u8>)> {
+    root.map(|key| (*fingerprint, key.to_vec()))
 }
 
 pub(super) struct Header {
@@ -309,10 +309,10 @@ mod tests {
 
     #[test]
     fn missing_catalog_or_unproven_root_cannot_supply_lineage() {
-        assert_eq!(catalog_authority([1; 32], b"a", None), None);
-        assert_eq!(catalog_authority([1; 32], b"a", Some(b"b")), None);
-        assert_eq!(catalog_authority([1; 32], b"a", Some(b"a")), Some([1; 32]));
-        assert!(root([1; 32], None).is_none());
-        assert_eq!(root([1; 32], Some(vec![9])), Some(([1; 32], vec![9])));
+        assert_eq!(catalog_authority(&[1; 32], b"a", None), None);
+        assert_eq!(catalog_authority(&[1; 32], b"a", Some(b"b")), None);
+        assert_eq!(catalog_authority(&[1; 32], b"a", Some(b"a")), Some([1; 32]));
+        assert!(root(&[1; 32], None).is_none());
+        assert_eq!(root(&[1; 32], Some(&[9])), Some(([1; 32], vec![9])));
     }
 }

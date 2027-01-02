@@ -117,11 +117,37 @@ async fn trace_chain(
     chain_inner(api, None, max_results, Some(trace)).await
 }
 
+type Trace<'a> = Option<&'a mut (dyn FnMut(usize, u128, usize, bool) + Send)>;
+
+fn record_page(
+    trace: &mut Trace<'_>,
+    requests: usize,
+    page_started: Option<Instant>,
+    rows: usize,
+    has_next: bool,
+) {
+    if let Some(present_trace) = trace.as_deref_mut() {
+        let elapsed = page_started.map_or(0, |started| started.elapsed().as_micros());
+        present_trace(requests, elapsed, rows, has_next);
+    }
+}
+
+fn insert_rows(walk: &mut Walk, filter: &Option<Filter>, rows: Vec<ReplaceRootVolumeTask>) {
+    for row in rows {
+        if let Some(present_filter) = filter
+            && !matches_filter(present_filter, row.instance_id())
+        {
+            walk.reject("task outside requested instance-id shard");
+        }
+        walk.insert(row);
+    }
+}
+
 async fn chain_inner(
     api: Client,
     filter: Option<Filter>,
     max_results: Option<i32>,
-    mut trace: Option<&mut (dyn FnMut(usize, u128, usize, bool) + Send)>,
+    mut trace: Trace<'_>,
 ) -> Walk {
     let mut walk = Walk {
         chains: 1,
@@ -149,24 +175,15 @@ async fn chain_inner(
             }
         };
         let rows = response.replace_root_volume_tasks.unwrap_or_default();
-        if let Some(present_trace) = trace.as_deref_mut() {
-            let elapsed = page_started.map_or(0, |started| started.elapsed().as_micros());
-            present_trace(
-                walk.requests,
-                elapsed,
-                rows.len(),
-                response.next_token.is_some(),
-            );
-        }
+        record_page(
+            &mut trace,
+            walk.requests,
+            page_started,
+            rows.len(),
+            response.next_token.is_some(),
+        );
         let empty = rows.is_empty();
-        for row in rows {
-            if let Some(present_filter) = &filter
-                && !matches_filter(present_filter, row.instance_id())
-            {
-                walk.reject("task outside requested instance-id shard");
-            }
-            walk.insert(row);
-        }
+        insert_rows(&mut walk, &filter, rows);
         match page_next(
             &mut seen,
             response.next_token,

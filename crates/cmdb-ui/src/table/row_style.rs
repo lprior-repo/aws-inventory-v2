@@ -61,12 +61,12 @@ impl VisibleStyles {
         self.current.clear();
     }
 
-    pub(super) fn needs_apply(&mut self, uid: WidgetUid, existed: bool, style: RowStyle) -> bool {
+    pub(super) fn needs_apply(&mut self, uid: WidgetUid, existed: bool, style: &RowStyle) -> bool {
         let prior = self
             .current
-            .insert(uid, style)
+            .insert(uid, *style)
             .or_else(|| self.previous.get(&uid).copied());
-        !existed || prior != Some(style)
+        !existed || prior != Some(*style)
     }
 }
 
@@ -81,16 +81,16 @@ mod tests {
         let second = WidgetUid::new();
         let style = RowStyle::new("AWS::EC2::Instance", "EC2 · Instance", Some(AgeBucket::Day));
         cache.begin_draw();
-        assert!(cache.needs_apply(first, false, style));
-        assert!(cache.needs_apply(second, false, style));
+        assert!(cache.needs_apply(first, false, &style));
+        assert!(cache.needs_apply(second, false, &style));
         cache.begin_draw();
-        assert!(!cache.needs_apply(second, true, style));
-        assert!(!cache.needs_apply(first, true, style));
+        assert!(!cache.needs_apply(second, true, &style));
+        assert!(!cache.needs_apply(first, true, &style));
         cache.begin_draw();
-        assert!(cache.needs_apply(first, false, style));
+        assert!(cache.needs_apply(first, false, &style));
         cache.begin_draw();
-        assert!(cache.needs_apply(second, true, style));
-        assert!(!cache.needs_apply(first, true, style));
+        assert!(cache.needs_apply(second, true, &style));
+        assert!(!cache.needs_apply(first, true, &style));
     }
 
     #[test]
@@ -111,9 +111,9 @@ mod tests {
             RowStyle::new("unknown", "An unknown long kind", Some(AgeBucket::Older)),
         ] {
             cache.begin_draw();
-            assert!(cache.needs_apply(uid, true, style));
+            assert!(cache.needs_apply(uid, true, &style));
             cache.begin_draw();
-            assert!(!cache.needs_apply(uid, true, style));
+            assert!(!cache.needs_apply(uid, true, &style));
         }
     }
 }

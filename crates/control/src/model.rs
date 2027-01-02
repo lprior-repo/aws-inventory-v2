@@ -214,9 +214,40 @@ pub struct Status {
     pub report_bytes: i64,
 }
 
+struct NoFields;
+
+impl<'de> serde::de::Visitor<'de> for NoFields {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("no fields")
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, _: A) -> std::result::Result<(), A::Error> {
+        Ok(())
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(
+        self,
+        mut map: A,
+    ) -> std::result::Result<(), A::Error> {
+        match map.next_key::<String>()? {
+            Some(key) => Err(serde::de::Error::unknown_field(&key, &[])),
+            None => Ok(()),
+        }
+    }
+}
+
+fn no_fields<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<(), D::Error> {
+    deserializer.deserialize_any(NoFields)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    #[serde(deserialize_with = "no_fields")]
     Ping {},
     Submit {
         idempotency_key: Id,
@@ -242,6 +273,7 @@ pub enum Request {
     Report {
         id: Id,
     },
+    #[serde(deserialize_with = "no_fields")]
     Drain {},
     Prune {
         through: i64,

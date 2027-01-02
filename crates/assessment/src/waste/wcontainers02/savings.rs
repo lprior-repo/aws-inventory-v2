@@ -105,15 +105,32 @@ fn require_monthly_period(period: BillingPeriod) -> Result<(), RecommendationErr
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct ContainerAssessment<'a> {
+    pub finding: FindingView<'a>,
+    pub check: CheckId,
+    pub evidence: super::ContainerEvidence,
+    pub classification: Classification,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectionContext<'index, 'query> {
+    pub price: PricedItemRate<'index, 'query>,
+    pub period: BillingPeriod,
+}
+
 pub fn project_recommendation<'a>(
-    finding: FindingView<'a>,
-    check: CheckId,
-    evidence: super::ContainerEvidence,
-    classification: Classification,
-    price: PricedItemRate<'_, '_>,
-    period: BillingPeriod,
+    assessment: &ContainerAssessment<'a>,
+    context: &ProjectionContext<'_, '_>,
     amount_buffer: &'a mut String,
 ) -> Result<Option<SavingsRecommendationInput<'a>>, RecommendationError> {
+    let ContainerAssessment {
+        finding,
+        check,
+        evidence,
+        classification,
+    } = *assessment;
+    let ProjectionContext { price, period } = *context;
     let monthly_savings = match classification {
         Classification::Priced { monthly_savings } => monthly_savings,
         Classification::BelowThreshold { .. }
@@ -271,16 +288,47 @@ fn price_identity(
     })
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct ContainerObservationInput<'a> {
+    pub resource: &'a ResourceKey,
+    pub check: CheckId,
+    pub evidence: super::ContainerEvidence,
+    pub source: &'a [u8],
+    pub evidence_reference: EvidenceReference,
+    pub period: u64,
+}
+
 record! {
     #[derive(Clone, Copy, Debug)]
     pub struct ContainerObservation<'a> {
-        @new(pub);
         resource: &'a ResourceKey,
         check: CheckId,
         evidence: super::ContainerEvidence,
         source: &'a [u8],
         evidence_reference: EvidenceReference,
         period: u64,
+    }
+}
+
+impl<'a> ContainerObservation<'a> {
+    #[must_use]
+    pub fn new(input: ContainerObservationInput<'a>) -> Self {
+        let ContainerObservationInput {
+            resource,
+            check,
+            evidence,
+            source,
+            evidence_reference,
+            period,
+        } = input;
+        Self {
+            resource,
+            check,
+            evidence,
+            source,
+            evidence_reference,
+            period,
+        }
     }
 }
 
@@ -291,7 +339,8 @@ pub struct AdmittedContainerObservation<'a> {
 }
 
 fn hash_container_field(hasher: &mut Sha256, field: &[u8]) {
-    hasher.update(u64::try_from(field.len()).unwrap_or(u64::MAX).to_le_bytes());
+    let length = u64::try_from(field.len()).unwrap_or(u64::MAX);
+    hasher.update(length.to_le_bytes());
     hasher.update(field);
 }
 
@@ -465,15 +514,17 @@ pub fn project_admitted_observation<'a>(
     billing_period: BillingPeriod,
     amount_buffer: &'a mut String,
 ) -> Result<Option<SavingsRecommendationInput<'a>>, RecommendationError> {
-    project_recommendation(
-        observation.finding,
-        observation.observation.check,
-        observation.observation.evidence,
-        observation.classification(),
+    let assessment = ContainerAssessment {
+        finding: observation.finding,
+        check: observation.observation.check,
+        evidence: observation.observation.evidence,
+        classification: observation.classification(),
+    };
+    let context = ProjectionContext {
         price,
-        billing_period,
-        amount_buffer,
-    )
+        period: billing_period,
+    };
+    project_recommendation(&assessment, &context, amount_buffer)
 }
 
 pub struct CurrentRecommendation<'a> {
@@ -503,26 +554,25 @@ pub fn assess_and_project_recommendation<'a>(
     finding: FindingView<'a>,
     check: CheckId,
     evidence: super::ContainerEvidence,
-    price: PricedItemRate<'_, '_>,
-    period: BillingPeriod,
+    context: &ProjectionContext<'_, '_>,
     amount_buffer: &'a mut String,
 ) -> CurrentRecommendation<'a> {
     let classification = super::classify(check, evidence);
     let eligibility = eligibility_for_classification(check, classification);
     let selected = finding.finding().selected_provenance();
-    let observation = ContainerObservation::new(
-        finding.resource(),
+    let observation = ContainerObservation::new(ContainerObservationInput {
+        resource: finding.resource(),
         check,
         evidence,
-        selected.source(),
-        selected.evidence_reference(),
-        finding.finding().period(),
-    );
+        source: selected.source(),
+        evidence_reference: selected.evidence_reference(),
+        period: finding.finding().period(),
+    });
     let projection = if matches!(classification, Classification::NotAssessed(_)) {
         Ok(None)
     } else {
         AdmittedContainerObservation::bind(finding, observation).and_then(|admitted| {
-            project_admitted_observation(admitted, price, period, amount_buffer)
+            project_admitted_observation(admitted, context.price, context.period, amount_buffer)
         })
     };
     CurrentRecommendation {
@@ -542,13 +592,16 @@ pub struct BatchRecommendation<'a> {
 
 impl<'a> BatchRecommendation<'a> {
     pub fn new(
-        check: CheckId,
-        finding: FindingView<'a>,
-        evidence: super::ContainerEvidence,
-        classification: Classification,
+        assessment: &ContainerAssessment<'a>,
         recommendation: SavingsRecommendationInput<'a>,
         priced: PricedItemRate<'_, '_>,
     ) -> Result<Self, RecommendationError> {
+        let ContainerAssessment {
+            finding,
+            check,
+            evidence,
+            classification,
+        } = *assessment;
         let amount = recommendation
             .amount()
             .ok_or(RecommendationError::PriceMismatch)?
@@ -608,26 +661,33 @@ pub fn deduplicate_batch<'a>(
     )?;
     let mut unique = crate::try_vec_exact(batch.len(), RecommendationError::Allocation)?;
     for item in batch {
-        if let Some(existing) = seen.prior((item.check.as_str(), item.finding.resource()), item) {
-            if existing.recommendation.amount() != item.recommendation.amount() {
-                return Err(RecommendationError::ConflictingAmount {
-                    finding_id: item.finding.stable_id(),
-                });
-            }
-            if existing.finding != item.finding
-                || existing.recommendation.finding_id() != item.recommendation.finding_id()
-                || existing.price != item.price
-                || !same_terms(&existing.recommendation, &item.recommendation)
-            {
-                return Err(RecommendationError::ConflictingEvidence {
-                    finding_id: item.finding.stable_id(),
-                });
-            }
-        } else {
-            unique.push(item.recommendation);
+        match seen.prior((item.check.as_str(), item.finding.resource()), item) {
+            Some(existing) => reject_conflicting_batch_item(existing, item)?,
+            None => unique.push(item.recommendation),
         }
     }
     Ok(unique)
+}
+
+fn reject_conflicting_batch_item<'a>(
+    existing: &BatchRecommendation<'a>,
+    item: &BatchRecommendation<'a>,
+) -> Result<(), RecommendationError> {
+    if existing.recommendation.amount() != item.recommendation.amount() {
+        return Err(RecommendationError::ConflictingAmount {
+            finding_id: item.finding.stable_id(),
+        });
+    }
+    if existing.finding == item.finding
+        && existing.recommendation.finding_id() == item.recommendation.finding_id()
+        && existing.price == item.price
+        && same_terms(&existing.recommendation, &item.recommendation)
+    {
+        return Ok(());
+    }
+    Err(RecommendationError::ConflictingEvidence {
+        finding_id: item.finding.stable_id(),
+    })
 }
 
 #[cfg(test)]

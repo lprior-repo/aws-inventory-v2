@@ -1,4 +1,5 @@
 use super::*;
+use inventory_assessment::snapshot::s05::ReferenceScope;
 
 #[test]
 fn unresolved_trigger_reference_is_retained_without_fabricated_target() -> TestResult {
@@ -6,9 +7,7 @@ fn unresolved_trigger_reference_is_retained_without_fabricated_target() -> TestR
     let queue = endpoint(ACCOUNT, REGION, QUEUE_KIND, "queue-a")?;
     let nodes = [function.resource_key()?, queue.resource_key()?];
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        FUNCTION_KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, FUNCTION_KIND),
         RelationTargetMode::CanonicalId,
         &[],
         "missing-function",

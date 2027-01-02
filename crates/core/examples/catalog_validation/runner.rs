@@ -284,15 +284,13 @@ fn digest(path: &Path) -> Result<FilePin> {
     let mut hasher = Sha256::new();
     let mut total = 0_u64;
     let mut buffer = vec![0; 65_536];
-    loop {
-        let bytes = file.read(&mut buffer)?;
-        if bytes == 0 {
-            break;
-        }
+    let mut bytes = file.read(&mut buffer)?;
+    while bytes != 0 {
         total = total
             .checked_add(u64::try_from(bytes)?)
             .ok_or("file size overflow")?;
         hasher.update(buffer.get(..bytes).ok_or("file read size exceeds buffer")?);
+        bytes = file.read(&mut buffer)?;
     }
     let mut hex = String::with_capacity(64);
     for byte in hasher.finalize() {

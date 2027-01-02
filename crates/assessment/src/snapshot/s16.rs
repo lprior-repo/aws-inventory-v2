@@ -5,8 +5,8 @@ mod proofs;
 use inventory_core::{
     inventory::{InventoryError, Observation},
     record::{
-        Exclusions, FieldId, Key, KeyRef, MAX_DEPTH, MAX_RECORD_BYTES, MapKeyExclusion, Record,
-        RecordError, Value, ValueRef,
+        Exclusions, FieldId, Key, KeyRef, ListRef, MAX_DEPTH, MAX_RECORD_BYTES, MapKeyExclusion,
+        MapRef, Record, RecordError, Value, ValueRef,
     },
 };
 use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
@@ -173,6 +173,50 @@ pub enum MergeError {
     Inventory(#[from] InventoryError),
 }
 
+fn remove_complete_prefixes(
+    merged: &mut BTreeMap<Path, Value>,
+    owners: &mut BTreeMap<Path, FacetProvenance>,
+    field_precedence: &mut BTreeMap<Path, u16>,
+    facet: &RecordFacet<'_>,
+) -> Result<(), MergeError> {
+    for path in facet.grant.fields.iter() {
+        remove_owned_prefix(
+            merged,
+            owners,
+            field_precedence,
+            path,
+            facet.source_key,
+            facet.observation.facet_precedence(),
+        )?;
+        prune_empty_scaffolds(merged, owners, path);
+    }
+    Ok(())
+}
+
+fn merge_source_name<'a>(
+    name: Option<(u16, &'a [u8], &'a Arc<str>)>,
+    source: &'a SourceFacet<'_>,
+) -> Option<(u16, &'a [u8], &'a Arc<str>)> {
+    let (Some(source_name), Some(precedence)) = (&source.name, source.name_precedence) else {
+        return name;
+    };
+    let key_ref = source.provenance.source_key.as_ref();
+    if name.is_none_or(|(rank, previous, _)| (precedence, key_ref) > (rank, previous)) {
+        return Some((precedence, key_ref, source_name));
+    }
+    name
+}
+
+fn merge_name_bytes(total: usize, name: Option<&str>) -> Result<usize, MergeError> {
+    let Some(name) = name else {
+        return Ok(total);
+    };
+    if !decision::checked_total_within(total, name.len(), MAX_MERGE_NAME_BYTES) {
+        return Err(MergeError::NameLimit);
+    }
+    total.checked_add(name.len()).ok_or(MergeError::NameLimit)
+}
+
 pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeError> {
     if facets.is_empty() {
         return Err(MergeError::Empty);
@@ -244,18 +288,7 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
             std::mem::size_of::<[u8; 32]>(),
             MergeError::SourceKey,
         )?;
-        if let Some(name) = facet.observation.name() {
-            if !decision::checked_total_within(
-                aggregate_name_bytes,
-                name.len(),
-                MAX_MERGE_NAME_BYTES,
-            ) {
-                return Err(MergeError::NameLimit);
-            }
-            aggregate_name_bytes = aggregate_name_bytes
-                .checked_add(name.len())
-                .ok_or(MergeError::NameLimit)?;
-        }
+        aggregate_name_bytes = merge_name_bytes(aggregate_name_bytes, facet.observation.name())?;
         let exclusions = facet.observation.hash_exclusions();
         aggregate_exclusions = aggregate_exclusions
             .checked_add(exclusions.paths().len())
@@ -367,17 +400,7 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
             )?;
         }
         if facet.grant.complete {
-            for path in facet.grant.fields.iter() {
-                remove_owned_prefix(
-                    &mut merged,
-                    &mut owners,
-                    &mut field_precedence,
-                    path,
-                    facet.source_key,
-                    facet.observation.facet_precedence(),
-                )?;
-                prune_empty_scaffolds(&mut merged, &owners, path);
-            }
+            remove_complete_prefixes(&mut merged, &mut owners, &mut field_precedence, facet)?;
         }
         for (path, value) in record_fields(facet.observation.record())? {
             apply_field_event(
@@ -426,12 +449,7 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
     for source in &sources {
         excluded_fields.extend(source.exclusions.keys().cloned());
         excluded_map_keys.extend(source.map_key_exclusions.keys().cloned());
-        if let (Some(source_name), Some(precedence)) = (&source.name, source.name_precedence) {
-            let key_ref = source.provenance.source_key.as_ref();
-            if name.is_none_or(|(rank, previous, _)| (precedence, key_ref) > (rank, previous)) {
-                name = Some((precedence, key_ref, source_name));
-            }
-        }
+        name = merge_source_name(name, source);
         provenance.push(source.provenance.clone());
     }
     let name_copy = name.map(|(_, _, name_copy_2)| Arc::clone(name_copy_2));
@@ -835,13 +853,35 @@ fn clone_path(path: &[Key]) -> Result<Path, MergeError> {
     Ok(cloned)
 }
 
+fn push_map_children<'a>(
+    pending: &mut Vec<(Path, ValueRef<'a>)>,
+    map: MapRef<'a>,
+    path: &Path,
+) -> Result<(), MergeError> {
+    pending
+        .try_reserve(map.count()?)
+        .map_err(|_| MergeError::ValueLimit)?;
+    for entry in map.try_iter()? {
+        let (key, resolved_value) = entry?;
+        let mut child = Vec::new();
+        let child_capacity = path.len().checked_add(1).ok_or(MergeError::ValueLimit)?;
+        child
+            .try_reserve_exact(child_capacity)
+            .map_err(|_| MergeError::ValueLimit)?;
+        child.extend(path.iter().cloned());
+        child.push(key.to_key());
+        pending.push((child, resolved_value));
+    }
+    Ok(())
+}
+
 fn record_fields(record: &Record) -> Result<BTreeMap<Path, Value>, MergeError> {
     let mut fields = BTreeMap::new();
     let mut pending = Vec::<(Path, ValueRef<'_>)>::new();
     pending
         .try_reserve(record.root().count()?)
         .map_err(|_| MergeError::ValueLimit)?;
-    for entry in record.root().iter()? {
+    for entry in record.root().try_iter()? {
         let (key, value) = entry?;
         let mut path = crate::try_vec_exact(1, MergeError::ValueLimit)?;
         path.push(key.to_key());
@@ -852,20 +892,7 @@ fn record_fields(record: &Record) -> Result<BTreeMap<Path, Value>, MergeError> {
             ValueRef::Map(map) => {
                 let map_path = clone_path(&path)?;
                 fields.insert(map_path, Value::Map(BTreeMap::new()));
-                pending
-                    .try_reserve(map.count()?)
-                    .map_err(|_| MergeError::ValueLimit)?;
-                for entry in map.iter()? {
-                    let (key, resolved_value) = entry?;
-                    let mut child = Vec::new();
-                    let child_capacity = path.len().checked_add(1).ok_or(MergeError::ValueLimit)?;
-                    child
-                        .try_reserve_exact(child_capacity)
-                        .map_err(|_| MergeError::ValueLimit)?;
-                    child.extend(path.iter().cloned());
-                    child.push(key.to_key());
-                    pending.push((child, resolved_value));
-                }
+                push_map_children(&mut pending, map, &path)?;
             }
             matched_value @ (ValueRef::Null
             | ValueRef::Bool(_)
@@ -1002,6 +1029,60 @@ fn reserve_children<T>(pending: &mut Vec<T>, child_count: usize) -> Result<(), M
         .map_err(|_| MergeError::ValueLimit)
 }
 
+type PendingCount<'a> = (ValueRef<'a>, usize, usize, bool);
+
+struct MapPath {
+    depth: usize,
+    active: bool,
+    bytes: usize,
+    components: usize,
+}
+
+fn charge_map_children<'a>(
+    pending: &mut Vec<PendingCount<'a>>,
+    map: MapRef<'a>,
+    path: MapPath,
+    expanded_path_bytes: &mut usize,
+) -> Result<usize, MergeError> {
+    let child_count = map.count()?;
+    reserve_children(pending, child_count)?;
+    let child_depth = path
+        .depth
+        .checked_add(1)
+        .ok_or(MergeError::PathComponentLimit)?;
+    if child_depth > MAX_DEPTH {
+        return Err(MergeError::PathComponentLimit);
+    }
+    let component_charge = child_depth
+        .checked_mul(child_count)
+        .ok_or(MergeError::PathComponentLimit)?;
+    let path_components = path
+        .components
+        .checked_add(component_charge)
+        .filter(|count| decision::within_limit(*count, MAX_MERGE_PATH_COMPONENTS))
+        .ok_or(MergeError::PathComponentLimit)?;
+    for entry in map.try_iter()? {
+        let (key, child) = entry?;
+        let child_path_bytes =
+            charge_child_path(key, path.active, path.bytes, expanded_path_bytes)?;
+        pending.push((child, child_depth, child_path_bytes, path.active));
+    }
+    Ok(path_components)
+}
+
+fn reserve_list_children<'a>(
+    pending: &mut Vec<PendingCount<'a>>,
+    list: ListRef<'a>,
+    depth: usize,
+) -> Result<(), MergeError> {
+    let child_count = list.count()?;
+    reserve_children(pending, child_count)?;
+    for child in list.try_iter()? {
+        pending.push((child?, depth, 0, false));
+    }
+    Ok(())
+}
+
 fn record_resource_counts(record: &Record) -> Result<(usize, usize, usize), MergeError> {
     let mut pending = crate::try_vec(1, MergeError::ValueLimit)?;
     pending.push((ValueRef::Map(record.root()), 0usize, 0usize, true));
@@ -1015,32 +1096,20 @@ fn record_resource_counts(record: &Record) -> Result<(usize, usize, usize), Merg
             .ok_or(MergeError::ValueLimit)?;
         match value {
             ValueRef::Map(map) => {
-                let child_count = map.count()?;
-                reserve_children(&mut pending, child_count)?;
-                let child_depth = depth.checked_add(1).ok_or(MergeError::PathComponentLimit)?;
-                if child_depth > MAX_DEPTH {
-                    return Err(MergeError::PathComponentLimit);
-                }
-                let component_charge = child_depth
-                    .checked_mul(child_count)
-                    .ok_or(MergeError::PathComponentLimit)?;
-                path_components = path_components
-                    .checked_add(component_charge)
-                    .filter(|count| decision::within_limit(*count, MAX_MERGE_PATH_COMPONENTS))
-                    .ok_or(MergeError::PathComponentLimit)?;
-                for entry in map.iter()? {
-                    let (key, child) = entry?;
-                    let child_path_bytes =
-                        charge_child_path(key, path_active, path_bytes, &mut expanded_path_bytes)?;
-                    pending.push((child, child_depth, child_path_bytes, path_active));
-                }
+                path_components = charge_map_children(
+                    &mut pending,
+                    map,
+                    MapPath {
+                        depth,
+                        active: path_active,
+                        bytes: path_bytes,
+                        components: path_components,
+                    },
+                    &mut expanded_path_bytes,
+                )?;
             }
             ValueRef::List(list) => {
-                let child_count = list.count()?;
-                reserve_children(&mut pending, child_count)?;
-                for child in list.iter()? {
-                    pending.push((child?, depth, 0, false));
-                }
+                reserve_list_children(&mut pending, list, depth)?;
             }
             ValueRef::Null
             | ValueRef::Bool(_)
@@ -1055,8 +1124,13 @@ fn record_resource_counts(record: &Record) -> Result<(usize, usize, usize), Merg
 }
 
 fn prefixes<T>(path: &[T]) -> impl Iterator<Item = &[T]> {
-    std::iter::successors(Some(path), |slice| slice.split_last().map(|(_, rest)| rest))
-        .take_while(|slice| !slice.is_empty())
+    let initial = (!path.is_empty()).then_some(path);
+    path.iter().scan(initial, |current, _| {
+        let slice = current.take()?;
+        let rest = slice.split_last().map(|(_, rest)| rest);
+        *current = rest.filter(|rest| !rest.is_empty());
+        Some(slice)
+    })
 }
 
 fn exclusions_admitted(exclusions: &Exclusions, fields: &[Path]) -> bool {
@@ -1150,40 +1224,71 @@ fn facet_order(left: &RecordFacet<'_>, right: &RecordFacet<'_>) -> Ordering {
     }
 }
 
+struct AdmissionFrame<I> {
+    entries: I,
+    parent_depth: usize,
+}
+
+enum AdmissionStep<'a> {
+    Next,
+    Descend(MapRef<'a>),
+    Reject,
+}
+
 fn record_paths_admitted(record: &Record, fields: &[Path]) -> Result<bool, RecordError> {
     let mut path = crate::try_vec_exact(MAX_DEPTH + 1, RecordError::SizeLimit)?;
-    for entry in record.root().iter()? {
-        let (key, value) = entry?;
-        path.push(key);
-        let admitted = value_admitted(&value, &mut path, fields)?;
-        let _ = path.pop();
-        if !admitted {
-            return Ok(false);
+    value_admitted(record.root(), &mut path, fields)
+}
+
+fn value_admitted<'a>(
+    root: MapRef<'a>,
+    path: &mut Vec<KeyRef<'a>>,
+    fields: &[Path],
+) -> Result<bool, RecordError> {
+    let mut frame = AdmissionFrame {
+        entries: root.try_iter()?,
+        parent_depth: 0,
+    };
+    let mut stack = crate::try_vec_exact(MAX_DEPTH + 1, RecordError::Allocation)?;
+    let mut pending = frame.entries.next();
+    while let Some(entry) = pending {
+        match admit_entry(entry, path, fields)? {
+            AdmissionStep::Next => {}
+            AdmissionStep::Reject => return Ok(false),
+            AdmissionStep::Descend(map) => {
+                stack.push(frame);
+                frame = AdmissionFrame {
+                    entries: map.try_iter()?,
+                    parent_depth: path.len().saturating_sub(1),
+                };
+            }
+        }
+        pending = frame.entries.next();
+        while pending.is_none() {
+            path.truncate(frame.parent_depth);
+            let Some(parent) = stack.pop() else {
+                return Ok(true);
+            };
+            frame = parent;
+            pending = frame.entries.next();
         }
     }
     Ok(true)
 }
 
-fn value_admitted<'a>(
-    value: &ValueRef<'a>,
+fn admit_entry<'a>(
+    entry: Result<(KeyRef<'a>, ValueRef<'a>), RecordError>,
     path: &mut Vec<KeyRef<'a>>,
     fields: &[Path],
-) -> Result<bool, RecordError> {
+) -> Result<AdmissionStep<'a>, RecordError> {
+    let (key, value) = entry?;
+    path.push(key);
     match value {
         ValueRef::Map(map) => {
             if map.count()? == 0 {
-                return Ok(path_is_admitted(path, fields));
+                return Ok(admit_leaf(path, fields));
             }
-            for entry in map.iter()? {
-                let (key, resolved_value) = entry?;
-                path.push(key);
-                let admitted = value_admitted(&resolved_value, path, fields);
-                let _ = path.pop();
-                if !admitted? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
+            Ok(AdmissionStep::Descend(map))
         }
         ValueRef::Null
         | ValueRef::Bool(_)
@@ -1192,7 +1297,17 @@ fn value_admitted<'a>(
         | ValueRef::Text(_)
         | ValueRef::Bytes(_)
         | ValueRef::Time(_)
-        | ValueRef::List(_) => Ok(path_is_admitted(path, fields)),
+        | ValueRef::List(_) => Ok(admit_leaf(path, fields)),
+    }
+}
+
+fn admit_leaf<'a>(path: &mut Vec<KeyRef<'a>>, fields: &[Path]) -> AdmissionStep<'a> {
+    let admitted = path_is_admitted(path, fields);
+    let _ = path.pop();
+    if admitted {
+        AdmissionStep::Next
+    } else {
+        AdmissionStep::Reject
     }
 }
 

@@ -741,10 +741,7 @@ fn preflight_files<'rows, 'data>(
             line_count <= MAX_BILL_LINES,
         decreases files.len() - index,
     ))]
-    while index < files.len() {
-        let Some(file) = files.get(index) else {
-            return Err(BillError::TooManyFiles);
-        };
+    while let Some(file) = files.get(index) {
         validate_file_id(file.file_id)?;
         if file.input_line_count == 0
             && !matches!(
@@ -862,10 +859,7 @@ fn collect_contributions<'rows, 'data>(
             contributions@.len() == bill_file_line_sum(files@, file_index as int),
         decreases files.len() - file_index,
     ))]
-    while file_index < files.len() {
-        let Some(file) = files.get(file_index) else {
-            return Err(BillError::TooManyFiles);
-        };
+    while let Some(file) = files.get(file_index) {
         let mut line_index = 0usize;
         #[cfg_attr(inventory_verus, verus_spec(
             invariant
@@ -874,10 +868,7 @@ fn collect_contributions<'rows, 'data>(
                     + line_index as int,
             decreases file.lines.len() - line_index,
         ))]
-        while line_index < file.lines.len() {
-            let Some(line) = file.lines.get(line_index) else {
-                return Err(BillError::TooManyLines);
-            };
+        while let Some(line) = file.lines.get(line_index) {
             contributions.push(BillContribution {
                 source_file_id: file.file_id,
                 source_line: *line,

@@ -80,17 +80,17 @@ pub(super) fn page_limit_is_admitted(limit: usize) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result.account@ == account@ && result.region@ == region@ && result.kind == kind && result.id@ == id@))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result.account@ == account@ && result.region@ == region@ && result.kind == *kind && result.id@ == id@))]
 pub(super) fn resource_identity<'a>(
     account: &'a str,
     region: &'a str,
-    kind: KindState<'a>,
+    kind: &KindState<'a>,
     id: &'a str,
 ) -> ResourceIdentity<'a> {
     ResourceIdentity {
         account,
         region,
-        kind,
+        kind: *kind,
         id,
     }
 }

@@ -1,3 +1,4 @@
+use super::DatabaseWorkerSource;
 use super::estate::{Deployed, DeploymentRule};
 use super::graph_tasks::{GroupPageRequest, postgres_group_page, scoped_graph_failure};
 use super::projection::apply_resource_row;
@@ -109,70 +110,95 @@ fn needs_reclassification(stale: bool, configured: impl Fn(&str) -> bool) -> boo
         .any(configured)
 }
 
+fn prepare_portable(
+    config: &super::PortableConfig,
+    class: crate::data::RecordClass,
+) -> Result<PreparedRefresh, String> {
+    let snapshot = match super::portable::read_class(config, class) {
+        Ok(snapshot) => snapshot,
+        Err(error) => return Ok(PreparedRefresh::PortableRejected(error)),
+    };
+    let mut rows = Deployed::from_portable(snapshot.deployed);
+    if class != crate::data::RecordClass::Deployed {
+        rows.replace_rows(snapshot.selected_rows);
+        rows.class = class;
+    }
+    let mut estate = snapshot.estate;
+    if matches!(
+        class,
+        crate::data::RecordClass::All | crate::data::RecordClass::WithoutBenchmarks
+    ) {
+        estate.nodes = rows.shared_rows();
+        estate.excluded = 0;
+        estate.unclassified = 0;
+    }
+    Ok(PreparedRefresh::Reclassified(Box::new((
+        rows,
+        WorkerEvent::Estate {
+            estate,
+            error: None,
+        },
+    ))))
+}
+
 pub(super) async fn prepare_class(
     state: &WorkerState,
     class: crate::data::RecordClass,
 ) -> Result<PreparedRefresh, String> {
     if let WorkerSource::Portable { config } = &state.source {
-        let snapshot = match super::portable::read_class(config, class) {
-            Ok(snapshot) => snapshot,
-            Err(error) => return Ok(PreparedRefresh::PortableRejected(error)),
-        };
-        let mut rows = Deployed::from_portable(snapshot.deployed);
-        if class != crate::data::RecordClass::Deployed {
-            rows.replace_rows(snapshot.selected_rows);
-            rows.class = class;
-        }
-        let mut estate = snapshot.estate;
-        if matches!(
-            class,
-            crate::data::RecordClass::All | crate::data::RecordClass::WithoutBenchmarks
-        ) {
-            estate.nodes = rows.shared_rows();
-            estate.excluded = 0;
-            estate.unclassified = 0;
-        }
-        return Ok(PreparedRefresh::Reclassified(Box::new((
-            rows,
-            WorkerEvent::Estate {
-                estate,
-                error: None,
-            },
-        ))));
+        return prepare_portable(config, class);
     }
     let WorkerSource::Database(source) = &state.source else {
         return Err("inventory source is unavailable".to_owned());
     };
-    let timeouts = state.timeouts;
-    let timed_out = |limit: Duration| {
-        format!(
-            "inventory query timed out after {} seconds",
-            limit.as_secs()
-        )
+    prepare_database(source, state, class).await
+}
+
+fn query_timeout(limit: Duration) -> String {
+    format!(
+        "inventory query timed out after {} seconds",
+        limit.as_secs()
+    )
+}
+
+async fn open_refresh_snapshot(
+    source: &DatabaseWorkerSource,
+) -> Result<
+    (
+        DatabaseSnapshot,
+        Option<inventory_read::pg::SnapshotGeneration>,
+    ),
+    String,
+> {
+    let mut snapshot = source
+        .database
+        .snapshot()
+        .await
+        .map_err(|error| error.to_string())?;
+    let revision = match snapshot.cache_generation().await {
+        Ok(generation) => generation,
+        Err(_) => {
+            drop(snapshot);
+            snapshot = source
+                .database
+                .snapshot()
+                .await
+                .map_err(|error| error.to_string())?;
+            None
+        }
     };
+    Ok((snapshot, revision))
+}
+
+async fn prepare_database(
+    source: &DatabaseWorkerSource,
+    state: &WorkerState,
+    class: crate::data::RecordClass,
+) -> Result<PreparedRefresh, String> {
+    let timeouts = state.timeouts;
     let start = std::time::Instant::now();
-    let opened = tokio::time::timeout(timeouts.refresh, async {
-        let mut snapshot = source
-            .database
-            .snapshot()
-            .await
-            .map_err(|error| error.to_string())?;
-        let revision = match snapshot.cache_generation().await {
-            Ok(generation) => generation,
-            Err(_) => {
-                drop(snapshot);
-                snapshot = source
-                    .database
-                    .snapshot()
-                    .await
-                    .map_err(|e| e.to_string())?;
-                None
-            }
-        };
-        Ok::<_, String>((snapshot, revision))
-    })
-    .await;
-    let (mut snapshot, revision) = opened.map_err(|_| timed_out(timeouts.refresh))??;
+    let opened = tokio::time::timeout(timeouts.refresh, open_refresh_snapshot(source)).await;
+    let (mut snapshot, revision) = opened.map_err(|_| query_timeout(timeouts.refresh))??;
     let stale = needs_reclassification(
         state.deployed.class != class || state.deployed.is_stale(&revision),
         |key| std::env::var_os(key).is_some(),
@@ -198,10 +224,10 @@ pub(super) async fn prepare_class(
         }
     })
     .await;
-    let resolved_pass = pass.map_err(|_| timed_out(limit))??;
+    let resolved_pass = pass.map_err(|_| query_timeout(limit))??;
     tokio::time::timeout(timeouts.refresh, snapshot.finish())
         .await
-        .map_err(|_| timed_out(timeouts.refresh))?
+        .map_err(|_| query_timeout(timeouts.refresh))?
         .map_err(|error| error.to_string())?;
     Ok(resolved_pass)
 }
@@ -269,7 +295,9 @@ fn first_page(deployed: &Deployed, filter: &Filter) -> (Vec<Row>, u64, Option<us
         matching = matching.saturating_add(1);
         if rows.len() < PAGE_LIMIT {
             rows.push(row.clone());
-        } else if next.is_none() {
+            continue;
+        }
+        if next.is_none() {
             next = Some(source);
         }
     }
@@ -288,13 +316,14 @@ fn following_page(
         .unwrap_or(usize::MAX)
         .min(PAGE_LIMIT);
     for (current_source, row) in deployed.matching_indexed(filter, source) {
-        if rows.len() == page_size {
-            if remaining > u64::try_from(page_size).unwrap_or(u64::MAX) {
-                next = Some(current_source);
-            }
-            break;
+        if rows.len() != page_size {
+            rows.push(row.clone());
+            continue;
         }
-        rows.push(row.clone());
+        if remaining > u64::try_from(page_size).unwrap_or(u64::MAX) {
+            next = Some(current_source);
+        }
+        break;
     }
     (rows, next)
 }

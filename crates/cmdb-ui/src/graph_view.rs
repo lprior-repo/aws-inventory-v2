@@ -29,21 +29,8 @@ pub(crate) fn sync(
     let Some(table) = table_ref.borrow::<ResourceTable>() else {
         return;
     };
-    let selected = explored
-        .as_ref()
-        .and_then(|item_explored| item_explored.stack.clone())
-        .or_else(|| table.selected_key());
-    // Path and impact evidence replace the neighborhood, not just its drawing.
-    for id in [
-        ids!(map_filters),
-        ids!(explore_actions),
-        ids!(explore_bar),
-        ids!(map_gesture_hint),
-    ] {
-        ui.widget(cx, id).set_visible(cx, overlay.is_none());
-    }
-    ui.widget(cx, ids!(map_direction))
-        .set_text(cx, direction.label());
+    let selected = selected_key(&table, explored.as_ref());
+    sync_controls(ui, cx, direction, overlay.is_none());
     let mut filter_status = String::new();
     let neighborhood;
     let mut filtered = None;
@@ -60,88 +47,119 @@ pub(crate) fn sync(
                 direction,
                 &ui.text_input(cx, ids!(map_relation)).text(),
             );
-            if let Some(graph) = &filtered {
-                let count = graph
-                    .edges
-                    .iter()
-                    .filter(|edge| crate::explore::canvas::is_relationship(edge))
-                    .count();
-                let noun = if count == 1 { "edge" } else { "edges" };
-                filter_status = format!(" · showing {count} matching {noun}");
-            }
-            let status = if let Some(present_explored) = &explored {
-                crate::data::graph_display_status(
-                    present_explored.graph,
-                    present_explored.error,
-                    crate::data::GraphContext::Explored,
-                )
-            } else {
-                table.graph_status()
-            };
+            filter_status = matching_filter_status(filtered.as_ref());
+            let status = display_status(&table, explored.as_ref());
             (neighborhood.as_ref(), format!("{source} · {status}"))
         }
     };
     let show_tags = filtered.is_none();
-    let (back, dropped) = update_dag(
-        ui,
-        cx,
-        view,
+    let mut update = DagUpdate {
+        graph: view,
         filtered,
-        selected.as_deref(),
-        overlay.is_some(),
-        explored.as_ref(),
-    );
-    let mut text = label;
-    text.push_str(&filter_status);
+        selected: selected.as_deref(),
+        evidence: overlay.is_some(),
+        explored: explored.as_ref(),
+    };
+    let counts = update_dag(ui, cx, &mut update);
+    let text = graph_text(label, filter_status, view, show_tags, counts);
+    ui.label(cx, ids!(graph_counts)).set_text(cx, &text);
+}
+
+fn selected_key(table: &ResourceTable, explored: Option<&Explored<'_>>) -> Option<String> {
+    explored
+        .and_then(|item_explored| item_explored.stack.clone())
+        .or_else(|| table.selected_key())
+}
+
+fn sync_controls(
+    ui: &WidgetRef,
+    cx: &mut Cx,
+    direction: crate::map_filter::Direction,
+    neighborhood: bool,
+) {
+    for id in [
+        ids!(map_filters),
+        ids!(explore_actions),
+        ids!(explore_bar),
+        ids!(map_gesture_hint),
+    ] {
+        ui.widget(cx, id).set_visible(cx, neighborhood);
+    }
+    ui.widget(cx, ids!(map_direction))
+        .set_text(cx, direction.label());
+}
+
+fn graph_text(
+    mut label: String,
+    filter_status: String,
+    view: &Graph,
+    show_tags: bool,
+    (back, dropped): (usize, usize),
+) -> String {
+    label.push_str(&filter_status);
     if show_tags && let Some(affiliation) = view.tag_affiliations.first() {
-        text.push_str(&format!(
+        label.push_str(&format!(
             " · {} live tag affiliations · provenance: {}",
             view.tag_affiliations.len(),
             affiliation.provenance,
         ));
     }
     if back > 0 {
-        text.push_str(&format!(" · {back} back edges"));
+        label.push_str(&format!(" · {back} back edges"));
     }
     if dropped > 0 {
-        text.push_str(&format!(" · {dropped} truncated"));
+        label.push_str(&format!(" · {dropped} truncated"));
     }
-    ui.label(cx, ids!(graph_counts)).set_text(cx, &text);
+    label
 }
 
-fn update_dag(
-    ui: &WidgetRef,
-    cx: &mut Cx,
-    graph: &Graph,
-    filtered: Option<crate::data::FilteredGraph<'_>>,
-    selected: Option<&str>,
+fn matching_filter_status(filtered: Option<&crate::data::FilteredGraph<'_>>) -> String {
+    let Some(graph) = filtered else {
+        return String::new();
+    };
+    let count = graph
+        .edges
+        .iter()
+        .filter(|edge| crate::explore::canvas::is_relationship(edge))
+        .count();
+    let noun = if count == 1 { "edge" } else { "edges" };
+    format!(" · showing {count} matching {noun}")
+}
+
+fn display_status(table: &ResourceTable, explored: Option<&Explored<'_>>) -> String {
+    match explored {
+        Some(present_explored) => crate::data::graph_display_status(
+            present_explored.graph,
+            present_explored.error,
+            crate::data::GraphContext::Explored,
+        ),
+        None => table.graph_status(),
+    }
+}
+
+struct DagUpdate<'a> {
+    graph: &'a Graph,
+    filtered: Option<crate::data::FilteredGraph<'a>>,
+    selected: Option<&'a str>,
     evidence: bool,
-    explored: Option<&Explored<'_>>,
-) -> (usize, usize) {
+    explored: Option<&'a Explored<'a>>,
+}
+
+fn update_dag(ui: &WidgetRef, cx: &mut Cx, update: &mut DagUpdate<'_>) -> (usize, usize) {
     let dag_ref = ui.widget(cx, ids!(dag));
     let Some(mut dag) = dag_ref.borrow_mut::<DagView>() else {
         return (0, 0);
     };
-    if evidence {
-        dag.set_evidence(cx, graph);
-    } else if let Some(present_explored) = explored {
-        let marks = present_explored.marks.clone();
-        if let Some(view) = filtered {
-            dag.set_filtered_explored(cx, view, marks);
-        } else {
-            dag.set_explored(
-                cx,
-                present_explored.graph,
-                marks,
-                present_explored.keep_camera,
-            );
-        }
-    } else if let Some(view) = filtered {
+    if update.evidence {
+        dag.set_evidence(cx, update.graph);
+    } else if let Some(present_explored) = update.explored {
+        set_explored_graph(&mut dag, cx, present_explored, update.filtered.take());
+    } else if let Some(view) = update.filtered.take() {
         dag.set_filtered(cx, view);
     } else {
-        dag.set_graph(cx, graph);
+        dag.set_graph(cx, update.graph);
     }
-    if let Some(key) = selected {
+    if let Some(key) = update.selected {
         if !dag.select_id(cx, key) && dag.selected_id() != Some(key) {
             dag.clear_selection(cx);
         }
@@ -152,6 +170,20 @@ fn update_dag(
         dag.back_edge_count(),
         dag.dropped_nodes().saturating_add(dag.dropped_edges()),
     )
+}
+
+fn set_explored_graph(
+    dag: &mut DagView,
+    cx: &mut Cx,
+    explored: &Explored<'_>,
+    filtered: Option<crate::data::FilteredGraph<'_>>,
+) {
+    let marks = explored.marks.clone();
+    if let Some(view) = filtered {
+        dag.set_filtered_explored(cx, view, marks);
+    } else {
+        dag.set_explored(cx, explored.graph, marks, explored.keep_camera);
+    }
 }
 
 pub(crate) fn click_id(ui: &WidgetRef, cx: &mut Cx, actions: &Actions) -> Option<Option<String>> {

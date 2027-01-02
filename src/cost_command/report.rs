@@ -193,7 +193,7 @@ fn bump(
 
 fn append_categories(
     currency: String,
-    slots: [Sum; CATEGORY_COUNT],
+    slots: &[Sum; CATEGORY_COUNT],
     currencies: &mut BTreeMap<String, CurrencyReport>,
 ) {
     let entry = currencies.entry(currency).or_default();
@@ -201,7 +201,7 @@ fn append_categories(
         if sum.lines == 0 {
             continue;
         }
-        entry.categories.insert(name, sum);
+        entry.categories.insert(name, *sum);
     }
 }
 
@@ -223,14 +223,14 @@ fn add_categories(
         .ok_or_else(overflow)?;
     }
     for (currency, slots) in categories {
-        append_categories(currency, slots, currencies);
+        append_categories(currency, &slots, currencies);
     }
     Ok(())
 }
 
 fn accumulate_contribution(
     entry: &mut CurrencyReport,
-    line: Cur2Line<'_>,
+    line: &Cur2Line<'_>,
     rounded: &BTreeSet<usize>,
 ) -> Result<(), Refusal> {
     entry.total = add(entry.total, line.amount().scaled_units(), 1).ok_or_else(overflow)?;
@@ -254,7 +254,7 @@ pub fn build_report(
         let entry = currencies
             .entry(currency_name(line.currency()))
             .or_default();
-        accumulate_contribution(entry, line, rounded)?;
+        accumulate_contribution(entry, &line, rounded)?;
     }
     for total in ledger.accounts.accounts() {
         let entry = currencies
@@ -304,8 +304,8 @@ pub fn build_report(
 pub fn money_text(units: i128) -> String {
     const SCALE: u128 = 10_000_000_000;
     let magnitude = units.unsigned_abs();
-    let whole = magnitude.checked_div(SCALE).unwrap_or_default();
-    let fraction = magnitude.checked_rem(SCALE).unwrap_or_default();
+    let whole = magnitude / SCALE;
+    let fraction = magnitude % SCALE;
     let mut text = String::new();
     if units < 0 {
         text.push('-');

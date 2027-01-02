@@ -101,16 +101,18 @@ pub fn decide_comparison_gate(
     precision_matches: bool,
 ) -> ComparisonGate {
     if !currency_matches_scope {
-        ComparisonGate::CurrencyMismatch
-    } else if !scope_matches {
-        ComparisonGate::ScopeMismatch
-    } else if !ce_currency_matches {
-        ComparisonGate::CurrencyMismatch
-    } else if !precision_matches {
-        ComparisonGate::PrecisionMismatch
-    } else {
-        ComparisonGate::Comparable
+        return ComparisonGate::CurrencyMismatch;
     }
+    if !scope_matches {
+        return ComparisonGate::ScopeMismatch;
+    }
+    if !ce_currency_matches {
+        return ComparisonGate::CurrencyMismatch;
+    }
+    if !precision_matches {
+        return ComparisonGate::PrecisionMismatch;
+    }
+    ComparisonGate::Comparable
 }
 
 #[cfg(inventory_verus)]

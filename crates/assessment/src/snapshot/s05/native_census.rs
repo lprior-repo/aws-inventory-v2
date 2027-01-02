@@ -1,21 +1,20 @@
-use super::{EndpointEvidenceSet, Observation};
+use super::{EndpointEvidenceSet, Observation, OperationScope};
 
 impl<'a> EndpointEvidenceSet<'a> {
     pub(crate) fn operation_census<'query>(
         &'query self,
-        account: &'query str,
-        region: &'query str,
-        service: &'query str,
-        operation: &'query str,
-        sweep_id: &'query str,
+        operation_scope: &OperationScope<'query>,
     ) -> Option<impl Iterator<Item = &'a Observation> + Clone + 'query> {
-        let authority = self.native_authority.as_ref()?;
-        if !operation_scopes_complete(
-            authority,
-            self,
-            &(account, region, service, operation),
+        let OperationScope {
+            account,
+            region,
+            service,
+            operation,
             sweep_id,
-        ) {
+        } = *operation_scope;
+        let operation_key = (account, region, service, operation);
+        let authority = self.native_authority.as_ref()?;
+        if !operation_scopes_complete(authority, self, operation_scope) {
             return None;
         }
         Some(
@@ -23,17 +22,21 @@ impl<'a> EndpointEvidenceSet<'a> {
                 .retirement_members
                 .iter()
                 .filter_map(move |member| {
-                    let scope = usize::try_from(member.scope)
+                    let authority_scope = usize::try_from(member.scope)
                         .ok()
                         .and_then(|index| authority.scopes.get(index))?;
-                    let identity = super::super::s06::persisted_root_operation_identity(scope.key)?;
+                    let identity =
+                        super::super::s06::persisted_root_operation_identity(authority_scope.key)?;
                     if !super::super::s06::root_operation_identity_matches(
                         &identity,
-                        &(account, region, service, operation),
+                        &operation_key,
                     ) {
                         return None;
                     }
-                    let latest = scope.sweeps.iter().max_by_key(|sweep| sweep.sequence)?;
+                    let latest = authority_scope
+                        .sweeps
+                        .iter()
+                        .max_by_key(|sweep| sweep.sequence)?;
                     let index = usize::try_from(member.resource).ok()?;
                     let entry = self.entries.get(index)?;
                     (operation_sweep_is_complete(latest, sweep_id)
@@ -47,36 +50,33 @@ impl<'a> EndpointEvidenceSet<'a> {
         )
     }
 
-    pub(crate) fn operation_scope_is_complete(
-        &self,
-        account: &str,
-        region: &str,
-        service: &str,
-        operation: &str,
-        sweep_id: &str,
-    ) -> bool {
+    pub(crate) fn operation_scope_is_complete(&self, operation_scope: &OperationScope<'_>) -> bool {
         let Some(authority) = self.native_authority.as_ref() else {
             return false;
         };
-        operation_scopes_complete(
-            authority,
-            self,
-            &(account, region, service, operation),
-            sweep_id,
-        )
+        operation_scopes_complete(authority, self, operation_scope)
     }
 }
 
 fn operation_scopes_complete(
     authority: &super::super::s06::AuthoritySnapshot<'_>,
     evidence: &EndpointEvidenceSet<'_>,
-    operation_key: &(&str, &str, &str, &str),
-    sweep_id: &str,
+    operation_scope: &OperationScope<'_>,
 ) -> bool {
+    let OperationScope {
+        account,
+        region,
+        service,
+        operation,
+        sweep_id,
+    } = *operation_scope;
+    let operation_key = (account, region, service, operation);
     let mut found = false;
-    for (ordinal, scope) in authority.scopes.iter().enumerate() {
-        if !super::super::s06::persisted_root_operation_identity(scope.key).is_some_and(
-            |identity| super::super::s06::root_operation_identity_matches(&identity, operation_key),
+    for (ordinal, authority_scope) in authority.scopes.iter().enumerate() {
+        if !super::super::s06::persisted_root_operation_identity(authority_scope.key).is_some_and(
+            |identity| {
+                super::super::s06::root_operation_identity_matches(&identity, &operation_key)
+            },
         ) {
             continue;
         }
@@ -84,7 +84,11 @@ fn operation_scopes_complete(
         let Ok(scope_index) = u32::try_from(ordinal) else {
             return false;
         };
-        let Some(latest) = scope.sweeps.iter().max_by_key(|sweep| sweep.sequence) else {
+        let Some(latest) = authority_scope
+            .sweeps
+            .iter()
+            .max_by_key(|sweep| sweep.sequence)
+        else {
             return false;
         };
         if !operation_scope_members_complete(
@@ -92,7 +96,7 @@ fn operation_scopes_complete(
             evidence,
             scope_index,
             &(latest, sweep_id),
-            &(operation_key.0, operation_key.1),
+            &(account, region),
         ) {
             return false;
         }

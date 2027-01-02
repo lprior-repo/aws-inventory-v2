@@ -20,13 +20,15 @@ use inventory_assessment::evidence::fact::{
     ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
+use inventory_assessment::report::csv::savings::{BillingPeriod, SavingsInputError};
 use inventory_assessment::waste::wdynamodb03::{
-    BillingMode, CheckId, Disposition, DynamoDbBinding, DynamoDbEvidence, DynamoDbInput,
-    DynamoDbRates, DynamoDbRequest, EconomicEffect, EconomicUnit, FindingClass,
-    NoEconomicClaimReason, QuoteSource, SavingsOutcome, assess_dynamodb, recommendations,
+    BillingMode, CheckId, Disposition, DynamoDbAssessment, DynamoDbBinding, DynamoDbEvidence,
+    DynamoDbInput, DynamoDbRates, DynamoDbRequest, EconomicEffect, EconomicUnit, FindingClass,
+    NoEconomicClaimReason, QuoteSource, SavingsOutcome, SavingsRecommendation, assess_dynamodb,
+    priced_amount_text, recommendations, savings_input,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -99,22 +101,24 @@ fn table_key(account: &str) -> Result<ResourceKey, Box<dyn Error>> {
 
 fn table_finding(check: CheckId, key: &ResourceKey) -> Result<Finding, Box<dyn Error>> {
     let scope = format!("aws/{}", key.account.as_str());
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
     Ok(Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        TABLE.as_bytes(),
-        SOURCE.as_bytes(),
-        EvidenceReference::from_bytes([41; 32]),
-        PERIOD,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: TABLE.as_bytes(),
+            evidence_source: SOURCE.as_bytes(),
+            evidence_reference: EvidenceReference::from_bytes([41; 32]),
+            period: PERIOD,
+            envelope,
+        },
     )?)
 }
 
@@ -130,6 +134,212 @@ fn table_input(check: CheckId, key: &ResourceKey, finding: &Finding) -> DynamoDb
         check,
         evidence: evidence(),
     }
+}
+
+fn waste_view<'data>(
+    findings: &[&'data Finding],
+    keys: &[&'data ResourceKey],
+) -> Result<AssessmentView<'data>, Box<dyn Error>> {
+    let coverage = keys
+        .iter()
+        .map(|key| {
+            ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE.as_bytes())
+        })
+        .collect::<Vec<_>>();
+    let source_links = keys
+        .iter()
+        .map(|key| (*key, SOURCE.as_bytes()))
+        .collect::<Vec<_>>();
+    let bindings = findings
+        .iter()
+        .zip(keys.iter())
+        .map(|(finding, key)| FindingResourceBinding::new(finding, key))
+        .collect::<Vec<_>>();
+    let eligible = u32::try_from(keys.len())?;
+    let section = SectionInput {
+        id: "dynamodb-waste",
+        status: SectionStatus::Complete,
+        findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible,
+            observed: eligible,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &source_links,
+        scope_explanations: &[],
+        observed_at_ms: OBSERVED_AT_MS,
+    };
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(section, &bindings)?;
+    Ok(builder.finish())
+}
+
+fn priced_assessment(
+    view: &AssessmentView<'_>,
+    check: CheckId,
+    key: &ResourceKey,
+    finding: &Finding,
+) -> DynamoDbAssessment {
+    let input = table_input(check, key, finding);
+    assess_dynamodb(
+        view,
+        &DynamoDbRequest {
+            inputs: vec![input],
+            rates: DynamoDbRates::unresolved(),
+        },
+    )
+}
+
+fn assert_priced_savings_input(
+    view: &AssessmentView<'_>,
+    assessment: &DynamoDbAssessment,
+    recommendation: &SavingsRecommendation<'_>,
+) -> Result<String, Box<dyn Error>> {
+    let amount = priced_amount_text(recommendation).ok_or("expected priced amount")?;
+    let input = savings_input(
+        view,
+        assessment,
+        recommendation,
+        Some(&amount),
+        "USD",
+        BillingPeriod::Monthly,
+    )?
+    .ok_or("expected USD monthly savings input")?;
+    assert_eq!(
+        input.amount().map(|value| value.as_str()),
+        Some(amount.as_str())
+    );
+    assert_eq!(input.currency().as_str(), "USD");
+    assert_eq!(input.billing_period(), BillingPeriod::Monthly);
+    Ok(amount)
+}
+
+fn assert_invalid_currency_precedes_period(
+    view: &AssessmentView<'_>,
+    assessment: &DynamoDbAssessment,
+    recommendation: &SavingsRecommendation<'_>,
+    amount: &str,
+) {
+    assert!(matches!(
+        savings_input(
+            view,
+            assessment,
+            recommendation,
+            Some(amount),
+            "EUR",
+            BillingPeriod::Monthly
+        ),
+        Err(SavingsInputError::InvalidCurrency)
+    ));
+    assert!(matches!(
+        savings_input(
+            view,
+            assessment,
+            recommendation,
+            Some(amount),
+            "EUR",
+            BillingPeriod::Annual
+        ),
+        Err(SavingsInputError::InvalidCurrency)
+    ));
+    assert!(matches!(
+        savings_input(
+            view,
+            assessment,
+            recommendation,
+            Some("3.00"),
+            "EUR",
+            BillingPeriod::Annual
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    ));
+}
+
+fn assert_unsupported_periods(
+    view: &AssessmentView<'_>,
+    assessment: &DynamoDbAssessment,
+    recommendation: &SavingsRecommendation<'_>,
+    amount: &str,
+) {
+    for period in [
+        BillingPeriod::Hourly,
+        BillingPeriod::Daily,
+        BillingPeriod::Weekly,
+        BillingPeriod::Quarterly,
+        BillingPeriod::Annual,
+    ] {
+        assert!(matches!(
+            savings_input(
+                view,
+                assessment,
+                recommendation,
+                Some(amount),
+                "USD",
+                period
+            ),
+            Err(SavingsInputError::InvalidAmount)
+        ));
+    }
+}
+
+#[test]
+fn priced_savings_input_uses_real_public_recommendation_path() -> Result<(), Box<dyn Error>> {
+    let check = CheckId::ProvisionedVsOnDemand;
+    let key = table_key("123456789012")?;
+    let finding = table_finding(check, &key)?;
+    let view = waste_view(&[&finding], &[&key])?;
+    let assessment = priced_assessment(&view, check, &key, &finding);
+    let recommendations = recommendations(&view, &assessment);
+    let [recommendation] = recommendations.as_slice() else {
+        return Err("expected one priced recommendation".into());
+    };
+    let amount = assert_priced_savings_input(&view, &assessment, recommendation)?;
+    assert_invalid_currency_precedes_period(&view, &assessment, recommendation, &amount);
+    assert_unsupported_periods(&view, &assessment, recommendation, &amount);
+    Ok(())
+}
+
+#[test]
+fn unpriced_recommendation_has_no_savings_input() -> Result<(), Box<dyn Error>> {
+    let check = CheckId::ProvisionedVsOnDemand;
+    let key = table_key("123456789012")?;
+    let finding = table_finding(check, &key)?;
+    let view = waste_view(&[&finding], &[&key])?;
+    let mut input = table_input(check, &key, &finding);
+    input.evidence.provisioned_quote_usd_micros = None;
+    let assessment = assess_dynamodb(
+        &view,
+        &DynamoDbRequest {
+            inputs: vec![input],
+            rates: DynamoDbRates::unresolved(),
+        },
+    );
+    let recommendations = recommendations(&view, &assessment);
+    let [recommendation] = recommendations.as_slice() else {
+        return Err("expected one unpriced recommendation".into());
+    };
+    assert!(matches!(
+        recommendation.outcome,
+        SavingsOutcome::NotPriced(_)
+    ));
+    assert!(
+        savings_input(
+            &view,
+            &assessment,
+            recommendation,
+            None,
+            "EUR",
+            BillingPeriod::Annual,
+        )?
+        .is_none()
+    );
+    Ok(())
 }
 
 #[test]
@@ -205,6 +415,9 @@ fn same_local_table_name_in_distinct_accounts_keeps_full_resource_bindings()
             return Err("expected one recommendation per account binding".into());
         };
         assert!(recommendation.finding.finding() == finding);
+        let amount = assert_priced_savings_input(&view, &assessment, recommendation)?;
+        assert_invalid_currency_precedes_period(&view, &assessment, recommendation, &amount);
+        assert_unsupported_periods(&view, &assessment, recommendation, &amount);
         assert_eq!(
             recommendation.outcome,
             SavingsOutcome::Priced {

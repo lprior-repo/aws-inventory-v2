@@ -9,35 +9,42 @@ pub(super) async fn publish(
     text: String,
     receipt: Option<String>,
 ) -> Result<(), ProbeError> {
-    tokio::task::spawn_blocking(move || {
-        refuse_symlink(&report)?;
-        if let Some(contents) = receipt {
-            let path = receipt_path(&report);
-            refuse_symlink(&path).map_err(|source| ProbeError::Receipt {
-                path: path.clone(),
-                source,
-            })?;
-            let staged = stage(&report, &text)?;
-            let receipt_file = write(&path, &contents).map_err(|source| ProbeError::Receipt {
-                path: path.clone(),
-                source,
-            })?;
-            if let Err(error) = staged.persist(&report) {
-                let owned = same_file::Handle::from_file(receipt_file)?;
-                if same_file::Handle::from_path(&path).is_ok_and(|current| current == owned) {
-                    std::fs::remove_file(&path)?;
-                }
-                return Err(error.error.into());
-            }
-            print!("{contents}");
-        } else {
-            stage(&report, &text)?
-                .persist(&report)
-                .map_err(|error| error.error)?;
-        }
-        Ok(())
+    tokio::task::spawn_blocking(move || match receipt {
+        Some(contents) => publish_with_receipt(&report, &text, &contents),
+        None => publish_without_receipt(&report, &text),
     })
     .await?
+}
+
+fn publish_with_receipt(report: &Path, text: &str, contents: &str) -> Result<(), ProbeError> {
+    refuse_symlink(report)?;
+    let path = receipt_path(report);
+    refuse_symlink(&path).map_err(|source| ProbeError::Receipt {
+        path: path.clone(),
+        source,
+    })?;
+    let staged = stage(report, text)?;
+    let receipt_file = write(&path, contents).map_err(|source| ProbeError::Receipt {
+        path: path.clone(),
+        source,
+    })?;
+    if let Err(error) = staged.persist(report) {
+        let owned = same_file::Handle::from_file(receipt_file)?;
+        if same_file::Handle::from_path(&path).is_ok_and(|current| current == owned) {
+            std::fs::remove_file(&path)?;
+        }
+        return Err(error.error.into());
+    }
+    print!("{contents}");
+    Ok(())
+}
+
+fn publish_without_receipt(report: &Path, text: &str) -> Result<(), ProbeError> {
+    refuse_symlink(report)?;
+    stage(report, text)?
+        .persist(report)
+        .map_err(|error| error.error)?;
+    Ok(())
 }
 
 fn receipt_path(report: &Path) -> PathBuf {

@@ -52,7 +52,7 @@ service_policy! { "cloudwatch-logs";
             }),
         ("GetLogEvents", denied(DenyReason::Content)),
         ("ListAnomalies", denied(DenyReason::Content)),
-        ("ListIntegrations", key_query_cursor("integrationSummaries", &["integrationName"], Paginator::None, &["integrationName"], None, &None)?),
+        ("ListIntegrations", key_query_cursor("integrationSummaries", &["integrationName"], Paginator::None, &["integrationName"], key_query_options(None, &None))?),
         arn_listing("ListLogAnomalyDetectors", "anomalyDetectors", "anomalyDetectorArn", "nextToken")?,
         arn_listing("ListLogGroups", "logGroups", "logGroupArn", "nextToken")?,
         arn_listing("ListScheduledQueries", "scheduledQueries", "scheduledQueryArn", "nextToken")?,

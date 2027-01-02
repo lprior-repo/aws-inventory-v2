@@ -116,6 +116,127 @@ fn classification_reproducible(
     classify(check.check_id(), *evidence, threshold) == classification
 }
 
+struct SectionProjections<'a> {
+    findings: Vec<&'a Finding>,
+    resource_coverage: Vec<ResourceCoverageEvidence<'a>>,
+    links: Vec<(&'a ResourceKey, &'a [u8])>,
+    bindings: Vec<FindingResourceBinding<'a>>,
+    has_unknown: bool,
+    all_unknown: bool,
+    observed_at_ms: u64,
+}
+
+fn project_section(
+    section: &ContainersSection,
+) -> Result<SectionProjections<'_>, ContainersIntakeError> {
+    let findings = section
+        .current
+        .iter()
+        .map(|item| &item.finding)
+        .collect::<Vec<_>>();
+    let resource_coverage = section
+        .coverage
+        .iter()
+        .map(|item| {
+            ResourceCoverageEvidence::new(
+                &item.resource,
+                if item.unknown {
+                    Eligibility::Unknown
+                } else {
+                    Eligibility::Eligible
+                },
+                !item.unknown,
+                &item.evidence_source,
+            )
+        })
+        .collect::<Vec<_>>();
+    let links = section
+        .coverage
+        .iter()
+        .map(|item| (&item.resource, item.evidence_source.as_slice()))
+        .collect::<Vec<_>>();
+    let bindings = section
+        .current
+        .iter()
+        .map(|item| FindingResourceBinding::new(&item.finding, &item.resource))
+        .collect::<Vec<_>>();
+    let has_unknown = section.coverage.iter().any(|item| item.unknown);
+    let all_unknown = section.coverage.iter().all(|item| item.unknown);
+    let observed_at_ms = section
+        .coverage
+        .iter()
+        .map(|item| item.observed_at_ms)
+        .max()
+        .ok_or(ContainersIntakeError::InternalState)?;
+    Ok(SectionProjections {
+        findings,
+        resource_coverage,
+        links,
+        bindings,
+        has_unknown,
+        all_unknown,
+        observed_at_ms,
+    })
+}
+
+fn section_status(projections: &SectionProjections<'_>) -> SectionStatus {
+    if projections.all_unknown {
+        SectionStatus::Unavailable
+    } else if projections.has_unknown || !projections.findings.is_empty() {
+        SectionStatus::Partial
+    } else {
+        SectionStatus::Complete
+    }
+}
+
+fn eligible_denominator(
+    projections: &SectionProjections<'_>,
+    coverage_len: usize,
+) -> Result<ResourceDenominator, ContainersIntakeError> {
+    if projections.has_unknown {
+        return Ok(ResourceDenominator::Unknown);
+    }
+    let count = u32::try_from(coverage_len).map_err(|_| ViewError::InvalidDenominator)?;
+    Ok(ResourceDenominator::Known {
+        eligible: count,
+        observed: count,
+    })
+}
+
+fn default_denominator(projections: &SectionProjections<'_>) -> ResourceDenominator {
+    if projections.has_unknown {
+        ResourceDenominator::Unknown
+    } else {
+        ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        }
+    }
+}
+
+fn add_section_view<'a>(
+    builder: &mut ViewBuilder<'a>,
+    section: &'a ContainersSection,
+) -> Result<(), ContainersIntakeError> {
+    let projections = project_section(section)?;
+    let eligible_resources = eligible_denominator(&projections, section.coverage.len())?;
+    let input = SectionInput {
+        id: section.id.as_str(),
+        status: section_status(&projections),
+        findings: &projections.findings,
+        eligible_resources,
+        default_resources: default_denominator(&projections),
+        resource_coverage: &projections.resource_coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &projections.links,
+        scope_explanations: &[],
+        observed_at_ms: projections.observed_at_ms,
+    };
+    builder.add_section_with_finding_resources(input, &projections.bindings)?;
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContainersIntakeOutcome {
     Published,
@@ -183,82 +304,7 @@ impl ContainersIntake {
             if section.coverage.is_empty() {
                 continue;
             }
-            let findings = section
-                .current
-                .iter()
-                .map(|item| &item.finding)
-                .collect::<Vec<_>>();
-            let resource_coverage = section
-                .coverage
-                .iter()
-                .map(|item| {
-                    ResourceCoverageEvidence::new(
-                        &item.resource,
-                        if item.unknown {
-                            Eligibility::Unknown
-                        } else {
-                            Eligibility::Eligible
-                        },
-                        !item.unknown,
-                        &item.evidence_source,
-                    )
-                })
-                .collect::<Vec<_>>();
-            let links = section
-                .coverage
-                .iter()
-                .map(|item| (&item.resource, item.evidence_source.as_slice()))
-                .collect::<Vec<_>>();
-            let bindings = section
-                .current
-                .iter()
-                .map(|item| FindingResourceBinding::new(&item.finding, &item.resource))
-                .collect::<Vec<_>>();
-            let has_unknown = section.coverage.iter().any(|item| item.unknown);
-            let all_unknown = section.coverage.iter().all(|item| item.unknown);
-            let observed_at_ms = section
-                .coverage
-                .iter()
-                .map(|item| item.observed_at_ms)
-                .max()
-                .ok_or(ContainersIntakeError::InternalState)?;
-            let eligible_resources = if has_unknown {
-                ResourceDenominator::Unknown
-            } else {
-                let count = u32::try_from(section.coverage.len())
-                    .map_err(|_| ViewError::InvalidDenominator)?;
-                ResourceDenominator::Known {
-                    eligible: count,
-                    observed: count,
-                }
-            };
-            let input = SectionInput {
-                id: section.id.as_str(),
-                status: if all_unknown {
-                    SectionStatus::Unavailable
-                } else if has_unknown || !findings.is_empty() {
-                    SectionStatus::Partial
-                } else {
-                    SectionStatus::Complete
-                },
-                findings: &findings,
-                eligible_resources,
-                default_resources: if has_unknown {
-                    ResourceDenominator::Unknown
-                } else {
-                    ResourceDenominator::Known {
-                        eligible: 0,
-                        observed: 0,
-                    }
-                },
-                resource_coverage: &resource_coverage,
-                expected_scopes: ScopeDenominator::Known { expected: 0 },
-                scope_outcomes: &[],
-                source_links: &links,
-                scope_explanations: &[],
-                observed_at_ms,
-            };
-            builder.add_section_with_finding_resources(input, &bindings)?;
+            add_section_view(&mut builder, section)?;
         }
         Ok(builder)
     }

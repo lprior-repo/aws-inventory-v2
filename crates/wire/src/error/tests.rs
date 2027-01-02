@@ -108,7 +108,7 @@ fn judge(service: &ServiceIr, reply: &Reply<'_>) -> TestResult<Verdict> {
 fn coded(service: &ServiceIr, reply: &Reply<'_>) -> TestResult<Coded> {
     match judge(service, reply)? {
         Verdict::Service { meta, retry } => Ok((
-            meta.code().unwrap_or_default().to_owned(),
+            meta.code().map_or_else(String::new, str::to_owned),
             meta.message().map(str::to_owned),
             retry,
         )),

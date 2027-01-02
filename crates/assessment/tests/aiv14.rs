@@ -21,7 +21,9 @@ use inventory_assessment::maps::layout::{Layout, layout_graph};
 use inventory_assessment::maps::scene::{
     ExportScene, prepare_aggregated_scene, prepare_published_aggregated_scene, prepare_scene,
 };
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, ResourceKey};
 
@@ -74,9 +76,7 @@ fn ambiguous_candidate_edge<'a>(
     candidate_b: Endpoint<'a>,
 ) -> Result<ReferenceOutcome<'a>, Box<dyn std::error::Error>> {
     let target = Reference::new(
-        "123456789012",
-        target_region,
-        "aws::s3::bucket",
+        &ReferenceScope::new("123456789012", target_region, "aws::s3::bucket"),
         RelationTargetMode::SelectedFields,
         &[101],
         "selected-value",
@@ -125,12 +125,10 @@ fn ambiguous_candidate_edge<'a>(
     Ok(fixture_context(
         ReferenceOutcome::ambiguous_with_evidence(
             from,
-            "links",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("links", EdgeSource::ReviewedRule),
             target,
             &[candidate_a, candidate_b],
-            &evidence,
-            &["proof-a", "proof-b"],
+            &(&evidence, &["proof-a", "proof-b"]),
         ),
         "ambiguous claim validation",
     )?)
@@ -142,9 +140,7 @@ fn compound_canonical_component_edge<'a>(
     target_id: &'a str,
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     let target = Reference::new(
-        "123456789012",
-        target_region,
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", target_region, "aws::ec2::instance"),
         RelationTargetMode::BoundContextFields,
         &[101],
         "selector-value",
@@ -159,8 +155,7 @@ fn compound_canonical_component_edge<'a>(
     ])?;
     ReferenceOutcome::unresolved(
         from,
-        "links",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("links", EdgeSource::ReviewedRule),
         target,
         &["instance-id"],
     )
@@ -190,9 +185,7 @@ fn unresolved_edge_with_candidates<'a>(
     candidate_kinds: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     let target = Reference::new(
-        target_account,
-        target_region,
-        target_kind,
+        &ReferenceScope::new(target_account, target_region, target_kind),
         RelationTargetMode::SelectedFields,
         &[101],
         "selector-value",
@@ -207,8 +200,7 @@ fn unresolved_edge_with_candidates<'a>(
     ])?;
     ReferenceOutcome::unresolved(
         from,
-        "links",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("links", EdgeSource::ReviewedRule),
         target,
         &["instance-id"],
     )
@@ -222,9 +214,7 @@ fn unresolved_edge_in_scope<'a>(
     target_id: &'a str,
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     let target = Reference::new(
-        target_account,
-        target_region,
-        target_kind,
+        &ReferenceScope::new(target_account, target_region, target_kind),
         RelationTargetMode::CanonicalId,
         &[],
         target_id,
@@ -232,8 +222,7 @@ fn unresolved_edge_in_scope<'a>(
     )?;
     ReferenceOutcome::unresolved(
         from,
-        "links",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("links", EdgeSource::ReviewedRule),
         target,
         &["instance-id"],
     )
@@ -244,9 +233,7 @@ fn resolved_edge<'a>(
     to: Endpoint<'a>,
 ) -> Result<ReferenceOutcome<'a>, Box<dyn std::error::Error>> {
     let target = Reference::new(
-        from.account(),
-        from.region(),
-        from.kind(),
+        &ReferenceScope::new(from.account(), from.region(), from.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         to.id(),
@@ -1062,9 +1049,11 @@ fn verified_incoming_target_projects_to_aggregate_without_becoming_unresolved()
     let source = endpoint_for_key(&source_key)?;
     let target = endpoint_for_key(&second)?;
     let reference = Reference::new(
-        second.account.as_str(),
-        second.region.as_str(),
-        second.kind.as_str(),
+        &ReferenceScope::new(
+            second.account.as_str(),
+            second.region.as_str(),
+            second.kind.as_str(),
+        ),
         RelationTargetMode::CanonicalId,
         &[],
         second.id.as_str(),

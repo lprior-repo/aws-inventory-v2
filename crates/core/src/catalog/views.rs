@@ -111,7 +111,7 @@ impl<'a> Service<'a> {
         )
     }
     pub fn field_name(self, id: crate::record::FieldId) -> Result<&'a str, CatalogError> {
-        field_name(self.field_names, self.field_offsets, id)
+        wire::field_name(self.field_names, self.field_offsets, id)
     }
 
     pub fn protocols(
@@ -130,7 +130,7 @@ impl<'a> Service<'a> {
         self,
     ) -> Result<impl Iterator<Item = Result<Operation<'a>, CatalogError>>, CatalogError> {
         Ok(list(self.map, CatalogKey::Operations)?
-            .iter()?
+            .try_iter()?
             .map(move |value| Ok(Operation::new(map_value(&value?)?, self.shape_count))))
     }
 
@@ -143,7 +143,7 @@ impl<'a> Service<'a> {
         self,
     ) -> Result<impl Iterator<Item = Result<Shape<'a>, CatalogError>>, CatalogError> {
         Ok(list(self.map, CatalogKey::Shapes)?
-            .iter()?
+            .try_iter()?
             .map(move |value| {
                 Shape::new(
                     map_value(&value?)?,
@@ -275,7 +275,7 @@ pub(super) fn texts(
     list: ListRef<'_>,
 ) -> Result<impl Iterator<Item = Result<&str, CatalogError>>, CatalogError> {
     Ok(list
-        .iter()?
+        .try_iter()?
         .map(|value| value?.as_text().ok_or(CatalogError::Reference)))
 }
 
@@ -307,7 +307,7 @@ pub(super) fn optional_list(
 > {
     match map.get_field(key.field()?)? {
         None => Ok(None),
-        Some(ValueRef::List(value)) => Ok(Some(value.iter()?)),
+        Some(ValueRef::List(value)) => Ok(Some(value.try_iter()?)),
         _ => Err(CatalogError::Field(key)),
     }
 }

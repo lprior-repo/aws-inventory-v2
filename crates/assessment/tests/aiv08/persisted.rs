@@ -8,7 +8,8 @@ use inventory_assessment::snapshot::s02::{
 use inventory_assessment::snapshot::s03::{ObservationHistory, ResourceIdentity};
 use inventory_assessment::snapshot::s04::TagHistory;
 use inventory_assessment::snapshot::s05::{
-    EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ReferenceSection,
+    EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ReferenceScope,
+    ReferenceSection,
 };
 use inventory_assessment::snapshot::s06::{
     AuthorityScope, AuthoritySnapshot, RecordOutcome, ResourceScope, SweepEvidence, SweepOutcome,
@@ -317,9 +318,7 @@ fn persisted_inventory_without_catalog_trigger_enumerator_never_claims_complete_
         reference_records::observation_for_endpoint(
             first,
             &Reference::new(
-                ACCOUNT,
-                REGION,
-                FUNCTION_KIND,
+                &ReferenceScope::new(ACCOUNT, REGION, FUNCTION_KIND),
                 RelationTargetMode::CanonicalId,
                 &[],
                 first.id(),
@@ -329,9 +328,7 @@ fn persisted_inventory_without_catalog_trigger_enumerator_never_claims_complete_
         reference_records::observation_for_endpoint(
             second,
             &Reference::new(
-                ACCOUNT,
-                REGION,
-                FUNCTION_KIND,
+                &ReferenceScope::new(ACCOUNT, REGION, FUNCTION_KIND),
                 RelationTargetMode::CanonicalId,
                 &[],
                 second.id(),

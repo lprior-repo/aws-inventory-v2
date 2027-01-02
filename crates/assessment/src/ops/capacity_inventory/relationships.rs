@@ -102,6 +102,12 @@ pub(super) struct Membership {
     provenance: EdgeSource,
 }
 
+struct MembershipOutput<'a> {
+    memberships: &'a mut Vec<Membership>,
+    unresolved: &'a mut Vec<UnresolvedCapacity>,
+    issues: &'a mut Vec<TotalIssue>,
+}
+
 pub(super) fn collect_memberships(
     resources: &[CapacityResource],
     index: &EdgeIndex<'_, '_, '_>,
@@ -117,6 +123,11 @@ pub(super) fn collect_memberships(
             .checked_mul(2)
             .ok_or(CapacityInventoryError::InputLimitExceeded)?,
     )?;
+    let mut output = MembershipOutput {
+        memberships: &mut memberships,
+        unresolved,
+        issues,
+    };
     for resource in resources {
         let source = super::endpoint(&resource.key)?;
         for outcome in index.forward(source) {
@@ -126,9 +137,7 @@ pub(super) fn collect_memberships(
                     outcome,
                     index,
                     CapacityDirection::Outgoing,
-                    &mut memberships,
-                    unresolved,
-                    issues,
+                    &mut output,
                 )?;
             }
         }
@@ -140,9 +149,7 @@ pub(super) fn collect_memberships(
                     outcome,
                     index,
                     CapacityDirection::Incoming,
-                    &mut memberships,
-                    unresolved,
-                    issues,
+                    &mut output,
                 )?;
             }
         }
@@ -164,20 +171,20 @@ fn append_membership_or_unresolved(
     outcome: &ReferenceOutcome<'_>,
     index: &EdgeIndex<'_, '_, '_>,
     direction: CapacityDirection,
-    memberships: &mut Vec<Membership>,
-    unresolved: &mut Vec<UnresolvedCapacity>,
-    issues: &mut Vec<TotalIssue>,
+    output: &mut MembershipOutput<'_>,
 ) -> Result<(), CapacityInventoryError> {
     if let Some(edge) = outcome.edge() {
         if edge.provenance() == EdgeSource::InferredExact {
-            unresolved.push(UnresolvedCapacity {
+            output.unresolved.push(UnresolvedCapacity {
                 resource: resource.key.clone(),
                 unit: Some(resource.unit),
                 reason: CapacityUnknownReason::InferredRelationship,
                 relation: Relation::parse(outcome.relation()).ok(),
                 resolution: Some(outcome.resolution()),
             });
-            issues.push(total_issue(&resource.key, resource.unit));
+            output
+                .issues
+                .push(total_issue(&resource.key, resource.unit));
             return Ok(());
         }
         let resource_scope = index
@@ -189,11 +196,13 @@ fn append_membership_or_unresolved(
             || from_scope != ScopeState::Complete
             || to_scope != ScopeState::Complete
         {
-            issues.push(total_issue(&resource.key, resource.unit));
+            output
+                .issues
+                .push(total_issue(&resource.key, resource.unit));
         }
-        append_verified_membership(resource, &edge, direction, memberships, unresolved, issues)?;
+        append_verified_membership(resource, &edge, direction, output)?;
     } else {
-        append_unresolved_claim(resource, outcome, unresolved, issues);
+        append_unresolved_claim(resource, outcome, output);
     }
     Ok(())
 }
@@ -202,9 +211,7 @@ fn append_verified_membership(
     resource: &CapacityResource,
     edge: &EvidenceEdge<'_>,
     direction: CapacityDirection,
-    memberships: &mut Vec<Membership>,
-    unresolved: &mut Vec<UnresolvedCapacity>,
-    issues: &mut Vec<TotalIssue>,
+    output: &mut MembershipOutput<'_>,
 ) -> Result<(), CapacityInventoryError> {
     let from = edge
         .from()
@@ -218,14 +225,16 @@ fn append_verified_membership(
     let relation = match Relation::parse(edge.relation()) {
         Ok(relation) => relation,
         Err(_) => {
-            unresolved.push(UnresolvedCapacity {
+            output.unresolved.push(UnresolvedCapacity {
                 resource: resource.key.clone(),
                 unit: Some(resource.unit),
                 reason: CapacityUnknownReason::InvalidRelationship,
                 relation: None,
                 resolution: Some(ResolutionStatus::VerifiedResolved),
             });
-            issues.push(total_issue(&resource.key, resource.unit));
+            output
+                .issues
+                .push(total_issue(&resource.key, resource.unit));
             return Ok(());
         }
     };
@@ -233,18 +242,20 @@ fn append_verified_membership(
         CapacityDirection::Outgoing if from == resource.key => to,
         CapacityDirection::Incoming if to == resource.key => from,
         CapacityDirection::Outgoing | CapacityDirection::Incoming => {
-            unresolved.push(UnresolvedCapacity {
+            output.unresolved.push(UnresolvedCapacity {
                 resource: resource.key.clone(),
                 unit: Some(resource.unit),
                 reason: CapacityUnknownReason::InvalidRelationship,
                 relation: Some(relation),
                 resolution: Some(ResolutionStatus::VerifiedResolved),
             });
-            issues.push(total_issue(&resource.key, resource.unit));
+            output
+                .issues
+                .push(total_issue(&resource.key, resource.unit));
             return Ok(());
         }
     };
-    memberships.push(Membership {
+    output.memberships.push(Membership {
         resource: resource.key.clone(),
         related,
         unit: resource.unit,
@@ -266,8 +277,7 @@ fn claimed_target_contains(outcome: &ReferenceOutcome<'_>, endpoint: &Endpoint<'
 fn append_unresolved_claim(
     resource: &CapacityResource,
     outcome: &ReferenceOutcome<'_>,
-    unresolved: &mut Vec<UnresolvedCapacity>,
-    issues: &mut Vec<TotalIssue>,
+    output: &mut MembershipOutput<'_>,
 ) {
     let resolution = outcome.resolution();
     let reason = match resolution {
@@ -276,14 +286,16 @@ fn append_unresolved_claim(
         ResolutionStatus::VerifiedAmbiguous => CapacityUnknownReason::AmbiguousRelationship,
         ResolutionStatus::VerifiedResolved => CapacityUnknownReason::UnverifiedRelationship,
     };
-    unresolved.push(UnresolvedCapacity {
+    output.unresolved.push(UnresolvedCapacity {
         resource: resource.key.clone(),
         unit: Some(resource.unit),
         reason,
         relation: Relation::parse(outcome.relation()).ok(),
         resolution: Some(resolution),
     });
-    issues.push(total_issue(&resource.key, resource.unit));
+    output
+        .issues
+        .push(total_issue(&resource.key, resource.unit));
 }
 
 pub(super) fn build_relationship_coverage(

@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 verus! {
 pub open spec fn receipt(len:u8,a:u8,b:u8,c:u8) -> (u8,u8) {
@@ -18,20 +19,31 @@ pub fn join(len:u8,a:u8,b:u8,c:u8) -> (out:(u8,u8))
 }
 }
 
-fn record(len: u8, a: u8, b: u8, c: u8) {
+fn record(len: u8, a: u8, b: u8, c: u8, out: &mut impl std::io::Write) -> std::io::Result<()> {
     let (result, joined) = join(len, a, b, c);
-    println!("<<{}, {}, {}, {}, {}, {}>>", len, a, b, c, result, joined);
+    writeln!(
+        out,
+        "<<{}, {}, {}, {}, {}, {}>>",
+        len, a, b, c, result, joined
+    )
 }
 
-fn main() {
-    record(0, 0, 0, 0);
+fn main() -> std::io::Result<()> {
+    let mut out = std::io::stdout().lock();
+    record(0, 0, 0, 0, &mut out)?;
     for a in 0..=3 {
-        record(1, a, 0, 0);
-        for b in 0..=3 {
-            record(2, a, b, 0);
-            for c in 0..=3 {
-                record(3, a, b, c);
-            }
+        record(1, a, 0, 0, &mut out)?;
+        join_rows(a, &mut out)?;
+    }
+    Ok(())
+}
+
+fn join_rows(a: u8, out: &mut impl std::io::Write) -> std::io::Result<()> {
+    for b in 0..=3 {
+        record(2, a, b, 0, out)?;
+        for c in 0..=3 {
+            record(3, a, b, c, out)?;
         }
     }
+    Ok(())
 }

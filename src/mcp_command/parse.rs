@@ -1,3 +1,4 @@
+use super::McpError;
 use crate::query_command::{
     decision::Reason,
     select::{self, LibraryRequest, Surface, Target},
@@ -24,15 +25,18 @@ pub(super) fn has_as_of_ms(arguments: &Value) -> bool {
     arguments.get("as_of_ms").is_some()
 }
 
-pub(super) fn query_id(arguments: &Value) -> Result<&str, String> {
+pub(super) fn query_id(arguments: &Value) -> Result<&str, McpError> {
     arguments
         .get("query_id")
         .and_then(Value::as_str)
-        .ok_or_else(|| "query_id is required".to_owned())
+        .ok_or(McpError::MissingQueryId)
 }
 
 pub(super) fn non_empty_env(value: Result<String, std::env::VarError>) -> Option<String> {
-    value.ok().filter(|url| !url.is_empty())
+    match value {
+        Ok(value) if !value.is_empty() => Some(value),
+        _ => None,
+    }
 }
 
 pub(super) fn resolve_library_target(
@@ -89,17 +93,17 @@ pub(super) fn parse_history_query(arguments: &Value) -> ScopeFreshnessQuery {
     }
 }
 
-pub(super) fn epoch_millis(duration: Duration) -> Result<i64, String> {
-    i64::try_from(duration.as_millis()).map_err(|error| error.to_string())
+pub(super) fn epoch_millis(duration: Duration) -> Result<i64, std::num::TryFromIntError> {
+    i64::try_from(duration.as_millis())
 }
 
-pub(super) fn parse_node(value: &Value) -> Result<GraphNode, String> {
-    let field = |name: &str| {
+pub(super) fn parse_node(value: &Value) -> Result<GraphNode, McpError> {
+    let field = |name: &'static str| {
         value
             .get(name)
             .and_then(Value::as_str)
             .map(str::to_owned)
-            .ok_or_else(|| format!("path endpoint field {name} must be text"))
+            .ok_or(McpError::EndpointField { field: name })
     };
     let node = GraphNode {
         account: field("account")?,
@@ -107,21 +111,13 @@ pub(super) fn parse_node(value: &Value) -> Result<GraphNode, String> {
         kind: field("kind")?,
         id: field("id")?,
     };
-    node.resource_key().map_err(|error| error.to_string())?;
+    node.resource_key()?;
     Ok(node)
 }
 
-pub(super) fn parse_path_endpoints(arguments: &Value) -> Result<(GraphNode, GraphNode), String> {
-    let from = parse_node(
-        arguments
-            .get("from")
-            .ok_or_else(|| "from is required".to_owned())?,
-    )?;
-    let to = parse_node(
-        arguments
-            .get("to")
-            .ok_or_else(|| "to is required".to_owned())?,
-    )?;
+pub(super) fn parse_path_endpoints(arguments: &Value) -> Result<(GraphNode, GraphNode), McpError> {
+    let from = parse_node(arguments.get("from").ok_or(McpError::MissingFrom)?)?;
+    let to = parse_node(arguments.get("to").ok_or(McpError::MissingTo)?)?;
     Ok((from, to))
 }
 

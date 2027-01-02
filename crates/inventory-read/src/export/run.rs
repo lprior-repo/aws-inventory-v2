@@ -21,76 +21,38 @@ pub(super) async fn export(
     reader: &Reader,
     query: &Query,
     output: &Path,
-    options: ExportOptions,
+    options: &ExportOptions,
     cancel: &CancellationToken,
 ) -> Result<ExportSummary, ReadError> {
-    export_with_hooks(
-        ExportSource {
-            reader,
-            query,
-            cancel,
-        },
-        &options,
-        output,
-        || {},
-        || {},
-    )
-    .await
+    let source = ExportSource::new(reader, query, options, cancel);
+    export_with_hooks(&source, output, || {}, || {}).await
 }
 
 #[cfg(test)]
 pub(super) async fn export_with_page_hook(
-    reader: &Reader,
-    query: &Query,
+    source: &ExportSource<'_>,
     output: &Path,
-    options: ExportOptions,
-    cancel: &CancellationToken,
     after_page: impl FnMut(),
 ) -> Result<ExportSummary, ReadError> {
-    export_with_hooks(
-        ExportSource {
-            reader,
-            query,
-            cancel,
-        },
-        &options,
-        output,
-        after_page,
-        || {},
-    )
-    .await
+    export_with_hooks(source, output, after_page, || {}).await
 }
 
 #[cfg(test)]
 pub(super) async fn export_with_detail_hook(
-    reader: &Reader,
-    query: &Query,
+    source: &ExportSource<'_>,
     output: &Path,
-    options: ExportOptions,
-    cancel: &CancellationToken,
     after_detail_chunk: impl FnMut(),
 ) -> Result<ExportSummary, ReadError> {
-    export_with_hooks(
-        ExportSource {
-            reader,
-            query,
-            cancel,
-        },
-        &options,
-        output,
-        || {},
-        after_detail_chunk,
-    )
-    .await
+    export_with_hooks(source, output, || {}, after_detail_chunk).await
 }
 
 async fn export_with_hooks(
-    source: ExportSource<'_>,
-    options: &ExportOptions,
+    source: &ExportSource<'_>,
     output: &Path,
-    mut after_page: impl FnMut(),
-    mut after_detail_chunk: impl FnMut(),
+    after_page: impl FnMut(),
+    after_detail_chunk: impl FnMut(),
 ) -> Result<ExportSummary, ReadError> {
+    let options = source.options;
     let reader = source.reader;
     let cancel = source.cancel;
     check_cancel(cancel)?;
@@ -105,21 +67,29 @@ async fn export_with_hooks(
     } else {
         Some(native)
     };
-    let state = start(&mut paths, &source, &contract, &catalog_digest, options).await?;
-    let result = collect(
-        source,
-        first,
-        state,
-        &paths,
-        *options,
-        &mut after_page,
-        &mut after_detail_chunk,
-    )
-    .await
-    .and_then(|summary| {
-        check_cancel(cancel)?;
-        Ok(summary)
-    });
+    let mut state = start(&mut paths, source, &contract, &catalog_digest).await?;
+    let mut snapshot = first;
+    let mut hooks = Hooks {
+        nonce: (options.mode == ExportMode::Snapshot).then(|| uuid::Uuid::new_v4().to_string()),
+        after_page,
+        after_detail_chunk,
+    };
+    let result = collect(source, &mut state, &mut snapshot, &paths, &mut hooks)
+        .await
+        .map(move |()| {
+            ExportSummary::from_observed(
+                *options,
+                state.writer.rows,
+                state.writer.bytes,
+                state.writer.sha256(),
+                state.contract,
+                state.catalog_digest,
+            )
+        })
+        .and_then(|summary| {
+            check_cancel(cancel)?;
+            Ok(summary)
+        });
     match result {
         Ok(summary) => {
             paths.publish(lock).await?;
@@ -130,6 +100,12 @@ async fn export_with_hooks(
         }
         Err(error) => Err(error),
     }
+}
+
+struct Hooks<P, D> {
+    nonce: Option<String>,
+    after_page: P,
+    after_detail_chunk: D,
 }
 
 struct State {
@@ -145,8 +121,8 @@ async fn start(
     source: &ExportSource<'_>,
     contract: &str,
     catalog_digest: &str,
-    options: &ExportOptions,
 ) -> Result<State, ReadError> {
+    let options = source.options;
     let query = source.query;
     let cancel = source.cancel;
     if options.resume {
@@ -173,7 +149,7 @@ async fn start(
         next: None,
         complete: false,
     };
-    let result = initial_header(&mut state, paths, query, options, cancel).await;
+    let result = initial_header(&mut state, paths, source).await;
     if let Err(error) = result {
         drop(state);
         let cause = if options.mode == ExportMode::Live {
@@ -218,10 +194,11 @@ struct ArtifactHeader<'a> {
 async fn initial_header(
     state: &mut State,
     paths: &Paths,
-    query: &Query,
-    options: &ExportOptions,
-    cancel: &CancellationToken,
+    source: &ExportSource<'_>,
 ) -> Result<(), ReadError> {
+    let query = source.query;
+    let options = source.options;
+    let cancel = source.cancel;
     let header = ArtifactHeader {
         artifact: "aws-inventory.native-export",
         version: 2,
@@ -242,92 +219,106 @@ async fn initial_header(
     };
     state.writer.item(&header, false, cancel).await?;
     if options.mode == ExportMode::Live {
-        checkpoint(state, paths, query, *options).await?;
+        checkpoint(state, paths, source).await?;
     }
     Ok(())
 }
 
-struct ExportSource<'a> {
+pub(super) struct ExportSource<'a> {
     reader: &'a Reader,
     query: &'a Query,
     cancel: &'a CancellationToken,
+    options: &'a ExportOptions,
+}
+
+impl<'a> ExportSource<'a> {
+    pub(super) fn new(
+        reader: &'a Reader,
+        query: &'a Query,
+        options: &'a ExportOptions,
+        cancel: &'a CancellationToken,
+    ) -> Self {
+        Self {
+            reader,
+            query,
+            cancel,
+            options,
+        }
+    }
 }
 
 async fn collect(
-    source: ExportSource<'_>,
-    first: Option<NativeSnapshot>,
-    mut state: State,
+    source: &ExportSource<'_>,
+    state: &mut State,
+    snapshot: &mut Option<NativeSnapshot>,
     paths: &Paths,
-    options: ExportOptions,
-    after_page: &mut impl FnMut(),
-    after_detail_chunk: &mut impl FnMut(),
-) -> Result<ExportSummary, ReadError> {
-    let ExportSource {
-        reader,
-        query,
-        cancel,
-    } = source;
-    let nonce = (options.mode == ExportMode::Snapshot).then(|| uuid::Uuid::new_v4().to_string());
-    let mut snapshot = first;
+    hooks: &mut Hooks<impl FnMut(), impl FnMut()>,
+) -> Result<(), ReadError> {
+    let cancel = source.cancel;
     while !state.complete {
-        check_cancel(cancel)?;
-        let mut native = match snapshot.take() {
-            Some(present_snapshot) => present_snapshot,
-            None => cancel_read(cancel, reader.native.snapshot()).await?,
-        };
-        if cursor::contract(native.contract()) != state.contract {
-            return Err(ReadError::CursorContract);
-        }
-        let page = native_page(
-            &mut native,
-            query,
-            state.next.as_ref(),
-            options.page,
-            nonce.as_deref(),
-            cancel,
-        )
-        .await?;
-        write_rows(
-            &mut state.writer,
-            &mut native,
-            query,
-            page.rows,
-            options,
-            cancel,
-            after_detail_chunk,
-        )
-        .await?;
-        state.complete = page.next.is_none();
-        state.next = page.next;
-        if options.mode == ExportMode::Live {
-            cancel_read(cancel, native.finish()).await?;
-            checkpoint(&mut state, paths, query, options).await?;
-        } else {
-            snapshot = Some(native);
-        }
-        after_page();
+        collect_page(state, snapshot, source, paths, hooks).await?;
     }
-    if let Some(present_snapshot) = snapshot {
+    if let Some(present_snapshot) = snapshot.take() {
         cancel_read(cancel, present_snapshot.finish()).await?;
     }
     state.writer.synchronize().await?;
+    check_cancel(cancel)
+}
+
+async fn collect_page<Page: FnMut(), Detail: FnMut()>(
+    state: &mut State,
+    snapshot: &mut Option<NativeSnapshot>,
+    source: &ExportSource<'_>,
+    paths: &Paths,
+    hooks: &mut Hooks<Page, Detail>,
+) -> Result<(), ReadError> {
+    let query = source.query;
+    let cancel = source.cancel;
+    let options = source.options;
     check_cancel(cancel)?;
-    Ok(ExportSummary::from_observed(
-        options,
-        state.writer.rows,
-        state.writer.bytes,
-        state.writer.sha256(),
-        state.contract,
-        state.catalog_digest,
-    ))
+    let mut native = match snapshot.take() {
+        Some(present_snapshot) => present_snapshot,
+        None => cancel_read(cancel, source.reader.native.snapshot()).await?,
+    };
+    if cursor::contract(native.contract()) != state.contract {
+        return Err(ReadError::CursorContract);
+    }
+    let page = native_page(
+        &mut native,
+        query,
+        state.next.as_ref(),
+        options.page,
+        hooks.nonce.as_deref(),
+        cancel,
+    )
+    .await?;
+    write_rows(
+        &mut state.writer,
+        &mut native,
+        source,
+        page.rows,
+        &mut hooks.after_detail_chunk,
+    )
+    .await?;
+    state.complete = page.next.is_none();
+    state.next = page.next;
+    if options.mode == ExportMode::Live {
+        cancel_read(cancel, native.finish()).await?;
+        checkpoint(state, paths, source).await?;
+    } else {
+        *snapshot = Some(native);
+    }
+    (hooks.after_page)();
+    Ok(())
 }
 
 async fn checkpoint(
     state: &mut State,
     paths: &Paths,
-    query: &Query,
-    options: ExportOptions,
+    source: &ExportSource<'_>,
 ) -> Result<(), ReadError> {
+    let query = source.query;
+    let options = source.options;
     state.writer.synchronize().await?;
     Checkpoint {
         version: 2,
@@ -349,21 +340,32 @@ async fn checkpoint(
 async fn write_rows(
     writer: &mut Writer,
     snapshot: &mut NativeSnapshot,
-    query: &Query,
+    source: &ExportSource<'_>,
     rows: Vec<ResourceHeader>,
-    options: ExportOptions,
-    cancel: &CancellationToken,
     after_detail_chunk: &mut impl FnMut(),
 ) -> Result<(), ReadError> {
-    if options.projection == ExportProjection::Headers {
+    if source.options.projection == ExportProjection::Headers {
         stream::iter(rows.into_iter().map(Ok))
             .try_fold(writer, |item_writer, row| async move {
-                item_writer.item(&row, true, cancel).await?;
+                item_writer.item(&row, true, source.cancel).await?;
                 Ok::<_, ReadError>(item_writer)
             })
             .await?;
         return Ok(());
     }
+    write_detail_rows(writer, snapshot, source, rows, after_detail_chunk).await
+}
+
+async fn write_detail_rows(
+    writer: &mut Writer,
+    snapshot: &mut NativeSnapshot,
+    source: &ExportSource<'_>,
+    rows: Vec<ResourceHeader>,
+    after_detail_chunk: &mut impl FnMut(),
+) -> Result<(), ReadError> {
+    let query = source.query;
+    let options = source.options;
+    let cancel = source.cancel;
     let (keys, hashes): (Vec<_>, Vec<_>) = rows
         .into_iter()
         .map(|row| (row.key, row.content_hash))

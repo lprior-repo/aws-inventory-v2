@@ -77,7 +77,10 @@ pub fn run(
         BTreeMap::<String, String>::new(),
         |mut prefixes, file| -> Result<_, Error> {
             let service = model_source::service_name(&models, &file)?.to_owned();
-            let prefix = endpoint_prefix(&file)?.unwrap_or_else(|| service.clone());
+            let prefix = match endpoint_prefix(&file)? {
+                Some(prefix) => prefix,
+                None => service.clone(),
+            };
             if let Some(first) = prefixes.get(&service) {
                 if first != &prefix {
                     return Err(Error::ConflictingEndpointPrefix {

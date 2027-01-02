@@ -160,21 +160,7 @@ impl Turnstile {
     async fn register(self: &Arc<Self>, origin: Arc<str>) -> DemandWaiter {
         loop {
             let space = self.space.notified();
-            let registered = {
-                let mut state = lock(&self.state);
-                if state.demand_total < MAX_TURN_QUEUE {
-                    let id = Self::origin_id(&mut state, &origin);
-                    if Self::adjust_demand(&mut state, id, true) {
-                        state.demand_total = state.demand_total.saturating_add(1);
-                        Some(id)
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            };
-            if let Some(origin_id) = registered {
+            if let Some(origin_id) = self.try_register(&origin) {
                 return DemandWaiter {
                     turn: Arc::clone(self),
                     origin_id,
@@ -183,6 +169,19 @@ impl Turnstile {
             }
             space.await;
         }
+    }
+
+    fn try_register(&self, origin: &Arc<str>) -> Option<usize> {
+        let mut state = lock(&self.state);
+        if state.demand_total >= MAX_TURN_QUEUE {
+            return None;
+        }
+        let id = Self::origin_id(&mut state, origin);
+        if !Self::adjust_demand(&mut state, id, true) {
+            return None;
+        }
+        state.demand_total = state.demand_total.saturating_add(1);
+        Some(id)
     }
 
     fn origin_id(state: &mut TurnState, name: &Arc<str>) -> usize {
@@ -277,43 +276,42 @@ impl Turnstile {
 impl DemandWaiter {
     async fn enqueue(&self) -> TurnWaiter {
         let notify = Arc::new(Notify::new());
-        let id = self.origin_id;
         loop {
             let space = self.turn.space.notified();
-            let enqueued = {
-                let mut state = lock(&self.turn.state);
-                if state.queued < MAX_TURN_QUEUE {
-                    let sequence = state.next_sequence;
-                    state.next_sequence = state.next_sequence.saturating_add(1);
-                    if let Some(Some(queue)) = state.origins.get_mut(id) {
-                        if queue.head.is_none() {
-                            queue.head = Some((sequence, Arc::clone(&notify)));
-                            let key = (Reverse(queue.demand), sequence, id);
-                            state.order.insert(key);
-                        } else {
-                            queue.tail.insert(sequence, Arc::clone(&notify));
-                        }
-                        state.queued = state.queued.saturating_add(1);
-                        Turnstile::dispatch(&mut state);
-                        Some(sequence)
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
-            };
-            if let Some(sequence) = enqueued {
+            if let Some(sequence) = self.try_enqueue(&notify) {
                 return TurnWaiter {
                     turn: Arc::clone(&self.turn),
                     notify,
-                    origin_id: id,
+                    origin_id: self.origin_id,
                     sequence,
                     active: true,
                 };
             }
             space.await;
         }
+    }
+
+    fn try_enqueue(&self, notify: &Arc<Notify>) -> Option<u64> {
+        let id = self.origin_id;
+        let mut state = lock(&self.turn.state);
+        if state.queued >= MAX_TURN_QUEUE {
+            return None;
+        }
+        let sequence = state.next_sequence;
+        state.next_sequence = state.next_sequence.saturating_add(1);
+        let Some(Some(queue)) = state.origins.get_mut(id) else {
+            return None;
+        };
+        if queue.head.is_none() {
+            queue.head = Some((sequence, Arc::clone(notify)));
+            let key = (Reverse(queue.demand), sequence, id);
+            state.order.insert(key);
+        } else {
+            queue.tail.insert(sequence, Arc::clone(notify));
+        }
+        state.queued = state.queued.saturating_add(1);
+        Turnstile::dispatch(&mut state);
+        Some(sequence)
     }
 }
 
@@ -529,16 +527,17 @@ impl Pace {
     }
 
     fn earliest(&self, now: Instant) -> Instant {
-        now.checked_sub(self.interval().saturating_mul(BURST))
-            .unwrap_or(now)
+        match now.checked_sub(self.interval().saturating_mul(BURST)) {
+            Some(earliest) => earliest,
+            None => now,
+        }
     }
 
     fn interval(&self) -> Duration {
-        Duration::from_nanos(
-            1_000_000_000_u64
-                .checked_div(u64::from(self.rate))
-                .unwrap_or(1),
-        )
+        let nanos = 1_000_000_000_u64
+            .checked_div(u64::from(self.rate))
+            .unwrap_or(1);
+        Duration::from_nanos(nanos)
     }
 
     fn roll(&mut self, now: Instant, mix: &Mix) {
@@ -642,31 +641,54 @@ impl Pace {
         if self.pinned || now < self.hold_until {
             return;
         }
-        self.rate = self.rate.checked_div(2).unwrap_or(MIN_RATE).max(MIN_RATE);
-        self.hold_until = now.checked_add(HOLD).unwrap_or(now);
+        self.rate = match self.rate.checked_div(2) {
+            Some(rate) => rate.max(MIN_RATE),
+            None => MIN_RATE,
+        };
+        self.hold_until = match now.checked_add(HOLD) {
+            Some(hold_until) => hold_until,
+            None => now,
+        };
     }
 
     fn adjust(&mut self, now: Instant) {
         if self.pinned || now < self.hold_until {
             return;
         }
-        let tolerated = self.connected.checked_div(32).unwrap_or(0).max(2);
+        let tolerated = match self.connected.checked_div(32) {
+            Some(tolerated) => tolerated.max(2),
+            None => 2,
+        };
         if self.slow >= tolerated {
             self.reduce_for_stall(now);
-        } else if self.limited {
-            let pressure = self.regional_pressure();
-            if pressure.is_gt() {
-                self.rate = self
-                    .rate
-                    .checked_mul(4)
-                    .and_then(|rate| rate.checked_div(5))
-                    .unwrap_or(MIN_RATE)
-                    .max(MIN_RATE);
-                self.hold_until = now.checked_add(CONGESTION_HOLD).unwrap_or(now);
-            } else if pressure.is_lt() && self.slow == 0 {
-                let step = (self.rate / 32).min(self.connected);
-                self.rate = self.rate.saturating_add(step).min(MAX_RATE);
-            }
+            return;
+        }
+        if !self.limited {
+            return;
+        }
+        self.adjust_limited(now);
+    }
+
+    fn adjust_limited(&mut self, now: Instant) {
+        let pressure = self.regional_pressure();
+        if pressure.is_gt() {
+            self.rate = match self
+                .rate
+                .checked_mul(4)
+                .and_then(|rate| rate.checked_div(5))
+            {
+                Some(rate) => rate.max(MIN_RATE),
+                None => MIN_RATE,
+            };
+            self.hold_until = match now.checked_add(CONGESTION_HOLD) {
+                Some(hold_until) => hold_until,
+                None => now,
+            };
+            return;
+        }
+        if pressure.is_lt() && self.slow == 0 {
+            let step = (self.rate / 32).min(self.connected);
+            self.rate = self.rate.saturating_add(step).min(MAX_RATE);
         }
     }
 
@@ -683,7 +705,10 @@ impl Pace {
 
     fn depart(&mut self, at: Instant) {
         self.left = self.left.saturating_add(1);
-        self.next = at.checked_add(self.interval()).unwrap_or(at);
+        self.next = match at.checked_add(self.interval()) {
+            Some(next) => next,
+            None => at,
+        };
     }
 
     fn begin_sample(&mut self, now: Instant, mix: &Mix) {
@@ -718,10 +743,11 @@ impl Pace {
 }
 
 fn duration_us(duration: Option<Duration>) -> u64 {
-    duration
-        .map(|item_duration| item_duration.as_micros())
-        .and_then(|micros| u64::try_from(micros).ok())
-        .unwrap_or(u64::MAX)
+    let micros = match duration {
+        Some(duration) => duration.as_micros(),
+        None => return u64::MAX,
+    };
+    u64::try_from(micros).unwrap_or(u64::MAX)
 }
 
 pub(super) struct DialGate {
@@ -774,9 +800,9 @@ impl DialGate {
         });
         if origins.len() >= MAX_ORIGINS {
             origins.retain(|_, item_origin| Arc::strong_count(item_origin) > 1);
-            if origins.len() >= MAX_ORIGINS {
-                return origin;
-            }
+        }
+        if origins.len() >= MAX_ORIGINS {
+            return origin;
         }
         origins.insert(converted_name, Arc::clone(&origin));
         origin
@@ -789,20 +815,9 @@ impl DialGate {
         let (protocol, capacity) = loop {
             let changed = origin.changed.notified();
             tokio::pin!(changed);
-
             changed.as_mut().enable();
-            let admitted = {
-                let mut state = lock(&origin.state);
-                if state.dialing < state.limit() {
-                    state.dialing = state.dialing.saturating_add(1);
-                    let capacity = state.recent.saturating_add(state.dialing);
-                    Some((state.protocol, capacity))
-                } else {
-                    None
-                }
-            };
-            if let Some(present_admitted) = admitted {
-                break present_admitted;
+            if let Some(admitted) = self.try_admit(&origin) {
+                break admitted;
             }
             changed.await;
         };
@@ -842,7 +857,7 @@ impl DialGate {
         self.sample_tcp("", Duration::ZERO, Duration::ZERO, slow);
     }
 
-    pub(super) fn failed(&self, host: &str, failure: super::deadline::SetupFailure) {
+    pub(super) fn failed(&self, host: &str, failure: &super::deadline::SetupFailure) {
         let waiting = self.turn.waiting();
         let bytes = self.bytes_written.swap(0, Ordering::Relaxed);
         {
@@ -851,7 +866,7 @@ impl DialGate {
             pace.waiting = waiting;
             pace.add_bytes(bytes);
             pace.begin_sample(now, &self.mix);
-            pace.stalled(now, host, &failure);
+            pace.stalled(now, host, failure);
         }
         if let Some(upstream) = &self.upstream {
             upstream.stalled();
@@ -877,6 +892,16 @@ impl DialGate {
         {
             upstream.stalled();
         }
+    }
+
+    fn try_admit(&self, origin: &Origin) -> Option<(Protocol, usize)> {
+        let mut state = lock(&origin.state);
+        if state.dialing >= state.limit() {
+            return None;
+        }
+        state.dialing = state.dialing.saturating_add(1);
+        let capacity = state.recent.saturating_add(state.dialing);
+        Some((state.protocol, capacity))
     }
 
     pub(super) fn record_bytes(&self, bytes: usize) {
@@ -917,7 +942,10 @@ impl DialSlot {
             let now = Instant::now();
             let grace = tcp.saturating_mul(2).min(MAX_HTTP1_HANDOFF);
             Protocol::Http1 {
-                reuse_until: now.checked_add(grace).unwrap_or(now),
+                reuse_until: match now.checked_add(grace) {
+                    Some(reuse_until) => reuse_until,
+                    None => now,
+                },
             }
         }));
     }

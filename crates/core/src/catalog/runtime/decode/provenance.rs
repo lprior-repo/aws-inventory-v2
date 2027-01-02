@@ -31,7 +31,7 @@ fn compiled_inputs_sha256_indexed(
     let version = super::integer_value(&fields.value(extension, 1)?)?;
     hash.update(version.to_le_bytes());
     for field in 2_u32..=6 {
-        let list = list_value(fields.value(extension, field)?)?;
+        let list = list_value(&fields.value(extension, field)?)?;
         let bytes = list.encoded_bytes()?;
         hash.update(field.to_le_bytes());
         hash.update(
@@ -88,26 +88,36 @@ fn compiled_catalog_sha256(bytes: &[u8]) -> Result<[u8; 32], RuntimeCatalogError
         .map_err(|_| RuntimeCatalogError::Capability)?;
     let mut found = false;
     for _ in 0..count {
-        let start = decoder.position();
-        let extension = matches!(decoder.probe().u32(), Ok(60_000));
-        decoder.skip().map_err(crate::record::RecordError::from)?;
-        decoder.skip().map_err(crate::record::RecordError::from)?;
-        if !extension {
-            hash.update(
-                bytes
-                    .get(start..decoder.position())
-                    .ok_or(RuntimeCatalogError::Bounds)?,
-            );
-        } else if found {
-            return Err(RuntimeCatalogError::Capability);
-        } else {
-            found = true;
-        }
+        hash_entry(bytes, &mut decoder, &mut hash, &mut found)?;
     }
     if !found || decoder.position() != bytes.len() {
         return Err(RuntimeCatalogError::Capability);
     }
     Ok(hash.finalize().into())
+}
+
+fn hash_entry(
+    bytes: &[u8],
+    decoder: &mut minicbor::Decoder<'_>,
+    hash: &mut Sha256,
+    found: &mut bool,
+) -> Result<(), RuntimeCatalogError> {
+    let start = decoder.position();
+    let extension = matches!(decoder.probe().u32(), Ok(60_000));
+    decoder.skip().map_err(crate::record::RecordError::from)?;
+    decoder.skip().map_err(crate::record::RecordError::from)?;
+    if !extension {
+        hash.update(
+            bytes
+                .get(start..decoder.position())
+                .ok_or(RuntimeCatalogError::Bounds)?,
+        );
+    } else if *found {
+        return Err(RuntimeCatalogError::Capability);
+    } else {
+        *found = true;
+    }
+    Ok(())
 }
 
 pub(super) fn read(fields: MapRef<'_>) -> Result<CatalogSourceProvenance, RuntimeCatalogError> {

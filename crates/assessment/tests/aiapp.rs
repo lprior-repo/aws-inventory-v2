@@ -15,10 +15,10 @@
 
 use inventory_assessment::ownership::app::{
     AppError, ApplicationEvidenceSource, ApplicationGroup, ApplicationMatch,
-    ApplicationMembershipInput, ApplicationProvenance, ApplicationRejection, ApprovedMapping,
-    CatalogCoverage, CatalogEntry, EnvironmentId, EvidenceCoverage, ServiceCatalogId,
-    ServiceCatalogRef, ServiceId, SourceRef, StackRelationEvidence, StackRelationship,
-    group_applications,
+    ApplicationMembershipEvidence, ApplicationMembershipInput, ApplicationProvenance,
+    ApplicationRejection, ApplicationTarget, ApprovedMapping, CatalogCoverage, CatalogEntry,
+    EnvironmentId, EvidenceCoverage, ServiceCatalogId, ServiceCatalogRef, ServiceId, SourceRef,
+    StackRelationEvidence, StackRelationship, group_applications,
 };
 use inventory_assessment::ownership::app::{ApplicationId, MAX_APPLICATIONS_PER_WORKLOAD};
 use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
@@ -87,11 +87,13 @@ fn input(
     ApplicationMembershipInput::new(
         key,
         name.to_owned(),
-        catalog_entries,
-        mappings,
-        stack_relations,
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            catalog_entries,
+            mappings,
+            stack_relations,
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        ),
     )
 }
 
@@ -114,9 +116,11 @@ fn group_identity(group: &ApplicationGroup) -> (ApplicationId, Option<Environmen
 fn approved_mapping(mapping_id: &str, application_id: &str) -> Result<ApprovedMapping, AppError> {
     ApprovedMapping::new(
         mapping_id.to_owned(),
-        ApplicationId::parse(application_id)?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse(application_id)?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source(&format!("doc://mapping/{mapping_id}"))?,
         true,
     )
@@ -151,9 +155,11 @@ fn catalog_and_approved_mapping_group_deployed_members_across_regions() -> TestR
     let declaration = entry("app:payments", "payments")?;
     let mapping = ApprovedMapping::new(
         "map:payments".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source("doc://catalog/payments")?,
         true,
     )?;
@@ -245,9 +251,11 @@ fn similar_name_only_never_merges_after_an_independent_valid_call() -> TestResul
     let declaration = entry("app:payments", "payments")?;
     let mapping = ApprovedMapping::new(
         "map:payments".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source("doc://catalog/payments")?,
         true,
     )?;
@@ -317,11 +325,13 @@ fn incomplete_higher_rank_mapping_evidence_recovers_without_stale_unknown_state(
     let partial = ApplicationMembershipInput::new(
         key.clone(),
         SERVICE_NAME.to_owned(),
-        vec![declaration.clone()],
-        vec![],
-        vec![],
-        EvidenceCoverage::Failed,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![declaration.clone()],
+            vec![],
+            vec![],
+            EvidenceCoverage::Failed,
+            EvidenceCoverage::Complete,
+        ),
     )?;
     let catalog = empty_catalog(vec![declaration])?;
     let policy = policy()?;
@@ -377,11 +387,13 @@ fn incomplete_lower_ranked_evidence_does_not_block_approved_mapping() -> TestRes
     let member = ApplicationMembershipInput::new(
         key.clone(),
         SERVICE_NAME.to_owned(),
-        vec![declaration],
-        vec![mapping.clone()],
-        vec![],
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Partial,
+        ApplicationMembershipEvidence::new(
+            vec![declaration],
+            vec![mapping.clone()],
+            vec![],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Partial,
+        ),
     )?;
     let partial_catalog = ServiceCatalogRef::new(
         ServiceCatalogId::parse("catalog:workload")?,
@@ -416,9 +428,11 @@ fn higher_precedence_mapping_wins_but_catalog_disagreement_remains_visible() -> 
     let declaration = entry("app:payments", "payments")?;
     let mapping = ApprovedMapping::new(
         "mapping:higher".to_owned(),
-        ApplicationId::parse("app:orders")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:orders")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source("doc://mapping/orders")?,
         true,
     )?;
@@ -459,9 +473,11 @@ fn conflicting_catalog_declarations_do_not_select_or_exceed_workload_bound() -> 
     let order = entry("app:orders", "payments")?;
     let mapping = ApprovedMapping::new(
         "mapping:third".to_owned(),
-        ApplicationId::parse("app:inventory")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:inventory")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source("doc://mapping/inventory")?,
         true,
     )?;
@@ -475,9 +491,11 @@ fn conflicting_catalog_declarations_do_not_select_or_exceed_workload_bound() -> 
     let catalog = empty_catalog(vec![payment.clone(), order.clone()])?;
     let preferred_mapping = ApprovedMapping::new(
         "mapping:preferred".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source("doc://mapping/preferred")?,
         true,
     )?;
@@ -534,17 +552,21 @@ fn conflicting_catalog_declarations_do_not_select_or_exceed_workload_bound() -> 
 fn same_rank_approved_mapping_conflict_stays_unresolved() -> TestResult {
     let left = ApprovedMapping::new(
         "mapping:left".to_owned(),
-        ApplicationId::parse("app:left")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:left")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source("doc://left")?,
         true,
     )?;
     let right = ApprovedMapping::new(
         "mapping:right".to_owned(),
-        ApplicationId::parse("app:right")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:right")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source("doc://right")?,
         true,
     )?;
@@ -557,9 +579,11 @@ fn same_rank_approved_mapping_conflict_stays_unresolved() -> TestResult {
     )?;
     let unapproved = ApprovedMapping::new(
         "mapping:unapproved".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source("doc://unapproved")?,
         true,
     )?;
@@ -696,11 +720,13 @@ fn incomplete_mapping_and_stack_reads_never_become_negative_membership() -> Test
     let mapping_input = ApplicationMembershipInput::new(
         mapping_key.clone(),
         "payments-api".to_owned(),
-        vec![declaration.clone()],
-        vec![],
-        vec![],
-        EvidenceCoverage::Failed,
-        EvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![declaration.clone()],
+            vec![],
+            vec![],
+            EvidenceCoverage::Failed,
+            EvidenceCoverage::Complete,
+        ),
     )?;
     let mapping_result = group_applications(&[mapping_input], &catalog, &[], &[], &policy()?)?;
     let outside = resource(OTHER_ACCOUNT, "eu-west-1", "outside")?;
@@ -722,11 +748,13 @@ fn incomplete_mapping_and_stack_reads_never_become_negative_membership() -> Test
     let stack_input = ApplicationMembershipInput::new(
         stack_key.clone(),
         "payments-api".to_owned(),
-        vec![declaration],
-        vec![],
-        vec![],
-        EvidenceCoverage::Complete,
-        EvidenceCoverage::Partial,
+        ApplicationMembershipEvidence::new(
+            vec![declaration],
+            vec![],
+            vec![],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Partial,
+        ),
     )?;
     let stack_result = group_applications(&[stack_input], &catalog, &[], &[], &policy()?)?;
     assert!(matches!(
@@ -770,17 +798,21 @@ fn unknown_catalog_entry_does_not_claim_unverified_declaration() -> TestResult {
 fn conflicting_mapping_for_service_in_two_regions_is_unresolved() -> TestResult {
     let left_mapping = ApprovedMapping::new(
         "mapping:left".to_owned(),
-        ApplicationId::parse("app:left")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:left")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source("doc://mapping/left")?,
         true,
     )?;
     let right_mapping = ApprovedMapping::new(
         "mapping:right".to_owned(),
-        ApplicationId::parse("app:right")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:right")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         source("doc://mapping/right")?,
         true,
     )?;
@@ -862,9 +894,7 @@ fn one_workload_rejects_third_application_without_publishing_groups() -> TestRes
         let declaration = entry(app, service)?;
         let mapping = ApprovedMapping::new(
             format!("mapping:{service}"),
-            ApplicationId::parse(app)?,
-            ServiceId::parse(service)?,
-            None,
+            ApplicationTarget::new(ApplicationId::parse(app)?, ServiceId::parse(service)?, None),
             source(&format!("doc://catalog/{service}"))?,
             true,
         )?;
@@ -907,26 +937,32 @@ fn valid_typed_stack_relationship_supports_membership() -> TestResult {
     let member_key = resource(ACCOUNT, "us-east-1", "payments-api")?;
     let empty_stack = StackRelationship::new(
         "stack:empty".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         vec![],
         source("doc://stacks/empty")?,
     );
     assert!(matches!(empty_stack, Err(AppError::InvalidStackReference)));
     let stack = StackRelationship::new(
         "stack:payments".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        Some(EnvironmentId::parse("prod")?),
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            Some(EnvironmentId::parse("prod")?),
+        ),
         vec![member_key.clone()],
         source("doc://stacks/payments")?,
     )?;
     let wrong_relation = StackRelationEvidence::new(
         "stack:payments".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        Some(EnvironmentId::parse("prod")?),
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            Some(EnvironmentId::parse("prod")?),
+        ),
         Relation::parse("references")?,
         source("doc://stacks/payments")?,
     )?;
@@ -952,9 +988,11 @@ fn valid_typed_stack_relationship_supports_membership() -> TestResult {
     )));
     let relation = StackRelationEvidence::new(
         "stack:payments".to_owned(),
-        ApplicationId::parse("app:payments")?,
-        ServiceId::parse("payments")?,
-        Some(EnvironmentId::parse("prod")?),
+        ApplicationTarget::new(
+            ApplicationId::parse("app:payments")?,
+            ServiceId::parse("payments")?,
+            Some(EnvironmentId::parse("prod")?),
+        ),
         Relation::parse("ApplicationMember")?,
         source("doc://stacks/payments")?,
     )?;

@@ -67,6 +67,28 @@ pub enum SchemaError {
     ColumnName,
 }
 
+fn validate_relation(
+    relation: &RelationSchema,
+    relation_names: &mut BTreeSet<String>,
+) -> Result<(), SchemaError> {
+    if !valid_identifier(&relation.name)
+        || !relation_names.insert(relation.name.to_ascii_lowercase())
+    {
+        return Err(SchemaError::RelationName);
+    }
+    if relation.columns.len() > MAX_OUTPUT_COLUMNS {
+        return Err(SchemaError::Limit);
+    }
+    let mut column_names = BTreeSet::new();
+    for column in &relation.columns {
+        if !valid_identifier(&column.name) || !column_names.insert(column.name.to_ascii_lowercase())
+        {
+            return Err(SchemaError::ColumnName);
+        }
+    }
+    Ok(())
+}
+
 impl SnapshotSchema {
     #[must_use]
     pub fn empty() -> Self {
@@ -80,22 +102,7 @@ impl SnapshotSchema {
         }
         let mut relation_names = BTreeSet::new();
         for relation in &relations {
-            if !valid_identifier(&relation.name)
-                || !relation_names.insert(relation.name.to_ascii_lowercase())
-            {
-                return Err(SchemaError::RelationName);
-            }
-            if relation.columns.len() > MAX_OUTPUT_COLUMNS {
-                return Err(SchemaError::Limit);
-            }
-            let mut column_names = BTreeSet::new();
-            for column in &relation.columns {
-                if !valid_identifier(&column.name)
-                    || !column_names.insert(column.name.to_ascii_lowercase())
-                {
-                    return Err(SchemaError::ColumnName);
-                }
-            }
+            validate_relation(relation, &mut relation_names)?;
         }
         Ok(Self { relations })
     }
@@ -209,18 +216,64 @@ pub enum SnapshotError {
     DuplicateTable,
 }
 
+fn validate_provenance(
+    table_count: usize,
+    provenance: &QueryProvenance,
+) -> Result<(), SnapshotError> {
+    if table_count > MAX_TABLES
+        || provenance.revision_id.is_empty()
+        || provenance.revision_id.len() > 128
+    {
+        return Err(SnapshotError::Limit);
+    }
+    Ok(())
+}
+
+fn validate_table_rows(
+    table: &SnapshotTable,
+    relation: &RelationSchema,
+    mut input_cells: usize,
+) -> Result<usize, SnapshotError> {
+    for row in &table.rows {
+        if row.len() != relation.columns.len() {
+            return Err(SnapshotError::SchemaMismatch);
+        }
+        input_cells = input_cells
+            .checked_add(row.len())
+            .filter(|count| *count <= MAX_INPUT_CELLS)
+            .ok_or(SnapshotError::Limit)?;
+        for (cell, column) in row.iter().zip(&relation.columns) {
+            validate_cell(cell, column)?;
+        }
+    }
+    Ok(input_cells)
+}
+
+fn validate_cell(cell: &Scalar, column: &ColumnSchema) -> Result<(), SnapshotError> {
+    if matches!(cell, Scalar::Null) {
+        if !column.nullable {
+            return Err(SnapshotError::SchemaMismatch);
+        }
+    } else if cell.scalar_type() != Some(column.scalar_type) {
+        return Err(SnapshotError::SchemaMismatch);
+    }
+    if cell
+        .encoded_bytes()
+        .filter(|bytes| *bytes <= MAX_VALUE_BYTES)
+        .is_none()
+    {
+        return Err(SnapshotError::Limit);
+    }
+    Ok(())
+}
+
 impl SnapshotTables {
     pub fn new(
         schema: SnapshotSchema,
         tables: Vec<SnapshotTable>,
         provenance: QueryProvenance,
     ) -> Result<Self, SnapshotError> {
-        if tables.len() > MAX_TABLES
-            || provenance.revision_id.is_empty()
-            || provenance.revision_id.len() > 128
-        {
-            return Err(SnapshotError::Limit);
-        }
+        validate_provenance(tables.len(), &provenance)?;
         let mut names = BTreeSet::new();
         let mut input_rows = 0usize;
         let mut input_cells = 0usize;
@@ -235,31 +288,7 @@ impl SnapshotTables {
                 .checked_add(table.rows.len())
                 .filter(|count| *count <= MAX_INPUT_ROWS)
                 .ok_or(SnapshotError::Limit)?;
-            for row in &table.rows {
-                if row.len() != relation.columns.len() {
-                    return Err(SnapshotError::SchemaMismatch);
-                }
-                input_cells = input_cells
-                    .checked_add(row.len())
-                    .filter(|count| *count <= MAX_INPUT_CELLS)
-                    .ok_or(SnapshotError::Limit)?;
-                for (cell, column) in row.iter().zip(&relation.columns) {
-                    if matches!(cell, Scalar::Null) {
-                        if !column.nullable {
-                            return Err(SnapshotError::SchemaMismatch);
-                        }
-                    } else if cell.scalar_type() != Some(column.scalar_type) {
-                        return Err(SnapshotError::SchemaMismatch);
-                    }
-                    if cell
-                        .encoded_bytes()
-                        .filter(|bytes| *bytes <= MAX_VALUE_BYTES)
-                        .is_none()
-                    {
-                        return Err(SnapshotError::Limit);
-                    }
-                }
-            }
+            input_cells = validate_table_rows(table, relation, input_cells)?;
         }
         Ok(Self {
             schema: Arc::new(schema),

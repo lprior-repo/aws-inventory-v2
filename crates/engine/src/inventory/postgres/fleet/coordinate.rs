@@ -17,7 +17,13 @@ impl PgStore {
         lease::lock(&mut tx).await?;
         let state = state::lock(&mut tx, account).await?;
         let active = accounts::active(&mut tx, account, None).await?.is_some();
-        let result = decide(account, owner, contract_hash, lease_ms, &state, active)?;
+        let request = ClaimRequest {
+            account,
+            owner,
+            contract_hash,
+            lease_ms,
+        };
+        let result = decide(request, &state, active)?;
         if let Some(ref acquired) = result
             && state.current.as_ref() != Some(acquired)
         {
@@ -100,14 +106,24 @@ fn renewed_lease(state: state::State, lease_ms: i64) -> Result<FleetLease, Store
     Ok(lease)
 }
 
-fn decide(
-    account: &AccountId,
-    owner: &FleetOwner,
-    contract_hash: &[u8; 32],
+struct ClaimRequest<'a> {
+    account: &'a AccountId,
+    owner: &'a FleetOwner,
+    contract_hash: &'a [u8; 32],
     lease_ms: i64,
+}
+
+fn decide(
+    request: ClaimRequest<'_>,
     state: &state::State,
     active: bool,
 ) -> Result<Option<FleetLease>, StoreError> {
+    let ClaimRequest {
+        account,
+        owner,
+        contract_hash,
+        lease_ms,
+    } = request;
     if active
         && !state
             .current

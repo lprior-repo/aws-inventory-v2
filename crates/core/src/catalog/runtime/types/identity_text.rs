@@ -49,25 +49,25 @@ impl<'a> IdentityTextOperand<'a> {
     pub(in crate::catalog::runtime) fn compile(
         source: ContextSource,
         path: &[FieldId],
-        shape: Option<Shape<'a>>,
-        member: Option<ValueConstraints<'a>>,
+        shape: Option<&Shape<'a>>,
+        member: Option<&ValueConstraints<'a>>,
         cache: &mut IdentityPatternCache<'a>,
     ) -> Result<Self, RuntimeCatalogError> {
         if !matches!(source, ContextSource::SelectedItem | ContextSource::Request) {
             return Err(RuntimeCatalogError::Capability);
         }
         let target = match shape {
-            Some(present_shape) if matches!(present_shape.kind()?, "string" | "enum") => {
-                present_shape.value_constraints()?
+            Some(present_shape) if matches!((*present_shape).kind()?, "string" | "enum") => {
+                (*present_shape).value_constraints()?
             }
             Some(_) => return Err(RuntimeCatalogError::Capability),
             None => ValueConstraints::default(),
         };
-        let constraints = CompiledTextConstraints::compile(target, member, cache)?;
+        let constraints = CompiledTextConstraints::compile(&target, member, cache)?;
         Ok(Self {
             source,
             path: path.into(),
-            shape,
+            shape: shape.copied(),
             constraints,
         })
     }
@@ -92,8 +92,8 @@ struct CompiledTextConstraints {
 
 impl CompiledTextConstraints {
     fn compile<'a>(
-        target: ValueConstraints<'a>,
-        member: Option<ValueConstraints<'a>>,
+        target: &ValueConstraints<'a>,
+        member: Option<&ValueConstraints<'a>>,
         cache: &mut IdentityPatternCache<'a>,
     ) -> Result<Self, RuntimeCatalogError> {
         let mut minimum = None;
@@ -198,17 +198,18 @@ mod tests {
     fn given_unicode_text_and_model_bounds_when_validated_then_length_counts_characters()
     -> TestResult {
         let path = [FieldId::new(1)?];
+        let member = ValueConstraints {
+            min_length: Some(2),
+            max_length: Some(2),
+            pattern: Some("^[éβ]+$"),
+            ..ValueConstraints::default()
+        };
         let mut cache = IdentityPatternCache::default();
         let operand = IdentityTextOperand::compile(
             ContextSource::SelectedItem,
             &path,
             None,
-            Some(ValueConstraints {
-                min_length: Some(2),
-                max_length: Some(2),
-                pattern: Some("^[éβ]+$"),
-                ..ValueConstraints::default()
-            }),
+            Some(&member),
             &mut cache,
         )?;
         let plan = IdentityTextPlan::new(vec![operand]);
@@ -259,7 +260,7 @@ mod tests {
             ..ValueConstraints::default()
         };
         let mut cache = IdentityPatternCache::default();
-        let rules = CompiledTextConstraints::compile(target, Some(member), &mut cache)?;
+        let rules = CompiledTextConstraints::compile(&target, Some(&member), &mut cache)?;
         for (text, expected) in [
             ("abcz", true),
             ("abcdz", true),
@@ -291,7 +292,7 @@ mod tests {
             ..ValueConstraints::default()
         };
         let mut cache = IdentityPatternCache::default();
-        let rules = CompiledTextConstraints::compile(target, Some(member), &mut cache)?;
+        let rules = CompiledTextConstraints::compile(&target, Some(&member), &mut cache)?;
         for (text, expected) in [
             ("aaa", false),
             ("aaaa", true),
@@ -320,7 +321,7 @@ mod tests {
         };
         let mut cache = IdentityPatternCache::default();
         assert!(matches!(
-            CompiledTextConstraints::compile(target, Some(member), &mut cache),
+            CompiledTextConstraints::compile(&target, Some(&member), &mut cache),
             Err(RuntimeCatalogError::Capability)
         ));
     }
@@ -333,7 +334,7 @@ mod tests {
             ..ValueConstraints::default()
         };
         let mut cache = IdentityPatternCache::default();
-        let rules = CompiledTextConstraints::compile(target, Some(target), &mut cache)?;
+        let rules = CompiledTextConstraints::compile(&target, Some(&target), &mut cache)?;
         assert_eq!(rules.patterns.len(), 1);
         assert_eq!(cache.patterns.len(), 1);
         assert!(rules.accepts("arn:value"));
@@ -358,7 +359,7 @@ mod tests {
             let member = ValueConstraints { min_length: Some(member_min), max_length: Some(member_max), ..ValueConstraints::default() };
             let mut cache = IdentityPatternCache::default();
             let disjoint = shape_max < member_min || member_max < shape_min;
-            match CompiledTextConstraints::compile(target, Some(member), &mut cache) {
+            match CompiledTextConstraints::compile(&target, Some(&member), &mut cache) {
                 Err(error) => {
                     proptest::prop_assert!(matches!(error, RuntimeCatalogError::Capability));
                     proptest::prop_assert!(disjoint);
@@ -376,17 +377,18 @@ mod tests {
     fn given_modeled_namespace_element_constraints_when_a_list_validator_is_resolved_then_each_component_obeys_the_source()
     -> TestResult {
         let path = [FieldId::new(1)?];
+        let member = ValueConstraints {
+            min_length: Some(1),
+            max_length: Some(255),
+            pattern: Some("^[0-9a-z_]*$"),
+            ..ValueConstraints::default()
+        };
         let mut cache = IdentityPatternCache::default();
         let operand = IdentityTextOperand::compile(
             ContextSource::SelectedItem,
             &path,
             None,
-            Some(ValueConstraints {
-                min_length: Some(1),
-                max_length: Some(255),
-                pattern: Some("^[0-9a-z_]*$"),
-                ..ValueConstraints::default()
-            }),
+            Some(&member),
             &mut cache,
         )?;
         let plan = IdentityTextPlan::new(vec![operand]);

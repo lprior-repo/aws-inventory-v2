@@ -5,7 +5,7 @@ use crate::execution::shared::PagePermitPools;
 use inventory_engine::inventory::WorkLease;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 
 pub(in crate::execution) async fn claim_some(
     store: &impl InventoryStore,
@@ -53,6 +53,19 @@ pub(in crate::execution) struct SettleRequest {
     pub(in crate::execution) permit: Option<tokio::sync::OwnedSemaphorePermit>,
     pub(in crate::execution) page_slots: Option<PagePermitPools>,
 }
+
+pub(in crate::execution) struct PageCallbacks<StageFn, CommitFn, RenewFn> {
+    pub(in crate::execution) stage_page: StageFn,
+    pub(in crate::execution) commit_page: CommitFn,
+    pub(in crate::execution) renew: RenewFn,
+}
+
+struct NextPage {
+    lease: WorkLease,
+    keep: bool,
+    permit: Option<tokio::sync::OwnedSemaphorePermit>,
+}
+
 struct PageState {
     lease: WorkLease,
     stage: crate::execution::page::PageStage,
@@ -76,7 +89,10 @@ struct Ledger {
 
 impl Owned {
     fn ledger(&self) -> MutexGuard<'_, Ledger> {
-        self.ledger.lock().unwrap_or_else(PoisonError::into_inner)
+        match self.ledger.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
     }
 
     pub(in crate::execution) fn admit_batch(
@@ -109,9 +125,7 @@ impl Owned {
         &self,
         request: SettleRequest,
         may_keep: impl Fn() -> bool,
-        mut stage_page: StageFn,
-        mut commit_page: CommitFn,
-        mut renew: RenewFn,
+        callbacks: PageCallbacks<StageFn, CommitFn, RenewFn>,
     ) -> Result<SweepSummary, SweepError>
     where
         StageFn: FnMut(WorkLease, bool) -> StageFut,
@@ -121,6 +135,11 @@ impl Owned {
         RenewFn: FnMut(WorkLease) -> RenewFut,
         RenewFut: Future<Output = Result<(), SweepError>>,
     {
+        let PageCallbacks {
+            mut stage_page,
+            mut commit_page,
+            mut renew,
+        } = callbacks;
         let SettleRequest {
             id,
             lease,
@@ -174,10 +193,14 @@ impl Owned {
                 return Ok(());
             };
             let next_keep = fetched < MAX_PAGES_PER_CLAIM.saturating_sub(1) && may_keep();
-            let Some(next) = self
-                .advance_page(id, state, provisional, next_keep, actions)
-                .await?
-            else {
+            let successor = NextPage {
+                lease: provisional,
+                keep: next_keep,
+                permit: actions
+                    .page_slots
+                    .and_then(PagePermitPools::try_acquire_successor),
+            };
+            let Some(next) = self.advance_page(id, state, successor, actions).await? else {
                 return Ok(());
             };
             state = next;
@@ -189,8 +212,7 @@ impl Owned {
         &self,
         id: u64,
         state: PageState,
-        provisional: WorkLease,
-        next_keep: bool,
+        next: NextPage,
         actions: &mut PageActions<'_, StageFn, CommitFn, RenewFn>,
     ) -> Result<Option<PageState>, SweepError>
     where
@@ -201,14 +223,10 @@ impl Owned {
         RenewFn: FnMut(WorkLease) -> RenewFut,
         RenewFut: Future<Output = Result<(), SweepError>>,
     {
-        let next_permit = actions
-            .page_slots
-            .and_then(PagePermitPools::try_acquire_successor);
-        if actions.page_slots.is_some() && next_permit.is_none() {
-            return self.advance_sequential(id, state, next_keep, actions).await;
+        if actions.page_slots.is_some() && next.permit.is_none() {
+            return self.advance_sequential(id, state, next.keep, actions).await;
         }
-        self.advance_parallel(id, state, provisional, next_keep, next_permit, actions)
-            .await
+        self.advance_parallel(id, state, next, actions).await
     }
 
     async fn advance_sequential<StageFn, StageFut, CommitFn, CommitFut, RenewFn, RenewFut>(
@@ -249,9 +267,7 @@ impl Owned {
         &self,
         id: u64,
         state: PageState,
-        provisional: WorkLease,
-        next_keep: bool,
-        next_permit: Option<tokio::sync::OwnedSemaphorePermit>,
+        next: NextPage,
         actions: &mut PageActions<'_, StageFn, CommitFn, RenewFn>,
     ) -> Result<Option<PageState>, SweepError>
     where
@@ -262,6 +278,11 @@ impl Owned {
         RenewFn: FnMut(WorkLease) -> RenewFut,
         RenewFut: Future<Output = Result<(), SweepError>>,
     {
+        let NextPage {
+            lease: provisional,
+            keep: next_keep,
+            permit: next_permit,
+        } = next;
         let next_future = (actions.stage_page)(provisional, next_keep);
         let current_future = (actions.commit_page)(state.stage, state.lease.clone());
         tokio::pin!(next_future);
@@ -390,12 +411,17 @@ where
         .ok_or(SweepError::Operation("lease heartbeat deadline overflow"))?;
     let mut ticker = tokio::time::interval_at(first_tick, heartbeat);
     tokio::pin!(future);
-    loop {
+    let mut staged = None;
+    while staged.is_none() {
         tokio::select! {
             biased;
-            stage = &mut future => return Ok(stage),
+            stage = &mut future => staged = Some(stage),
             _ = ticker.tick() => renew(lease.clone()).await?,
         }
+    }
+    match staged {
+        Some(stage) => Ok(stage),
+        None => Ok(future.await),
     }
 }
 

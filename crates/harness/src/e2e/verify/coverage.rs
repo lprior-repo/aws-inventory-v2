@@ -40,7 +40,7 @@ struct ScopePlan {
 
 impl Coverage {
     pub fn load(catalog: &Path, seeds: &Path, services: &[String]) -> Result<Self, HarnessError> {
-        load(catalog, seeds, services)
+        load_coverage(catalog, seeds, services)
             .map_err(|error| HarnessError::invalid(format!("verification catalog: {error}")))
     }
 
@@ -268,7 +268,7 @@ fn scope_error(
     move |error| HarnessError::invalid(format!("{label}: {error}"))
 }
 
-fn load(catalog: &Path, seeds: &Path, services: &[String]) -> Result<Coverage, SeedError> {
+fn load_coverage(catalog: &Path, seeds: &Path, services: &[String]) -> Result<Coverage, SeedError> {
     let bytes = directory::read_bounded(catalog, 67_108_864)?;
     let resolved_catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let callable = callable_kinds(&resolved_catalog);
@@ -364,22 +364,23 @@ fn add_root_scope_plan(
 
 fn dependent(source: &BindingSource) -> bool {
     let mut inner_source = source;
-    loop {
-        match inner_source {
-            BindingSource::Transformed { source: inner, .. } => inner_source = inner.as_ref(),
-            BindingSource::Account
-            | BindingSource::AccountList
-            | BindingSource::Region
-            | BindingSource::RegionList
-            | BindingSource::Fixed(_) => return false,
-            BindingSource::Alternatives(_)
-            | BindingSource::ContextFromBranch { .. }
-            | BindingSource::ParentIdentity { .. }
-            | BindingSource::Operation { .. }
-            | BindingSource::OperationArn { .. }
-            | BindingSource::OperationUrl { .. }
-            | BindingSource::Context { .. } => return true,
-        }
+    while let BindingSource::Transformed { source: inner, .. } = inner_source {
+        inner_source = inner.as_ref();
+    }
+    match inner_source {
+        BindingSource::Account
+        | BindingSource::AccountList
+        | BindingSource::Region
+        | BindingSource::RegionList
+        | BindingSource::Fixed(_) => false,
+        BindingSource::Transformed { .. }
+        | BindingSource::Alternatives(_)
+        | BindingSource::ContextFromBranch { .. }
+        | BindingSource::ParentIdentity { .. }
+        | BindingSource::Operation { .. }
+        | BindingSource::OperationArn { .. }
+        | BindingSource::OperationUrl { .. }
+        | BindingSource::Context { .. } => true,
     }
 }
 

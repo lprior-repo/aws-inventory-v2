@@ -24,10 +24,10 @@ use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::rate::RateQuery;
 use inventory_assessment::waste::ws305::intake::{
-    BucketEvidenceRecord, BucketEvidenceSource, BucketIntakeError, BucketIntakeOutcome,
-    BucketPriceQuote, BucketSections, ClassifiedBucketOutcome, REPLICATION_RULE_ID, RateProvenance,
-    TRANSITION_RULE_ID, TransitionMeasurement, TransitionPriceQuote, classify_and_record_bucket,
-    resource_key,
+    BucketClassificationInput, BucketEvidenceInput, BucketEvidenceRecord, BucketEvidenceSource,
+    BucketIntakeError, BucketIntakeOutcome, BucketPriceQuote, BucketSections,
+    ClassifiedBucketOutcome, REPLICATION_RULE_ID, RateProvenance, TRANSITION_RULE_ID,
+    TransitionMeasurement, TransitionPriceQuote, classify_and_record_bucket, resource_key,
 };
 use inventory_assessment::waste::ws305::{
     AccessLogCoverage, BucketEvidence, CheckId, Classification, NoFindingReason,
@@ -260,8 +260,8 @@ fn observe<'a>(
 
 impl<'a> Observation<'a> {
     fn record(&self) -> Result<BucketEvidenceRecord<'a>, BucketIntakeError> {
-        BucketEvidenceRecord::new(
-            match self.check {
+        BucketEvidenceRecord::new(&BucketEvidenceInput {
+            source: match self.check {
                 CheckId::SmallObjectTransitionOverhead => {
                     BucketEvidenceSource::LifecycleAndInventory
                 }
@@ -269,15 +269,15 @@ impl<'a> Observation<'a> {
                     BucketEvidenceSource::ReplicationMetricsAndDependencies
                 }
             },
-            self.bucket,
-            self.period,
-            self.observed_at_ms,
-            self.evidence,
-            self.measurement,
-            self.scopes.0,
-            self.scopes.1,
-            self.source_record.as_bytes(),
-        )
+            resource: self.bucket,
+            period: self.period,
+            observed_at_ms: self.observed_at_ms,
+            evidence: self.evidence,
+            measurement: self.measurement,
+            expected_scopes: self.scopes.0,
+            observed_scopes: self.scopes.1,
+            source_record_id: self.source_record.as_bytes(),
+        })
     }
 
     fn quote(&self, index: &PriceIndex) -> Result<RateProvenance<'a>, Box<dyn Error>> {
@@ -321,14 +321,16 @@ impl Ledger {
         Ok(classify_and_record_bucket(
             &mut self.log,
             &mut self.sections,
-            observation.check,
-            observation.evidence,
-            Some(evidence),
-            Some(quote),
-            observation.bucket,
-            observation.period,
-            observation.observed_at_ms,
-            observation.section,
+            &BucketClassificationInput {
+                check: observation.check,
+                evidence: observation.evidence,
+                evidence_provenance: Some(evidence),
+                rate_provenance: Some(quote),
+                resource: observation.bucket,
+                period: observation.period,
+                observed_at_ms: observation.observed_at_ms,
+                section_id: observation.section,
+            },
         )?)
     }
 
@@ -339,14 +341,16 @@ impl Ledger {
         classify_and_record_bucket(
             &mut self.log,
             &mut self.sections,
-            observation.check,
-            observation.evidence,
-            None,
-            None,
-            observation.bucket,
-            observation.period,
-            observation.observed_at_ms,
-            observation.section,
+            &BucketClassificationInput {
+                check: observation.check,
+                evidence: observation.evidence,
+                evidence_provenance: None,
+                rate_provenance: None,
+                resource: observation.bucket,
+                period: observation.period,
+                observed_at_ms: observation.observed_at_ms,
+                section_id: observation.section,
+            },
         )
     }
 
@@ -812,14 +816,16 @@ fn receipts_for_other_evidence_retire_the_section() -> Result<(), Box<dyn Error>
     let result = classify_and_record_bucket(
         &mut ledger.log,
         &mut ledger.sections,
-        REPLICA,
-        unused_replica(5_000),
-        Some(observation.record()?.provenance(&quote)?),
-        Some(quote),
-        &bucket,
-        1,
-        OBSERVED_AT_MS,
-        observation.section,
+        &BucketClassificationInput {
+            check: REPLICA,
+            evidence: unused_replica(5_000),
+            evidence_provenance: Some(observation.record()?.provenance(&quote)?),
+            rate_provenance: Some(quote),
+            resource: &bucket,
+            period: 1,
+            observed_at_ms: OBSERVED_AT_MS,
+            section_id: observation.section,
+        },
     );
     assert!(matches!(
         result,

@@ -164,10 +164,8 @@ fn broad(
         actions.len()
     )?;
     for action in actions {
-        if let Some(operations) = owners.get(action) {
-            for operation in operations {
-                writeln!(text, "{action} callable-by {operation}")?;
-            }
+        for operation in owners.get(action).into_iter().flatten() {
+            writeln!(text, "{action} callable-by {operation}")?;
         }
     }
     Ok(())

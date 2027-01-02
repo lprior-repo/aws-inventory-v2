@@ -528,7 +528,7 @@ pub struct ExistingKeyFacts {
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(facts: ExistingKeyFacts) -> bool)
+    flux::sig(fn(facts: &ExistingKeyFacts) -> bool)
 )]
 #[cfg_attr(inventory_verus, verus_spec(conflict => ensures
     conflict == (
@@ -540,7 +540,7 @@ pub struct ExistingKeyFacts {
             || (facts.incoming_code == BASIS_KNOWN_ZERO && (facts.existing_code == BASIS_GROSS || facts.existing_code == BASIS_INCREMENTAL || facts.existing_code == BASIS_UNCERTAIN)))
     ),
 ))]
-pub fn existing_key_conflicts(facts: ExistingKeyFacts) -> bool {
+pub fn existing_key_conflicts(facts: &ExistingKeyFacts) -> bool {
     let basis_conflict = (facts.existing_code == BASIS_GROSS
         || facts.existing_code == BASIS_INCREMENTAL
         || facts.existing_code == BASIS_UNCERTAIN)
@@ -563,7 +563,7 @@ pub fn existing_key_conflicts(facts: ExistingKeyFacts) -> bool {
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(facts: ExistingKeyFacts) -> bool)
+    flux::sig(fn(facts: &ExistingKeyFacts) -> bool)
 )]
 #[cfg_attr(inventory_verus, verus_spec(adverse => ensures
     adverse == (
@@ -572,7 +572,7 @@ pub fn existing_key_conflicts(facts: ExistingKeyFacts) -> bool {
         || (facts.existing_rank == facts.incoming_rank && facts.incoming_absent == facts.existing_absent && facts.incoming_confidence < facts.existing_confidence)
     ),
 ))]
-pub fn existing_key_is_adverse(facts: ExistingKeyFacts) -> bool {
+pub fn existing_key_is_adverse(facts: &ExistingKeyFacts) -> bool {
     facts.incoming_rank > facts.existing_rank
         || (facts.existing_rank == facts.incoming_rank
             && facts.incoming_absent != facts.existing_absent
@@ -753,7 +753,7 @@ pub(crate) fn merge<C: Copy>(
         existing_rank: coverage_rank(prior.coverage_class),
         incoming_rank: coverage_rank(new.coverage_class),
     };
-    if existing_key_conflicts(facts) {
+    if existing_key_conflicts(&facts) {
         return Merge::Conflict {
             existing_code: facts.existing_code,
             incoming_code: facts.incoming_code,
@@ -766,7 +766,7 @@ pub(crate) fn merge<C: Copy>(
         same_coverage,
         prior.reason_code,
         new.reason_code,
-        existing_key_is_adverse(facts),
+        existing_key_is_adverse(&facts),
     ) else {
         return Merge::ReviewConflict;
     };
@@ -979,6 +979,7 @@ fn supersedes_retained(retained: &[EvidenceProvenance], at: u64) -> bool {
     let prior = stored.envelope_model().0;
     let new = incoming.envelope_model().0;
     let retained = stored.provenance_model();
+    let context = *context;
     let replay = tie.position.is_some() && tie.unchanged_context;
     let historical = stored.revoked_through.is_some() && ordinary_fresh_model(prior)
         && new.amount_basis is Absent && new.reason_code is FieldAbsent
@@ -1038,7 +1039,7 @@ pub(crate) fn merge_finding_evidence(
     stored: &Finding,
     incoming: &Finding,
     tie: Attribution,
-    context: EvidenceContext,
+    context: &EvidenceContext,
 ) -> Merge<EvidenceContext> {
     let prior = &stored.envelope().0;
     let new = &incoming.envelope().0;
@@ -1050,7 +1051,7 @@ pub(crate) fn merge_finding_evidence(
         let newer = new.observed_at_ms > prior.observed_at_ms;
         let refresh = competing && newer && ordinary_stale(prior);
         if competing && !refresh {
-            return select_evidence(prior, new, newer, context);
+            return select_evidence(prior, new, newer, *context);
         }
         let absent = matches!(prior.coverage_class, CoverageClass::NoCoverage)
             && estimate_is_absent(prior.amount_basis)
@@ -1063,10 +1064,10 @@ pub(crate) fn merge_finding_evidence(
                 new.amount_basis,
                 AmountBasis::KnownZero | AmountBasis::Gross { .. }
             )
-            && can_assess_context(&context)
+            && can_assess_context(context)
             && supersedes_retained(stored.provenance(), new.observed_at_ms)
         {
-            return select_evidence(prior, new, true, context);
+            return select_evidence(prior, new, true, *context);
         }
         if refresh
             || (new.observed_at_ms < prior.observed_at_ms
@@ -1074,10 +1075,10 @@ pub(crate) fn merge_finding_evidence(
                 && estimate_is_absent(new.amount_basis)
                 && matches!(new.reason_code, ReasonCode::FieldAbsent))
         {
-            return select_evidence(prior, new, false, context);
+            return select_evidence(prior, new, false, *context);
         }
     }
-    merge(prior, new, tie, context)
+    merge(prior, new, tie, *context)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

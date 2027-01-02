@@ -392,22 +392,24 @@ fn finding_with_reference_and_source(
     scope.try_reserve_exact(scope_capacity)?;
     scope.extend_from_slice(b"aws/");
     scope.extend_from_slice(assessment.resource.account.as_str().as_bytes());
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross { usd_micros },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros },
+    })?;
     Ok(Finding::new(
-        assessment.rule_id().as_bytes(),
-        RULE_VERSION,
-        assessment.subject_key,
-        source,
-        EvidenceReference::from_bytes(reference),
-        PERIOD,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: assessment.rule_id().as_bytes(),
+            rule_version: RULE_VERSION,
+            subject_key: assessment.subject_key,
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes(reference),
+            period: PERIOD,
+            envelope,
+        },
     )?)
 }
 
@@ -1859,12 +1861,12 @@ fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
             ensure_eq!(
                 savings::current_finding(
                     view.sections(),
-                    "webs05-consumer",
-                    RULE_VERSION,
-                    assessment.subject_key,
-                    &assessment.resource,
-                    PERIOD,
-                    assessment.check,
+                    &savings::FindingIdentity {
+                        subject_key: assessment.subject_key,
+                        resource: &assessment.resource,
+                        check: assessment.check,
+                    },
+                    &projection_context("USD", BillingPeriod::Monthly),
                 ),
                 Err(ProjectionError::IdentityNotBound)
             );

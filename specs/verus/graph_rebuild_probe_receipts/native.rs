@@ -1,5 +1,6 @@
 use futures_util::{StreamExt, TryStreamExt, stream};
 use std::future::Future;
+use std::io::Write as _;
 
 #[derive(Debug)]
 enum EntryError {
@@ -120,9 +121,15 @@ fn main() {
                 std::task::Poll::Pending => panic!("ready controls unexpectedly pending"),
             }
         };
-        println!(
+        if let Err(error) = writeln!(
+            std::io::stdout().lock(),
             "{MAX_REBUILD_PAGES},{full},{kind},{},{},{},{},{outcome}",
-            fixture.calls, fixture.probes, fixture.attempts, fixture.rows
-        );
+            fixture.calls,
+            fixture.probes,
+            fixture.attempts,
+            fixture.rows
+        ) {
+            panic!("failed printing to stdout: {error}");
+        }
     }
 }

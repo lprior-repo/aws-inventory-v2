@@ -92,12 +92,12 @@ fn no_targets_evidence(deployed: &DeployedBalancerEvidence<'_>) -> EvidenceParts
         }),
         scope,
         paired_interval(
-            deployed.target_groups_interval,
-            deployed.target_health_interval,
+            &deployed.target_groups_interval,
+            &deployed.target_health_interval,
         ),
         paired_provenance(
-            deployed.target_groups_provenance,
-            deployed.target_health_provenance,
+            &deployed.target_groups_provenance,
+            &deployed.target_health_provenance,
         ),
     )
 }
@@ -135,10 +135,13 @@ fn empty_listeners_evidence(deployed: &DeployedBalancerEvidence<'_>) -> Evidence
             count,
         }),
         scope,
-        paired_interval(deployed.load_balancer_interval, deployed.listeners_interval),
+        paired_interval(
+            &deployed.load_balancer_interval,
+            &deployed.listeners_interval,
+        ),
         paired_provenance(
-            deployed.load_balancer_provenance,
-            deployed.listeners_provenance,
+            &deployed.load_balancer_provenance,
+            &deployed.listeners_provenance,
         ),
     )
 }
@@ -363,8 +366,8 @@ fn is_listener_arn(arn: &str, load_balancer_arn: &str) -> bool {
         })
 }
 
-fn paired_interval(left: Option<Interval>, right: Option<Interval>) -> Option<Interval> {
-    match (left, right) {
+fn paired_interval(left: &Option<Interval>, right: &Option<Interval>) -> Option<Interval> {
+    match (*left, *right) {
         (Some(present_left), Some(present_right)) if present_left == present_right => {
             Some(present_left)
         }
@@ -372,8 +375,8 @@ fn paired_interval(left: Option<Interval>, right: Option<Interval>) -> Option<In
     }
 }
 
-fn paired_provenance(left: Option<Provenance>, right: Option<Provenance>) -> Option<Provenance> {
-    match (left, right) {
+fn paired_provenance(left: &Option<Provenance>, right: &Option<Provenance>) -> Option<Provenance> {
+    match (*left, *right) {
         (Some(present_left), Some(present_right)) if present_left == present_right => {
             Some(present_left)
         }

@@ -30,7 +30,8 @@ use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wdynamodb02::{
     CapacityDimension, CheckId, Classification, DynamoDbAssessment, DynamoDbBinding,
     DynamoDbEvidence, DynamoDbInput, DynamoDbRates, DynamoDbRequest, NotAssessedReason,
-    SavingsOutcome, assess_dynamodb, current_recommendations, priced_amount_text, savings_input,
+    SavingsOutcome, SavingsTerms, assess_dynamodb, current_recommendations, priced_amount_text,
+    savings_input,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -115,23 +116,23 @@ impl Fixture {
             CheckId::ExcessWriteUnits => (0x37, 18),
         };
         let evidence_reference = EvidenceReference::from_bytes([marker; 32]);
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            OBSERVED_AT_MS,
-            1000,
-            AmountBasis::Gross { usd_micros: 730 },
-        )?;
-        let finding = Finding::new(
-            check.finding_rule_id(),
-            b"1",
-            subject.as_bytes(),
-            SOURCE,
+        let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: OBSERVED_AT_MS,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 730 },
+        })?;
+        let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: b"1",
+            subject_key: subject.as_bytes(),
+            evidence_source: SOURCE,
             evidence_reference,
             period,
             envelope,
-        )?;
+        })?;
         evidence.deployed_resource_digest = Some(*resource.digest().as_bytes());
         let input = DynamoDbInput {
             binding: DynamoDbBinding {
@@ -269,9 +270,11 @@ fn assert_unpriced(
         &view,
         assessment,
         recommendation,
-        None,
-        "USD",
-        BillingPeriod::Monthly,
+        &SavingsTerms {
+            amount: None,
+            currency: "USD",
+            billing_period: BillingPeriod::Monthly,
+        },
     )?;
     ensure!(projected.is_none());
     Ok(())
@@ -313,9 +316,11 @@ fn priced_csv_in_view<'view>(
         view,
         assessment,
         recommendation,
-        amount.as_deref(),
-        "USD",
-        BillingPeriod::Monthly,
+        &SavingsTerms {
+            amount: amount.as_deref(),
+            currency: "USD",
+            billing_period: BillingPeriod::Monthly,
+        },
     )?
     .ok_or("priced result has no savings input")?;
     ensure_eq!(
@@ -525,23 +530,25 @@ fn replacement_finding_remains_assessable_and_projects() -> Result<(), Box<dyn E
         let fixture = Fixture::new(check, subject, observation(dimension))?;
         let replacement_reference = EvidenceReference::from_bytes([0xA0; 32]);
         let replacement_period = fixture.input.binding.period + 1;
-        let replacement_envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            OBSERVED_AT_MS + 1,
-            1000,
-            AmountBasis::Gross { usd_micros: 730 },
-        )?;
-        let replacement_finding = Finding::new(
-            check.finding_rule_id(),
-            b"2",
-            subject.as_bytes(),
-            SOURCE,
-            replacement_reference,
-            replacement_period,
-            replacement_envelope,
-        )?;
+        let replacement_envelope =
+            Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+                context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+                coverage_class: CoverageClass::Fresh,
+                reason_code: ReasonCode::None,
+                observed_at_ms: OBSERVED_AT_MS + 1,
+                confidence_permille: 1000,
+                amount_basis: AmountBasis::Gross { usd_micros: 730 },
+            })?;
+        let replacement_finding =
+            Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+                rule_id: check.finding_rule_id(),
+                rule_version: b"2",
+                subject_key: subject.as_bytes(),
+                evidence_source: SOURCE,
+                evidence_reference: replacement_reference,
+                period: replacement_period,
+                envelope: replacement_envelope,
+            })?;
         let mut replacement_input = fixture.input.clone();
         replacement_input.binding.stable_id = replacement_finding.stable_id();
         replacement_input.binding.evidence_reference = replacement_reference;

@@ -135,7 +135,7 @@ fn same(expected: &BindingValue, actual: &ValueRef<'_>) -> Result<bool, StoreErr
                 return Ok(false);
             }
             for (current_expected, current_actual) in
-                strings_expected.iter().zip(list_actual.iter()?)
+                strings_expected.iter().zip(list_actual.try_iter()?)
             {
                 if !matches!(current_actual?, ValueRef::Text(text_actual) if text_actual == current_expected.as_str())
                 {
@@ -148,7 +148,8 @@ fn same(expected: &BindingValue, actual: &ValueRef<'_>) -> Result<bool, StoreErr
             if list_actual.count()? != list_expected.len() {
                 return Ok(false);
             }
-            for (current_expected, current_actual) in list_expected.iter().zip(list_actual.iter()?)
+            for (current_expected, current_actual) in
+                list_expected.iter().zip(list_actual.try_iter()?)
             {
                 if !same(current_expected, &current_actual?)? {
                     return Ok(false);
@@ -161,7 +162,7 @@ fn same(expected: &BindingValue, actual: &ValueRef<'_>) -> Result<bool, StoreErr
                 return Ok(false);
             }
             for ((expected_key, current_expected), current_actual) in
-                object_expected.iter().zip(map_actual.iter()?)
+                object_expected.iter().zip(map_actual.try_iter()?)
             {
                 let (actual_key, resolved_actual) = current_actual?;
                 let inner_expected_key = match expected_key {

@@ -1,3 +1,4 @@
+use crate::output;
 use makepad_widgets::Cx;
 
 #[derive(Clone, Copy, Debug)]
@@ -38,20 +39,20 @@ pub fn missed(intervals: &[Sample], refresh_hz: f64) -> Option<(usize, f64)> {
     Some((count, f64::from(u32::try_from(count).ok()?) / total))
 }
 
-pub fn series(name: &str, samples: &mut [Sample]) {
+pub fn series(name: &str, samples: &mut [Sample]) -> std::io::Result<()> {
     for sample in samples.iter() {
-        println!(
-            "frame_sample,{name},{:.6},{:.6}",
+        output::stdout(format_args!(
+            "frame_sample,{name},{:.6},{:.6}\n",
             sample.elapsed_ms, sample.ms
-        );
+        ))?;
     }
     samples.sort_unstable_by(|left, right| left.ms.total_cmp(&right.ms));
     let [p50, p95, p99, maximum] = [50, 95, 99, 100]
         .map(|percent| metric(percentile(samples, percent).map(|sample| sample.ms)));
-    println!(
-        "{name}_ms: n={} p50={p50} p95={p95} p99={p99} max={maximum}",
+    output::stdout(format_args!(
+        "{name}_ms: n={} p50={p50} p95={p95} p99={p99} max={maximum}\n",
         samples.len()
-    );
+    ))
 }
 
 fn metric(value: Option<f64>) -> String {
@@ -61,15 +62,17 @@ fn metric(value: Option<f64>) -> String {
     }
 }
 
-pub fn metadata(cx: &Cx, window: Option<(f64, f64, f64)>) {
-    println!("frame_harness: makepad=15cf31c3a0f67f762acf7c382b8322554b6415d3");
-    println!(
-        "gpu={:?} vendor={:?} backend={}",
+pub fn metadata(cx: &Cx, window: Option<(f64, f64, f64)>) -> std::io::Result<()> {
+    output::stdout(format_args!(
+        "frame_harness: makepad=15cf31c3a0f67f762acf7c382b8322554b6415d3\n"
+    ))?;
+    output::stdout(format_args!(
+        "gpu={:?} vendor={:?} backend={}\n",
         cx.gpu_info().renderer,
         cx.gpu_info().vendor,
         cx.gpu_backend().name()
-    );
-    println!("window_width_height_scale={window:?}");
+    ))?;
+    output::stdout(format_args!("window_width_height_scale={window:?}\n"))?;
     for (field, variable) in [
         ("display_refresh_hz", "CMDB_UI_FRAME_REFRESH_HZ"),
         ("display_resolution", "CMDB_UI_FRAME_RESOLUTION"),
@@ -79,11 +82,12 @@ pub fn metadata(cx: &Cx, window: Option<(f64, f64, f64)>) {
         ("power", "CMDB_UI_FRAME_POWER"),
         ("thermal", "CMDB_UI_FRAME_THERMAL"),
     ] {
-        println!(
-            "{field}={} (operator-stated; unavailable if unset)",
+        output::stdout(format_args!(
+            "{field}={} (operator-stated; unavailable if unset)\n",
             stated(variable)
-        );
+        ))?;
     }
+    Ok(())
 }
 
 #[must_use]
@@ -95,25 +99,25 @@ pub fn stated(variable: &str) -> String {
     }
 }
 
-pub fn limitations() {
-    println!(
-        "presented_timestamp_ms=unavailable: Makepad keeps per-frame timestamps inside the HAL"
-    );
-    println!(
-        "presented_missed_count=unavailable presented_missed_share=unavailable: no per-frame present timestamps"
-    );
-    println!(
-        "present_gap_aggregate=Makepad native trace (MAKEPAD_TRACE=frames); requires a backend that supplies present timestamps"
-    );
-    println!(
-        "ui_ms_scope=app event dispatch through perf_monitor app channel; excludes backend encoding and framework work outside App::handle_event"
-    );
-    println!(
-        "draw_cadence_ms_scope=wall clock between completed draws, not CPU cost or presentation timing"
-    );
-    println!(
-        "gpu_ms_scope=completed GPU busy samples; independent series, no timestamp/correlation API; final in-flight GPU work excluded"
-    );
+pub fn limitations() -> std::io::Result<()> {
+    output::stdout(format_args!(
+        "presented_timestamp_ms=unavailable: Makepad keeps per-frame timestamps inside the HAL\n"
+    ))?;
+    output::stdout(format_args!(
+        "presented_missed_count=unavailable presented_missed_share=unavailable: no per-frame present timestamps\n"
+    ))?;
+    output::stdout(format_args!(
+        "present_gap_aggregate=Makepad native trace (MAKEPAD_TRACE=frames); requires a backend that supplies present timestamps\n"
+    ))?;
+    output::stdout(format_args!(
+        "ui_ms_scope=app event dispatch through perf_monitor app channel; excludes backend encoding and framework work outside App::handle_event\n"
+    ))?;
+    output::stdout(format_args!(
+        "draw_cadence_ms_scope=wall clock between completed draws, not CPU cost or presentation timing\n"
+    ))?;
+    output::stdout(format_args!(
+        "gpu_ms_scope=completed GPU busy samples; independent series, no timestamp/correlation API; final in-flight GPU work excluded\n"
+    ))
 }
 
 #[cfg(test)]

@@ -234,25 +234,6 @@ pub(super) fn native_member_index(
     Some(member_index)
 }
 
-pub(super) fn resource_presence(
-    evidence: &EndpointEvidenceSet<'_>,
-    key: &ResourceKey,
-) -> super::super::s18::ResourcePresence {
-    let endpoint = Endpoint::from_key(key);
-    let Some(index) = evidence
-        .entries
-        .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
-        .ok()
-    else {
-        return super::super::s18::ResourcePresence::NotObserved;
-    };
-    if evidence.retired.is_live(index) {
-        super::super::s18::ResourcePresence::Live
-    } else {
-        super::super::s18::ResourcePresence::Retired
-    }
-}
-
 fn verify_coverage(
     authority: &super::super::s06::AuthoritySnapshot<'_>,
     scope_count: u32,
@@ -403,7 +384,19 @@ impl<'a> EndpointEvidenceSet<'a> {
         &self,
         key: &ResourceKey,
     ) -> super::super::s18::ResourcePresence {
-        resource_presence(self, key)
+        let endpoint = Endpoint::from_key(key);
+        let Some(index) = self
+            .entries
+            .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
+            .ok()
+        else {
+            return super::super::s18::ResourcePresence::NotObserved;
+        };
+        if self.retired.is_live(index) {
+            super::super::s18::ResourcePresence::Live
+        } else {
+            super::super::s18::ResourcePresence::Retired
+        }
     }
 
     pub fn new_with_grants(
@@ -562,21 +555,15 @@ pub(super) fn verify_resolved<'a>(
 ) -> Result<VerifiedResolution<'a>, CodecError> {
     let before = budget.remaining();
     let source = evidence.get(from).ok_or(CodecError::Resolution)?;
-    let scan = if let Some(index) = &evidence.grants {
-        let grants = index
-            .find(from, provenance, target)?
-            .ok_or(CodecError::Resolution)?;
-        let exact = Some(endpoint.id());
-        let expected = if grants.expected.binary_search(&exact).is_ok() {
-            exact
-        } else if grants.expected.first() == Some(&None) {
-            None
-        } else {
-            return Err(CodecError::Resolution);
-        };
-        granted_scan(target, evidence, grants.kinds, expected, budget)?
-    } else {
-        granted_scan(target, evidence, u64::MAX, None, budget)?
+    let scan = match &evidence.grants {
+        Some(index) => {
+            let grants = index
+                .find(from, provenance, target)?
+                .ok_or(CodecError::Resolution)?;
+            let expected = granted_expected(grants, endpoint.id())?;
+            granted_scan(target, evidence, grants.kinds, expected, budget)?
+        }
+        None => granted_scan(target, evidence, u64::MAX, None, budget)?,
     };
     let CensusScan::Unique(unique_scan) = scan else {
         return Err(CodecError::Resolution);
@@ -595,6 +582,20 @@ pub(super) fn verify_resolved<'a>(
             .checked_sub(budget.remaining())
             .ok_or(CodecError::Bound)?,
     })
+}
+
+fn granted_expected<'a>(
+    grants: &grants::GrantSet<'a>,
+    id: &'a str,
+) -> Result<Option<&'a str>, CodecError> {
+    let exact = Some(id);
+    if grants.expected.binary_search(&exact).is_ok() {
+        return Ok(exact);
+    }
+    if grants.expected.first() == Some(&None) {
+        return Ok(None);
+    }
+    Err(CodecError::Resolution)
 }
 
 fn kind_lookup_cost(entries: usize, kinds: u64) -> u64 {
@@ -847,28 +848,37 @@ fn verify_granted_ambiguity(
     let all_matches = if wildcard {
         candidate_bits(target, candidates, evidence, grants.kinds, None, budget)?
     } else {
-        let mut union = 0_u64;
-        for (index, candidate) in candidates.iter().enumerate() {
-            if union & (1_u64 << index) != 0 {
-                continue;
-            }
-            let exact = Some(candidate.id());
-            if grants.expected.binary_search(&exact).is_err() {
-                return Err(CodecError::Resolution);
-            }
-            let matches =
-                candidate_bits(target, candidates, evidence, grants.kinds, exact, budget)?;
-            if matches.count_ones() < 2 {
-                return Err(CodecError::Resolution);
-            }
-            union |= matches;
-        }
-        union
+        union_candidate_bits(target, candidates, evidence, grants, budget)?
     };
     if all_matches.count_ones() != expected_count {
         return Err(CodecError::Resolution);
     }
     Ok(())
+}
+
+fn union_candidate_bits(
+    target: &Reference<'_>,
+    candidates: &[Endpoint<'_>],
+    evidence: &EndpointEvidenceSet<'_>,
+    grants: &grants::GrantSet<'_>,
+    budget: &mut ScanBudget,
+) -> Result<u64, CodecError> {
+    let mut union = 0_u64;
+    for (index, candidate) in candidates.iter().enumerate() {
+        if union & (1_u64 << index) != 0 {
+            continue;
+        }
+        let exact = Some(candidate.id());
+        if grants.expected.binary_search(&exact).is_err() {
+            return Err(CodecError::Resolution);
+        }
+        let matches = candidate_bits(target, candidates, evidence, grants.kinds, exact, budget)?;
+        if matches.count_ones() < 2 {
+            return Err(CodecError::Resolution);
+        }
+        union |= matches;
+    }
+    Ok(union)
 }
 
 fn candidate_bits(

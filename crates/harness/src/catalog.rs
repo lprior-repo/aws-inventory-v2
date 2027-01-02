@@ -124,31 +124,35 @@ fn verify_matrix(generated: &str, committed: &[u8]) -> Result<(), HarnessError> 
 
 fn mismatch(file: &str, expected: &str, actual: &[u8]) -> HarnessError {
     let line = first_difference_line(expected, actual);
-    let action = if file == PARENT_CATALOG {
-        "parent catalog differs; regenerate with `inventory-harness catalog universal`"
-    } else if file == UPSTREAM_MANIFEST {
-        "upstream manifest differs; regenerate with `inventory-harness catalog universal`"
-    } else if file == CAPABILITY_MATRIX {
-        "capability matrix differs; regenerate with `inventory-harness catalog universal`"
-    } else {
-        "catalog differs; regenerate with `inventory-harness catalog universal`"
+    let action = match file {
+        PARENT_CATALOG => {
+            "parent catalog differs; regenerate with `inventory-harness catalog universal`"
+        }
+        UPSTREAM_MANIFEST => {
+            "upstream manifest differs; regenerate with `inventory-harness catalog universal`"
+        }
+        CAPABILITY_MATRIX => {
+            "capability matrix differs; regenerate with `inventory-harness catalog universal`"
+        }
+        _ => "catalog differs; regenerate with `inventory-harness catalog universal`",
     };
     HarnessError::invalid(format!("{action} (first difference at line {line})"))
 }
 
 fn first_difference_line(expected: &str, actual: &[u8]) -> usize {
     let expected_bytes = expected.as_bytes();
-    let mut index = 0_usize;
-    loop {
-        match (expected_bytes.get(index), actual.get(index)) {
-            (Some(left), Some(right)) if left == right => {
-                index = index.saturating_add(1);
-            }
-            _ => break,
-        }
-    }
-    let prefix = expected_bytes.get(..index).unwrap_or_default();
-    1_usize.saturating_add(prefix.iter().filter(|byte| **byte == b'\n').count())
+    let prefix_len = expected_bytes
+        .iter()
+        .zip(actual.iter())
+        .take_while(|(left, right)| left == right)
+        .count();
+    1_usize.saturating_add(
+        expected_bytes
+            .iter()
+            .take(prefix_len)
+            .filter(|byte| **byte == b'\n')
+            .count(),
+    )
 }
 
 fn upstream_manifest() -> Json {

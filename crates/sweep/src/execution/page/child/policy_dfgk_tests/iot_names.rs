@@ -39,81 +39,92 @@ async fn given_name_only_iot_roots_when_two_pages_resume_then_canonical_graph_no
         scenario.account = AccountId::parse(account)?;
         scenario.sweep = SweepId::new(format!("iot-name-only-pagination-{account}"))?;
         for region in ["us-east-1", "eu-west-1"] {
-            scenario.home = RegionId::parse(region)?;
-            for case in &CASES {
-                scenario
-                    .seed(fixture::plan(&catalog, "iot", case.operation)?)
-                    .await?;
-                for name in ["shared", "page-one", "page-two"] {
-                    expected.insert((
-                        account.to_owned(),
-                        region.to_owned(),
-                        case.kind.to_owned(),
-                        format!("arn:aws:iot:{region}:{account}:{}/{name}", case.prefix),
-                    ));
-                }
-            }
-            let mut pages = BTreeSet::new();
-            for _ in 0..4 {
-                let lease = scenario
-                    .store
-                    .claim(&scenario.sweep, 1001, 10_000)
-                    .await?
-                    .ok_or("IoT name page absent")?;
-                assert_eq!(lease.scope().service().as_str(), "iot");
-                assert_eq!(lease.scope().account(), &scenario.account);
-                assert_eq!(
-                    lease.scope().region(),
-                    &Region::Regional(scenario.home.clone())
-                );
-                let case = CASES
-                    .iter()
-                    .find(|case| case.operation == lease.scope().operation().as_str())
-                    .ok_or("unexpected IoT content/detail work")?;
-                let plan = fixture::plan(&catalog, "iot", case.operation)?;
-                let second_page = lease.token().is_some();
-                assert!(pages.insert((case.operation, second_page)));
-                let (request, wire) = scenario.prepared_request(plan, &lease).await?;
-                assert_eq!(wire.method(), http::Method::GET);
-                assert!(wire.body().is_empty());
-                assert_eq!(wire.uri().path(), case.path);
-                let query = wire.uri().query().ok_or("IoT query absent")?;
-                let mut actual = query.split('&').collect::<Vec<_>>();
-                actual.sort_unstable();
-                let mut next_expected = if second_page {
-                    vec!["maxResults=250", "nextToken=next-page"]
-                } else {
-                    vec!["maxResults=250"]
-                };
-                next_expected.sort_unstable();
-                assert_eq!(actual, next_expected);
-                let region_id = RegionId::parse(region)?;
-                let endpoint = routing::resolve(plan, &region_id)?;
-                assert_eq!(
-                    http::Uri::try_from(endpoint.url.as_str())?.host(),
-                    Some(format!("iot.{region}.amazonaws.com").as_str())
-                );
-                scenario
-                    .apply(
-                        &catalog,
-                        plan,
-                        lease,
-                        &request,
-                        json_response(case, second_page),
-                    )
-                    .await?;
-            }
-            assert_eq!(pages.len(), 4);
-            assert!(
-                scenario
-                    .store
-                    .claim(&scenario.sweep, 1001, 10_000)
-                    .await?
-                    .is_none()
-            );
+            assert_region_pages(&mut scenario, &catalog, account, region, &mut expected).await?;
         }
     }
     assert_durable_nodes(scenario, expected).await
+}
+
+async fn assert_region_pages(
+    scenario: &mut Scenario<'_, '_>,
+    catalog: &RuntimeCatalog<'_>,
+    account: &str,
+    region: &str,
+    expected: &mut BTreeSet<Node>,
+) -> TestResult {
+    scenario.home = RegionId::parse(region)?;
+    for case in &CASES {
+        scenario
+            .seed(fixture::plan(catalog, "iot", case.operation)?)
+            .await?;
+        for name in ["shared", "page-one", "page-two"] {
+            expected.insert((
+                account.to_owned(),
+                region.to_owned(),
+                case.kind.to_owned(),
+                format!("arn:aws:iot:{region}:{account}:{}/{name}", case.prefix),
+            ));
+        }
+    }
+    let mut pages = BTreeSet::new();
+    for _ in 0..4 {
+        let lease = scenario
+            .store
+            .claim(&scenario.sweep, 1001, 10_000)
+            .await?
+            .ok_or("IoT name page absent")?;
+        assert_eq!(lease.scope().service().as_str(), "iot");
+        assert_eq!(lease.scope().account(), &scenario.account);
+        assert_eq!(
+            lease.scope().region(),
+            &Region::Regional(scenario.home.clone())
+        );
+        let case = CASES
+            .iter()
+            .find(|case| case.operation == lease.scope().operation().as_str())
+            .ok_or("unexpected IoT content/detail work")?;
+        let plan = fixture::plan(catalog, "iot", case.operation)?;
+        let second_page = lease.token().is_some();
+        assert!(pages.insert((case.operation, second_page)));
+        let (request, wire) = scenario.prepared_request(plan, &lease).await?;
+        assert_eq!(wire.method(), http::Method::GET);
+        assert!(wire.body().is_empty());
+        assert_eq!(wire.uri().path(), case.path);
+        let query = wire.uri().query().ok_or("IoT query absent")?;
+        let mut actual = query.split('&').collect::<Vec<_>>();
+        actual.sort_unstable();
+        let mut next_expected = if second_page {
+            vec!["maxResults=250", "nextToken=next-page"]
+        } else {
+            vec!["maxResults=250"]
+        };
+        next_expected.sort_unstable();
+        assert_eq!(actual, next_expected);
+        let region_id = RegionId::parse(region)?;
+        let endpoint = routing::resolve(plan, &region_id)?;
+        assert_eq!(
+            http::Uri::try_from(endpoint.url.as_str())?.host(),
+            Some(format!("iot.{region}.amazonaws.com").as_str())
+        );
+        scenario
+            .apply(
+                catalog,
+                plan,
+                lease,
+                &request,
+                json_response(case, second_page),
+            )
+            .await?;
+    }
+    assert_eq!(pages.len(), 4);
+    assert!(
+        scenario
+            .store
+            .claim(&scenario.sweep, 1001, 10_000)
+            .await?
+            .is_none()
+    );
+    Ok(())
 }
 
 fn json_response(case: &NameCase, second_page: bool) -> Json {

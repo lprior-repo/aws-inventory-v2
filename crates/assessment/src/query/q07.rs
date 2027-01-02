@@ -360,12 +360,12 @@ impl<'a> ValidatedQueryCatalog<'a> {
 
     pub async fn run(
         &self,
-        id: QueryId,
-        supplied: &[NamedValue],
-        tables: &SnapshotTables,
-        budget: QueryBudget,
-        cancel: &CancellationToken,
+        request: &ValidatedQueryRequest<'_>,
     ) -> Result<QueryOutcome, NamedQueryRunError> {
+        let id = request.id;
+        let supplied = request.supplied;
+        let tables = request.tables;
+        let cancel = request.cancel;
         if tables.schema() != self.schema {
             return Err(NamedQueryRunError::SnapshotSchemaMismatch);
         }
@@ -375,11 +375,19 @@ impl<'a> ValidatedQueryCatalog<'a> {
             &ValidatedNamedQuery { definition },
             supplied,
             tables,
-            budget,
+            request.budget.clone(),
             cancel,
         )
         .await
     }
+}
+
+pub struct ValidatedQueryRequest<'a> {
+    pub id: QueryId,
+    pub supplied: &'a [NamedValue],
+    pub tables: &'a SnapshotTables,
+    pub budget: QueryBudget,
+    pub cancel: &'a CancellationToken,
 }
 
 pub struct NamedQuerySession<'catalog, 'snapshot, 'schema> {
@@ -396,7 +404,13 @@ impl NamedQuerySession<'_, '_, '_> {
         cancel: &CancellationToken,
     ) -> Result<QueryOutcome, NamedQueryRunError> {
         self.catalog
-            .run(id, supplied, self.tables, budget, cancel)
+            .run(&ValidatedQueryRequest {
+                id,
+                supplied,
+                tables: self.tables,
+                budget,
+                cancel,
+            })
             .await
     }
 }

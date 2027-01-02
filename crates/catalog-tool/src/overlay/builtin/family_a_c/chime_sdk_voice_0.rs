@@ -1,7 +1,7 @@
 service_policy! { "chime-sdk-voice";
     calls plans [
         ("GetSipMediaApplication", arn_expanded("SipMediaApplication", "SipMediaApplicationArn", &None, &["SipMediaApplicationArn"], ("SipMediaApplicationId", "ListSipMediaApplications", "SipMediaApplicationId"))?),
-        ("GetSipRule", key_query_cursor("SipRule", &["SipRuleId"], Paginator::None, &["SipRuleId"], None, &Some(("SipRuleId", "ListSipRules", "SipRuleId")))?),
+        ("GetSipRule", key_query_cursor("SipRule", &["SipRuleId"], Paginator::None, &["SipRuleId"], key_query_options(None, &Some(("SipRuleId", "ListSipRules", "SipRuleId"))))?),
         ("GetVoiceConnector", arn_expanded("VoiceConnector", "VoiceConnectorArn", &None, &["VoiceConnectorArn"], ("VoiceConnectorId", "ListVoiceConnectors", "VoiceConnectorId"))?),
         ("GetVoiceConnectorGroup", arn_expanded("VoiceConnectorGroup", "VoiceConnectorGroupArn", &None, &["VoiceConnectorGroupArn"], ("VoiceConnectorGroupId", "ListVoiceConnectorGroups", "VoiceConnectorGroupId"))?),
         ("ListPhoneNumbers", project!(

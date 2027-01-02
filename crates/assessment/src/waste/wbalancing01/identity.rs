@@ -1,5 +1,5 @@
 use super::core::CheckId;
-use crate::evidence::fact::{Finding, FindingLog, ObservationKey, observation_keys_match};
+use crate::evidence::fact::{Finding, FindingLog, ObservationKey};
 use crate::evidence::view::{AssessmentView, FindingView};
 use inventory_core::inventory::ResourceKey;
 
@@ -26,7 +26,7 @@ pub enum IdentityError {
 pub(super) fn current_finding<'a>(
     view: &AssessmentView<'a>,
     log: &FindingLog,
-    key: ObservationKey,
+    key: &ObservationKey,
 ) -> Result<FindingView<'a>, IdentityError> {
     let identity = key.stable_id();
     let mut view_matches = view
@@ -36,14 +36,14 @@ pub(super) fn current_finding<'a>(
     if view_matches.next().is_some() {
         return Err(IdentityError::AmbiguousFinding);
     }
-    if !observation_keys_match(finding.finding().observation_key(), key) {
+    if finding.finding().observation_key() != *key {
         return Err(IdentityError::PeriodMismatch);
     }
 
     let mut log_matches = log
         .entries()
         .iter()
-        .filter(|entry| observation_keys_match(entry.observation_key(), key));
+        .filter(|entry| entry.observation_key() == *key);
     let logged = match log_matches.next() {
         Some(logged) => logged,
         None => {

@@ -257,61 +257,82 @@ pub enum ConfigComparisonError {
     CloudFormationResourceIdentityInvalid,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn compare_cloudformation_stack<'a>(
-    _read_only: CloudFormationReadOnlyOptIn,
-    context: &Context,
-    runtime: &RuntimeCatalog<'_>,
-    stack: &StackRecord,
-    declaration_endpoints: &[Endpoint<'_>],
-    properties: &[&'a str],
-    observations: &'a [&'a Observation],
-    index: &EdgeIndex<'_, '_, '_>,
-    catalog: &RuntimeCatalog<'_>,
-) -> Result<ConfigComparisonReport<'a>, ConfigComparisonError> {
-    let capture =
-        CloudFormationTemplateCapture::capture(_read_only, context, runtime, stack).await?;
-    let scoped = DeploymentScopedPreview::from_cloudformation_capture(capture);
-    compare_declared_configurations(
-        &scoped,
-        declaration_endpoints,
-        properties,
-        observations,
-        index,
-        catalog,
-    )
+#[derive(Clone, Copy)]
+pub struct ConfigComparisonInput<'input, 'a> {
+    pub declaration_endpoints: &'input [Endpoint<'input>],
+    pub properties: &'input [&'a str],
+    pub observations: &'input [&'a Observation],
+    pub index: &'input EdgeIndex<'input, 'input, 'input>,
+    pub catalog: &'input RuntimeCatalog<'input>,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn compare_declared_configurations_with_source<'a>(
-    input: DeclaredConfigPreviewInput<'a>,
-    artifact: crate::iac::cdk_assembly::ArtifactFile<'a>,
-    repository: &'a str,
-    revision: &'a str,
-    provenance: &[SourceProvenance<'_>],
-    declaration_endpoints: &[Endpoint<'_>],
-    properties: &[&'a str],
-    observations: &'a [&'a Observation],
-    index: &EdgeIndex<'_, '_, '_>,
-    catalog: &RuntimeCatalog<'_>,
+impl std::fmt::Debug for ConfigComparisonInput<'_, '_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ConfigComparisonInput")
+            .field("declaration_endpoints", &self.declaration_endpoints)
+            .field("properties", &self.properties)
+            .field("observations", &self.observations)
+            .field("index", &self.index)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SourceBoundConfigComparisonInput<'input, 'a> {
+    pub input: DeclaredConfigPreviewInput<'input>,
+    pub artifact: crate::iac::cdk_assembly::ArtifactFile<'input>,
+    pub repository: &'input str,
+    pub revision: &'input str,
+    pub provenance: &'input [SourceProvenance<'input>],
+    pub comparison: ConfigComparisonInput<'input, 'a>,
+}
+
+#[derive(Clone, Copy)]
+pub struct CloudFormationStackComparisonInput<'input, 'a> {
+    pub read_only: CloudFormationReadOnlyOptIn,
+    pub context: &'input Context,
+    pub runtime: &'input RuntimeCatalog<'input>,
+    pub stack: &'input StackRecord,
+    pub comparison: ConfigComparisonInput<'input, 'a>,
+}
+
+impl std::fmt::Debug for CloudFormationStackComparisonInput<'_, '_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("CloudFormationStackComparisonInput")
+            .field("read_only", &self.read_only)
+            .field("stack", &self.stack)
+            .field("comparison", &self.comparison)
+            .finish_non_exhaustive()
+    }
+}
+
+pub async fn compare_cloudformation_stack<'input, 'a>(
+    input: CloudFormationStackComparisonInput<'input, 'a>,
 ) -> Result<ConfigComparisonReport<'a>, ConfigComparisonError> {
-    if properties.len() > MAX_COMPARISON_PROPERTIES {
+    let capture = CloudFormationTemplateCapture::capture(
+        input.read_only,
+        input.context,
+        input.runtime,
+        input.stack,
+    )
+    .await?;
+    let scoped = DeploymentScopedPreview::from_cloudformation_capture(capture);
+    compare_declared_configurations(&scoped, input.comparison)
+}
+
+pub fn compare_declared_configurations_with_source<'input, 'a>(
+    source: SourceBoundConfigComparisonInput<'input, 'a>,
+) -> Result<ConfigComparisonReport<'a>, ConfigComparisonError> {
+    let comparison = source.comparison;
+    if comparison.properties.len() > MAX_COMPARISON_PROPERTIES {
         return Err(ConfigComparisonError::PropertyCountLimitExceeded);
     }
-    let scoped = DeploymentScopedPreview::from_unbound_input(input);
-    let previews = preview_declared_configurations(input)?;
-    let associations = source::bind_source_associations(
-        input, artifact, repository, revision, provenance, &previews,
-    )?;
-    let mut report = compare_declared_preview_set(
-        &scoped,
-        declaration_endpoints,
-        properties,
-        observations,
-        index,
-        catalog,
-        &previews,
-    )?;
+    let scoped = DeploymentScopedPreview::from_unbound_input(source.input);
+    let previews = preview_declared_configurations(source.input)?;
+    let associations = source::bind_source_associations(&source, &previews)?;
+    let mut report = compare_declared_preview_set(&scoped, &comparison, &previews)?;
     let mut source_associations =
         crate::try_vec_exact(report.comparisons.len(), ConfigComparisonError::Allocation)?;
     for comparison in &mut report.comparisons {
@@ -328,15 +349,11 @@ pub fn compare_declared_configurations_with_source<'a>(
     Ok(report)
 }
 
-pub fn compare_declared_configurations<'a>(
+pub fn compare_declared_configurations<'input, 'a>(
     scoped_input: &DeploymentScopedPreview<'_>,
-    declaration_endpoints: &[Endpoint<'_>],
-    properties: &[&'a str],
-    observations: &'a [&'a Observation],
-    index: &EdgeIndex<'_, '_, '_>,
-    catalog: &RuntimeCatalog<'_>,
+    comparison: ConfigComparisonInput<'input, 'a>,
 ) -> Result<ConfigComparisonReport<'a>, ConfigComparisonError> {
-    if properties.len() > MAX_COMPARISON_PROPERTIES {
+    if comparison.properties.len() > MAX_COMPARISON_PROPERTIES {
         return Err(ConfigComparisonError::PropertyCountLimitExceeded);
     }
     let previews = match (&scoped_input.cloudformation, scoped_input.input) {
@@ -346,30 +363,18 @@ pub fn compare_declared_configurations<'a>(
         (None, Some(input)) => preview_declared_configurations(input)?,
         (None, None) => return Err(ConfigComparisonError::CloudFormationResponseInvalid),
     };
-    compare_declared_preview_set(
-        scoped_input,
-        declaration_endpoints,
-        properties,
-        observations,
-        index,
-        catalog,
-        &previews,
-    )
+    compare_declared_preview_set(scoped_input, &comparison, &previews)
 }
 
-fn compare_declared_preview_set<'a>(
+fn compare_declared_preview_set<'input, 'a>(
     scoped_input: &DeploymentScopedPreview<'_>,
-    declaration_endpoints: &[Endpoint<'_>],
-    properties: &[&'a str],
-    observations: &'a [&'a Observation],
-    index: &EdgeIndex<'_, '_, '_>,
-    catalog: &RuntimeCatalog<'_>,
+    comparison: &ConfigComparisonInput<'input, 'a>,
     previews: &[DeclaredConfigPreview],
 ) -> Result<ConfigComparisonReport<'a>, ConfigComparisonError> {
-    if properties.len() > MAX_COMPARISON_PROPERTIES {
+    if comparison.properties.len() > MAX_COMPARISON_PROPERTIES {
         return Err(ConfigComparisonError::PropertyCountLimitExceeded);
     }
-    if previews.len() != declaration_endpoints.len() {
+    if previews.len() != comparison.declaration_endpoints.len() {
         return Err(ConfigComparisonError::EndpointCountMismatch);
     }
     let cdk_scopes = match scoped_input.input {
@@ -380,7 +385,7 @@ fn compare_declared_preview_set<'a>(
     };
     let result_count = previews
         .len()
-        .checked_mul(properties.len())
+        .checked_mul(comparison.properties.len())
         .filter(|count| *count <= MAX_COMPARISON_RESULTS)
         .ok_or(ConfigComparisonError::PropertyCountLimitExceeded)?;
     let mut comparisons = crate::try_vec_exact(result_count, ConfigComparisonError::Allocation)?;
@@ -392,16 +397,12 @@ fn compare_declared_preview_set<'a>(
     };
     let set = PreviewSet {
         scoped_input,
-        declaration_endpoints,
         previews,
         cdk_scopes: cdk_scopes.as_ref(),
     };
     append_preview_set(
         &set,
-        properties,
-        observations,
-        index,
-        catalog,
+        comparison,
         &mut ComparisonOutput {
             comparisons: &mut comparisons,
             counts: &mut counts,
@@ -424,23 +425,19 @@ fn compare_declared_preview_set<'a>(
     })
 }
 
-struct PreviewSet<'s, 'i, 'e> {
+struct PreviewSet<'s, 'i> {
     scoped_input: &'s DeploymentScopedPreview<'i>,
-    declaration_endpoints: &'s [Endpoint<'e>],
     previews: &'s [DeclaredConfigPreview],
     cdk_scopes: Option<&'s std::collections::BTreeMap<String, scope::DeclaredEnvironment>>,
 }
 
-fn append_preview_set<'a>(
-    set: &PreviewSet<'_, '_, '_>,
-    properties: &[&'a str],
-    observations: &'a [&'a Observation],
-    index: &EdgeIndex<'_, '_, '_>,
-    catalog: &RuntimeCatalog<'_>,
+fn append_preview_set<'input, 'a>(
+    set: &PreviewSet<'_, '_>,
+    comparison: &ConfigComparisonInput<'input, 'a>,
     output: &mut ComparisonOutput<'_, 'a>,
 ) -> Result<(), ConfigComparisonError> {
     let scoped_input = set.scoped_input;
-    let declaration_endpoints = set.declaration_endpoints;
+    let declaration_endpoints = comparison.declaration_endpoints;
     let previews = set.previews;
     let duplicate_identities = duplicate_declaration_identities(
         previews,
@@ -457,10 +454,10 @@ fn append_preview_set<'a>(
         };
         let scope_decision = declaration_scope_decision(
             preview,
-            scoped_input.input,
+            &scoped_input.input,
             scoped_input.cloudformation.as_ref(),
             set.cdk_scopes,
-            *endpoint,
+            endpoint,
         );
         let duplicate_identity = duplicate_identities
             .get(declaration_index)
@@ -475,8 +472,8 @@ fn append_preview_set<'a>(
             duplicate_identity,
             captured_identity,
         };
-        let resolved = resolve_preview_observation(&declaration, observations);
-        append_preview_comparisons(&declaration, &resolved, properties, index, catalog, output)?;
+        let resolved = resolve_preview_observation(&declaration, comparison.observations);
+        append_preview_comparisons(&declaration, &resolved, comparison, output)?;
     }
     Ok(())
 }
@@ -496,23 +493,21 @@ struct ComparisonOutput<'out, 'a> {
     counts: &'out mut ConfigComparisonCounts,
 }
 
-fn append_preview_comparisons<'a>(
+fn append_preview_comparisons<'input, 'a>(
     declaration: &PreviewDeclaration<'_, '_>,
     resolved: &PreviewObservation<'a>,
-    properties: &[&'a str],
-    index: &EdgeIndex<'_, '_, '_>,
-    catalog: &RuntimeCatalog<'_>,
+    input: &ConfigComparisonInput<'input, 'a>,
     output: &mut ComparisonOutput<'_, 'a>,
 ) -> Result<(), ConfigComparisonError> {
     match resolved {
         PreviewObservation::Found(observation) => {
-            for &property in properties {
+            for &property in input.properties {
                 let comparison = compare_observation_property(
                     declaration,
                     property,
                     observation,
-                    index,
-                    catalog,
+                    input.index,
+                    input.catalog,
                 )?;
                 output.counts.include(&comparison)?;
                 output.comparisons.push(comparison);
@@ -520,7 +515,7 @@ fn append_preview_comparisons<'a>(
             Ok(())
         }
         PreviewObservation::Unknown(resource, reason) => {
-            append_unknown_properties(declaration, properties, *resource, reason, output)
+            append_unknown_properties(declaration, input.properties, *resource, reason, output)
         }
     }
 }
@@ -572,9 +567,10 @@ fn duplicate_declaration_identities<'identity, 'endpoint>(
             }
             None => identity_exact_id(&preview.identity().authority()),
         };
-        if let Some(present_resource_id) = resource_id {
-            identities.push((*endpoint, present_resource_id, index));
-        }
+        let Some(present_resource_id) = resource_id else {
+            continue;
+        };
+        identities.push((*endpoint, present_resource_id, index));
     }
     identities.sort_unstable_by(
         |(left_endpoint, left_id, _), (right_endpoint, right_id, _)| {
@@ -585,31 +581,25 @@ fn duplicate_declaration_identities<'identity, 'endpoint>(
     );
     let mut duplicates = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
     duplicates.resize(previews.len(), false);
-    let mut start = 0usize;
-    while start < identities.len() {
-        let Some((endpoint, id, _)) = identities.get(start) else {
-            break;
-        };
-        let mut end = start.saturating_add(1);
-        while identities
-            .get(end)
-            .is_some_and(|(candidate, candidate_id, _)| candidate == endpoint && candidate_id == id)
-        {
-            end = end.saturating_add(1);
+    for group in identities.chunk_by(
+        |(left_endpoint, left_id, _), (right_endpoint, right_id, _)| {
+            left_endpoint == right_endpoint && left_id == right_id
+        },
+    ) {
+        if group.len() < 2 {
+            continue;
         }
-        if end.saturating_sub(start) > 1 {
-            for (_, _, index) in identities
-                .get(start..end)
-                .ok_or(ConfigComparisonError::CountOverflow)?
-            {
-                if let Some(duplicate) = duplicates.get_mut(*index) {
-                    *duplicate = true;
-                }
-            }
-        }
-        start = end;
+        mark_duplicate_group(&mut duplicates, group);
     }
     Ok(duplicates)
+}
+
+fn mark_duplicate_group(duplicates: &mut [bool], group: &[(Endpoint<'_>, &str, usize)]) {
+    for (_, _, index) in group {
+        if let Some(duplicate) = duplicates.get_mut(*index) {
+            *duplicate = true;
+        }
+    }
 }
 
 fn identity_exact_id<'a>(authority: &DeclaredIdentityAuthority<'a>) -> Option<&'a str> {
@@ -627,7 +617,7 @@ fn identity_exact_id<'a>(authority: &DeclaredIdentityAuthority<'a>) -> Option<&'
 
 fn resolve_preview_observation<'a>(
     declaration: &PreviewDeclaration<'_, '_>,
-    observations: &'a [&'a Observation],
+    observations: &[&'a Observation],
 ) -> PreviewObservation<'a> {
     let declaration_endpoint = declaration.endpoint;
     let scope_error = match declaration.scope_decision {
@@ -699,7 +689,7 @@ fn resolve_preview_observation<'a>(
 fn matching_observation<'a>(
     declaration_endpoint: &Endpoint<'_>,
     inner_source_id: &str,
-    observations: &'a [&'a Observation],
+    observations: &[&'a Observation],
 ) -> PreviewObservation<'a> {
     let mut matching = observations.iter().copied().filter(|observation| {
         observation_endpoint(observation).as_ref() == Some(declaration_endpoint)
@@ -743,51 +733,72 @@ fn compare_observation_property<'a>(
     let reference_state = endpoint.map(|inner_endpoint| index.reference_state(inner_endpoint));
     let reference_complete = reference_state == Some(ReferenceState::Complete);
     let scope_complete = scope_state == Some(ScopeState::Complete);
-    let result = if !identity_matches {
-        PropertyResult::Unknown(ComparisonUnknownReason::DeclarationIdentityMismatch)
-    } else if !identity::resource_type_matches_kind(
+    if !identity_matches {
+        return unknown_property(
+            declaration_index,
+            Some(observation.key()),
+            property,
+            ComparisonUnknownReason::DeclarationIdentityMismatch,
+        );
+    }
+    if !identity::resource_type_matches_kind(
         configuration.resource_type(),
         observation.key().kind.as_str(),
     ) {
-        PropertyResult::Unknown(ComparisonUnknownReason::IncomparableType)
-    } else if catalog_projection_protects_property(catalog, &observation.key().kind, property) {
-        PropertyResult::Unknown(ComparisonUnknownReason::SensitiveValue)
-    } else if !decision::indexed_evidence_admitted(reference_complete, scope_complete) {
-        match (reference_state, scope_state) {
-            (Some(ReferenceState::Ambiguous), _) => {
-                PropertyResult::Unknown(ComparisonUnknownReason::AmbiguousReference)
-            }
-            (Some(ReferenceState::Unresolved), _) => {
-                PropertyResult::Unknown(ComparisonUnknownReason::UnresolvedReference)
-            }
-            (_, Some(ScopeState::Missing)) => {
-                PropertyResult::Unknown(ComparisonUnknownReason::ScopeEvidenceMissing)
-            }
+        return unknown_property(
+            declaration_index,
+            Some(observation.key()),
+            property,
+            ComparisonUnknownReason::IncomparableType,
+        );
+    }
+    if catalog_projection_protects_property(catalog, &observation.key().kind, property) {
+        return unknown_property(
+            declaration_index,
+            Some(observation.key()),
+            property,
+            ComparisonUnknownReason::SensitiveValue,
+        );
+    }
+    if !decision::indexed_evidence_admitted(reference_complete, scope_complete) {
+        let reason = match (reference_state, scope_state) {
+            (Some(ReferenceState::Ambiguous), _) => ComparisonUnknownReason::AmbiguousReference,
+            (Some(ReferenceState::Unresolved), _) => ComparisonUnknownReason::UnresolvedReference,
+            (_, Some(ScopeState::Missing)) => ComparisonUnknownReason::ScopeEvidenceMissing,
             (Some(ReferenceState::UnverifiedClaim), _) => {
-                PropertyResult::Unknown(ComparisonUnknownReason::UnverifiedEvidence)
+                ComparisonUnknownReason::UnverifiedEvidence
             }
-            _ => PropertyResult::Unknown(ComparisonUnknownReason::IncompleteEvidence),
-        }
-    } else {
-        match documented_path(catalog, observation.key().kind.as_str(), property) {
-            None => PropertyResult::Unknown(ComparisonUnknownReason::UndocumentedProperty),
-            Some((_, scalar)) if !schema_compatible(&declared, scalar) => {
-                PropertyResult::Unknown(ComparisonUnknownReason::IncomparableType)
-            }
-            Some(_) if scope_state != Some(ScopeState::Complete) => {
-                let reason = if scope_state == Some(ScopeState::Missing) {
-                    ComparisonUnknownReason::ScopeEvidenceMissing
-                } else {
-                    ComparisonUnknownReason::IncompleteEvidence
-                };
-                PropertyResult::Unknown(reason)
-            }
-            Some((path, _)) => {
-                let observed = lookup_property(observation.record().root(), path)?;
-                value::compare_values(declared, observed, 0)?
-            }
-        }
+            _ => ComparisonUnknownReason::IncompleteEvidence,
+        };
+        return unknown_property(declaration_index, Some(observation.key()), property, reason);
+    }
+    let Some((path, scalar)) = documented_path(catalog, observation.key().kind.as_str(), property)
+    else {
+        return unknown_property(
+            declaration_index,
+            Some(observation.key()),
+            property,
+            ComparisonUnknownReason::UndocumentedProperty,
+        );
     };
+    if !schema_compatible(&declared, scalar) {
+        return unknown_property(
+            declaration_index,
+            Some(observation.key()),
+            property,
+            ComparisonUnknownReason::IncomparableType,
+        );
+    }
+    if scope_state != Some(ScopeState::Complete) {
+        let reason = if scope_state == Some(ScopeState::Missing) {
+            ComparisonUnknownReason::ScopeEvidenceMissing
+        } else {
+            ComparisonUnknownReason::IncompleteEvidence
+        };
+        return unknown_property(declaration_index, Some(observation.key()), property, reason);
+    }
+    let observed = lookup_property(observation.record().root(), path)?;
+    let result = value::compare_values(declared, observed, 0)?;
     let comparison_observation =
         matches!(&result, PropertyResult::Match | PropertyResult::Mismatch).then_some(observation);
     Ok(PropertyComparison {
@@ -800,6 +811,20 @@ fn compare_observation_property<'a>(
             reason: DeclarationSourceUnknownReason::ProvenanceUnbound,
         }),
     })
+}
+
+fn unknown_property<'a>(
+    declaration_index: usize,
+    resource: Option<&'a ResourceKey>,
+    property: &'a str,
+    reason: ComparisonUnknownReason,
+) -> Result<PropertyComparison<'a>, ConfigComparisonError> {
+    Ok(unknown_comparison(
+        declaration_index,
+        resource,
+        property,
+        reason,
+    ))
 }
 
 fn observation_endpoint(observation: &Observation) -> Option<Endpoint<'_>> {

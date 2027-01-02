@@ -6,7 +6,9 @@ use super::decision::{
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::ScopeOutcomeEvidence;
 #[cfg(not(inventory_verus))]
-use crate::maps::vpc::{MAX_ROUTE_ROWS, RouteCollection, RouteFactStatus, RouteTableFields};
+use crate::maps::vpc::{
+    MAX_ROUTE_ROWS, RouteCollection, RouteFactStatus, RouteTableFields, VpcRoute,
+};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::{Observation, ResourceKey, ScopeOutcome};
 #[cfg(not(inventory_verus))]
@@ -211,6 +213,14 @@ pub struct ObservationRecordFields {
 }
 
 #[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+struct ObservationRecordInput<'records, 'traffic, 'data> {
+    records: &'records [Observation],
+    fields: &'records ObservationRecordFields,
+    accelerator_traffic: Option<&'traffic AcceleratorTraffic<'data>>,
+}
+
+#[cfg(not(inventory_verus))]
 pub const TRAFFIC_DAYS: usize = 30;
 
 #[cfg(not(inventory_verus))]
@@ -332,20 +342,35 @@ fn hash_accelerator_traffic(
     }]);
     for metric in TRAFFIC_METRICS {
         for dimension in TRAFFIC_DIMENSIONS {
-            for series in traffic
-                .series
-                .iter()
-                .filter(|series| series.metric == metric && series.dimension == dimension)
-            {
-                hasher.update(&metric.index().to_le_bytes());
-                hasher.update(&dimension.index().to_le_bytes());
-                for day in &series.daily_sums {
-                    hasher.update(&[u8::from(day.is_some())]);
-                    let Some(sum) = day else { continue };
-                    hasher.update(&sum.to_le_bytes());
-                }
-            }
+            hash_accelerator_series(hasher, traffic, metric, dimension);
         }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn hash_traffic_series(hasher: &mut blake3::Hasher, series: &TrafficSeries) {
+    hasher.update(&series.metric.index().to_le_bytes());
+    hasher.update(&series.dimension.index().to_le_bytes());
+    for day in &series.daily_sums {
+        hasher.update(&[u8::from(day.is_some())]);
+        let Some(sum) = day else { continue };
+        hasher.update(&sum.to_le_bytes());
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn hash_accelerator_series(
+    hasher: &mut blake3::Hasher,
+    traffic: &AcceleratorTraffic<'_>,
+    metric: TrafficMetric,
+    dimension: TrafficDimension,
+) {
+    for series in traffic
+        .series
+        .iter()
+        .filter(|series| series.metric == metric && series.dimension == dimension)
+    {
+        hash_traffic_series(hasher, series);
     }
 }
 
@@ -597,16 +622,9 @@ fn route_attachment(
         else {
             return None;
         };
-        for route in next_routes.iter() {
-            if route.target_kind != "gateway" || route.target_id != endpoint_id {
-                continue;
-            }
-            if matches!(route.destination, "0.0.0.0/0" | "::/0") || route.state != Some("active") {
-                excluded = true;
-            } else {
-                referenced = true;
-            }
-        }
+        let (next_referenced, next_excluded) = classify_routes(next_routes.iter(), endpoint_id);
+        referenced |= next_referenced;
+        excluded |= next_excluded;
     }
     Some(if referenced {
         AttachmentState::Attached
@@ -615,6 +633,26 @@ fn route_attachment(
     } else {
         AttachmentState::Unattached
     })
+}
+
+#[cfg(not(inventory_verus))]
+fn classify_routes<'a>(
+    routes: impl Iterator<Item = &'a VpcRoute<'a>>,
+    endpoint_id: &str,
+) -> (bool, bool) {
+    let mut referenced = false;
+    let mut excluded = false;
+    for route in routes {
+        if route.target_kind != "gateway" || route.target_id != endpoint_id {
+            continue;
+        }
+        if matches!(route.destination, "0.0.0.0/0" | "::/0") || route.state != Some("active") {
+            excluded = true;
+        } else {
+            referenced = true;
+        }
+    }
+    (referenced, excluded)
 }
 
 fn parent_id<'a>(subject: &Subject<'a>, parent: ParentIdentity) -> Option<&'a str> {
@@ -717,13 +755,12 @@ impl<'a> ObservationEvidence<'a> {
         record_fields: ObservationRecordFields,
         accelerator_traffic: Option<AcceleratorTraffic<'_>>,
     ) -> Self {
-        Self::from_scopes_inner(
-            check_id,
-            &subject,
-            interval,
-            scopes,
-            Some((records, &record_fields, accelerator_traffic.as_ref())),
-        )
+        let input = ObservationRecordInput {
+            records,
+            fields: &record_fields,
+            accelerator_traffic: accelerator_traffic.as_ref(),
+        };
+        Self::from_scopes_inner(check_id, &subject, interval, scopes, Some(&input))
     }
 
     fn validate_endpoint_groups(
@@ -822,14 +859,11 @@ impl<'a> ObservationEvidence<'a> {
         interval: Interval,
         scopes: &[ScopeOutcomeEvidence<'_>],
         scope_state: ScopeState,
-        inputs: Option<(
-            &[Observation],
-            &ObservationRecordFields,
-            Option<&'r AcceleratorTraffic<'data>>,
-        )>,
+        inputs: Option<&ObservationRecordInput<'_, 'r, 'data>>,
     ) -> Result<(&'r AcceleratorTraffic<'data>, AcceleratorTrafficEvidence), ObservationRejection>
     {
-        let (records, fields, sample) = inputs.ok_or(ObservationRejection::MissingScope)?;
+        let input = inputs.ok_or(ObservationRejection::MissingScope)?;
+        let (records, fields, sample) = (input.records, input.fields, input.accelerator_traffic);
         records_have_complete_endpoint_group_scopes(subject, records, fields, scopes)
             .ok_or(ObservationRejection::MissingScope)?;
         let traffic = sample.ok_or(ObservationRejection::MissingScope)?;
@@ -849,17 +883,13 @@ impl<'a> ObservationEvidence<'a> {
         subject: &Subject<'a>,
         interval: Interval,
         scopes: &[ScopeOutcomeEvidence<'_>],
-        inputs: Option<(
-            &[Observation],
-            &ObservationRecordFields,
-            Option<&AcceleratorTraffic<'_>>,
-        )>,
+        inputs: Option<&ObservationRecordInput<'_, '_, '_>>,
     ) -> Self {
         let policy = policy(check_id);
         if !valid_absolute_interval(policy, interval) {
             return Self::Rejected(ObservationRejection::InvalidInterval);
         }
-        if !related_path_valid(check_id, *subject) {
+        if !related_path_valid(check_id, subject) {
             return Self::Rejected(ObservationRejection::InvalidSource);
         }
         let required_sources = sources_for_subject(check_id, subject);
@@ -877,8 +907,13 @@ impl<'a> ObservationEvidence<'a> {
             }
             CheckId::FirewallEndpoint => (
                 None,
-                inputs.and_then(|(records, fields, _)| {
-                    firewall_attachment_from_records(subject, scope_state, records, fields)
+                inputs.and_then(|input| {
+                    firewall_attachment_from_records(
+                        subject,
+                        scope_state,
+                        input.records,
+                        input.fields,
+                    )
                 }),
             ),
         };
@@ -1433,32 +1468,41 @@ fn observation_states(
             ),
         },
         Some(ObservationEvidence::Bound(bound_observation)) => {
-            let related_valid = match subject {
-                Some(present_subject) => related_path_valid(check_id, *present_subject),
-                None => false,
-            };
-            let source = if related_valid
-                && bound_observation.source_mask == expected_source_mask(check_id, subject)
-            {
-                EvidenceState::Valid
-            } else {
-                EvidenceState::Invalid
-            };
-            let provenance = if bound_observation.is_provenance_valid() {
-                match subject {
-                    Some(matched_subject)
-                        if bound_observation.matches_identity(check_id, *matched_subject) =>
-                    {
-                        EvidenceState::Valid
-                    }
-                    _ => EvidenceState::Invalid,
-                }
-            } else {
-                EvidenceState::Invalid
-            };
-            (source, provenance, Some(bound_observation.scope()))
+            bound_states(check_id, subject, bound_observation)
         }
     }
+}
+
+#[cfg(not(inventory_verus))]
+fn bound_states(
+    check_id: CheckId,
+    subject: Option<&Subject<'_>>,
+    bound_observation: &BoundObservation<'_>,
+) -> (EvidenceState, EvidenceState, Option<ScopeState>) {
+    let related_valid = match subject {
+        Some(present_subject) => related_path_valid(check_id, present_subject),
+        None => false,
+    };
+    let source = if related_valid
+        && bound_observation.source_mask == expected_source_mask(check_id, subject)
+    {
+        EvidenceState::Valid
+    } else {
+        EvidenceState::Invalid
+    };
+    let provenance = if bound_observation.is_provenance_valid() {
+        match subject {
+            Some(matched_subject)
+                if bound_observation.matches_identity(check_id, *matched_subject) =>
+            {
+                EvidenceState::Valid
+            }
+            _ => EvidenceState::Invalid,
+        }
+    } else {
+        EvidenceState::Invalid
+    };
+    (source, provenance, Some(bound_observation.scope()))
 }
 
 #[cfg(not(inventory_verus))]

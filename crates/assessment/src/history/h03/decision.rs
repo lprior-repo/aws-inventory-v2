@@ -50,16 +50,18 @@ pub(super) fn field_decision(
     has_delta: bool,
 ) -> FieldDecision {
     if !covered {
-        FieldDecision::Unknown
-    } else if prior_present && current_present && has_delta {
-        FieldDecision::Changed
-    } else if prior_present && !current_present {
-        FieldDecision::Removed
-    } else if !prior_present && current_present {
-        FieldDecision::Added
-    } else {
-        FieldDecision::NoChange
+        return FieldDecision::Unknown;
     }
+    if prior_present && current_present && has_delta {
+        return FieldDecision::Changed;
+    }
+    if prior_present && !current_present {
+        return FieldDecision::Removed;
+    }
+    if !prior_present && current_present {
+        return FieldDecision::Added;
+    }
+    FieldDecision::NoChange
 }
 
 #[cfg_attr(

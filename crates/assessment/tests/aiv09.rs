@@ -19,7 +19,9 @@ use inventory_assessment::maps::data::{
 use inventory_assessment::maps::graph::{
     CanonicalGraph, GraphError, GraphPublication, SnapshotCoverage, SnapshotEvidence,
 };
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
 use inventory_core::inventory::{EdgeSource, ResourceKey};
 
@@ -45,9 +47,7 @@ fn key_at(account: &str, region: &str, kind: &str, id: &str) -> TestResult<Resou
 
 fn target<'a>(endpoint: Endpoint<'a>) -> TestResult<Reference<'a>> {
     Ok(Reference::new(
-        endpoint.account(),
-        endpoint.region(),
-        endpoint.kind(),
+        &ReferenceScope::new(endpoint.account(), endpoint.region(), endpoint.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         endpoint.id(),
@@ -229,9 +229,7 @@ fn ambiguous_replication_keeps_authenticated_candidates_without_inventing_edges(
     let candidates = [first, second];
     let nodes = nodes(&["candidate-a", "candidate-b", "source-store"])?;
     let reference = Reference::new(
-        ACCOUNT,
-        REGION,
-        STORE_KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, STORE_KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "shared-target-value",
@@ -303,8 +301,7 @@ fn unverified_or_unresolved_links_never_become_successful_relationships() -> Tes
         .ok_or("target key missing")?;
     let unverified = ReferenceOutcome::resolved(
         source,
-        "REPLICATES_FROM",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("REPLICATES_FROM", EdgeSource::ReviewedRule),
         target(target_endpoint)?,
         target_endpoint,
         &["claim-only"],
@@ -327,8 +324,7 @@ fn unverified_or_unresolved_links_never_become_successful_relationships() -> Tes
 
     let unresolved = ReferenceOutcome::unresolved(
         source,
-        "ACCESSES",
-        EdgeSource::Model,
+        &ReferenceRelation::new("ACCESSES", EdgeSource::Model),
         target(target_endpoint)?,
         &["unresolved-access"],
     )?;
@@ -378,9 +374,11 @@ fn equal_ids_in_other_account_and_region_do_not_connect_local_stores() -> TestRe
     let foreign_target_key = foreign_target.resource_key()?;
     let nodes = [foreign_source_key, foreign_target_key, local_target.clone()];
     let reference = Reference::new(
-        foreign_target.account(),
-        foreign_target.region(),
-        foreign_target.kind(),
+        &ReferenceScope::new(
+            foreign_target.account(),
+            foreign_target.region(),
+            foreign_target.kind(),
+        ),
         RelationTargetMode::CanonicalId,
         &[],
         foreign_target.id(),
@@ -388,8 +386,7 @@ fn equal_ids_in_other_account_and_region_do_not_connect_local_stores() -> TestRe
     )?;
     let claim = ReferenceOutcome::resolved(
         foreign_source,
-        "REPLICATES_FROM",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("REPLICATES_FROM", EdgeSource::ReviewedRule),
         reference,
         foreign_target,
         &["unverified-foreign-claim"],
@@ -429,8 +426,7 @@ fn graph_publication_consumes_data_view_and_clears_stale_projection_on_rejection
     let store = endpoint("isolated-store")?;
     let unverified = ReferenceOutcome::resolved(
         store,
-        "ACCESSES",
-        EdgeSource::Model,
+        &ReferenceRelation::new("ACCESSES", EdgeSource::Model),
         target(store)?,
         store,
         &["unverified-access"],
@@ -453,8 +449,7 @@ fn graph_publication_consumes_data_view_and_clears_stale_projection_on_rejection
     let absent_source = endpoint("absent-source")?;
     let invalid = ReferenceOutcome::unresolved(
         absent_source,
-        "ACCESSES",
-        EdgeSource::Model,
+        &ReferenceRelation::new("ACCESSES", EdgeSource::Model),
         target(endpoint("isolated-store")?)?,
         &["source-not-in-snapshot"],
     )?;

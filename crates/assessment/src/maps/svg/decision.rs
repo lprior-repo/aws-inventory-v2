@@ -11,18 +11,13 @@ use vstd::prelude::*;
     verus_spec(result => ensures result == if scalar == 38 { 1u8 } else if scalar == 60 { 2u8 } else if scalar == 62 { 3u8 } else if scalar == 34 { 4u8 } else if scalar == 39 { 5u8 } else { 0u8 })
 )]
 pub(super) const fn markup_escape_action(scalar: u32) -> u8 {
-    if scalar == 38 {
-        1
-    } else if scalar == 60 {
-        2
-    } else if scalar == 62 {
-        3
-    } else if scalar == 34 {
-        4
-    } else if scalar == 39 {
-        5
-    } else {
-        0
+    match scalar {
+        38 => 1,
+        60 => 2,
+        62 => 3,
+        34 => 4,
+        39 => 5,
+        _ => 0,
     }
 }
 

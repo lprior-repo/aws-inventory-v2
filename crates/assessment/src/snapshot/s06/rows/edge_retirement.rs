@@ -324,7 +324,7 @@ impl<'a> ScopeContext<'a> {
             let Some((parent, ordinal)) = group.first().copied().flatten() else {
                 continue;
             };
-            while named.next_if(|(identity, _)| *identity < &parent).is_some() {}
+            while let Some((_, _)) = named.next_if(|(identity, _)| *identity < &parent) {}
             let resource = named.next_if(|(identity, _)| *identity == &parent);
             let bit = u32::try_from(ordinal)
                 .ok()
@@ -332,11 +332,20 @@ impl<'a> ScopeContext<'a> {
             let Some(((_, present_resource), present_bit)) = resource.zip(bit) else {
                 continue;
             };
-            for &(_, current_ordinal) in group.iter().flatten() {
-                if let Some(Some(scope)) = scopes.get_mut(current_ordinal) {
-                    scope.parent_resource = Some(present_resource);
-                    scope.parent_bit = present_bit;
-                }
+            Self::apply_parent_resolution(scopes, group, present_resource, present_bit);
+        }
+    }
+
+    fn apply_parent_resolution(
+        scopes: &mut [Option<Self>; MAX_SCOPES],
+        group: &[Option<(ParentResourceIdentity<'_>, usize)>],
+        present_resource: u32,
+        present_bit: u64,
+    ) {
+        for &(_, current_ordinal) in group.iter().flatten() {
+            if let Some(Some(scope)) = scopes.get_mut(current_ordinal) {
+                scope.parent_resource = Some(present_resource);
+                scope.parent_bit = present_bit;
             }
         }
     }

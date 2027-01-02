@@ -1,6 +1,8 @@
 use crate::finance::bill::{BillCalculationStatus, BillKey, BillReconciliation, MAX_BILL_LINES};
 use crate::finance::cur_attribution::{AttributedContribution, Attribution};
-use crate::ownership::u01::{EvidenceDisposition, OrderedTagEvidence, TeamTagEvidence};
+use crate::ownership::u01::{
+    EvidenceDisposition, OrderedTagEvidence, TeamTagEvidence, TeamTagEvidenceState,
+};
 use crate::prices::p01::{Currency, Money, PriceError};
 use inventory_core::inventory::{Tag, TagCoverage};
 #[cfg(not(inventory_verus))]
@@ -266,42 +268,51 @@ fn ownership_state(evidence: &TeamTagEvidence<'_>) -> OwnershipState {
         return OwnershipState::Incomplete;
     }
     for entry in evidence.ordered_evidence() {
-        match entry {
-            OrderedTagEvidence::Claim {
-                disposition, value, ..
-            } => match disposition {
-                EvidenceDisposition::Fresh => {
-                    return owner_value_state(value);
-                }
-                EvidenceDisposition::Retained | EvidenceDisposition::Unknown => {
-                    return OwnershipState::Incomplete;
-                }
-                EvidenceDisposition::Absent => {}
-            },
-            OrderedTagEvidence::Unknown { .. } => return OwnershipState::Incomplete,
-            OrderedTagEvidence::TagObservation {
-                coverage, state, ..
-            } => {
-                if !matches!(coverage, TagCoverage::Complete) {
-                    return OwnershipState::Incomplete;
-                }
-                match state.disposition() {
-                    EvidenceDisposition::Fresh => {
-                        return state
-                            .tag()
-                            .map(Tag::value)
-                            .map_or(OwnershipState::Incomplete, owner_value_state);
-                    }
-                    EvidenceDisposition::Retained | EvidenceDisposition::Unknown => {
-                        return OwnershipState::Incomplete;
-                    }
-                    EvidenceDisposition::Absent => {}
-                }
-            }
-            OrderedTagEvidence::NotProvided { .. } | OrderedTagEvidence::Absent { .. } => {}
+        if let Some(state) = entry_state(entry) {
+            return state;
         }
     }
     OwnershipState::NoEvidence
+}
+
+fn entry_state(entry: &OrderedTagEvidence<'_>) -> Option<OwnershipState> {
+    match entry {
+        OrderedTagEvidence::Claim {
+            disposition, value, ..
+        } => match disposition {
+            EvidenceDisposition::Fresh => Some(owner_value_state(value)),
+            EvidenceDisposition::Retained | EvidenceDisposition::Unknown => {
+                Some(OwnershipState::Incomplete)
+            }
+            EvidenceDisposition::Absent => None,
+        },
+        OrderedTagEvidence::Unknown { .. } => Some(OwnershipState::Incomplete),
+        OrderedTagEvidence::TagObservation {
+            coverage, state, ..
+        } => observation_state(*coverage, *state),
+        OrderedTagEvidence::NotProvided { .. } | OrderedTagEvidence::Absent { .. } => None,
+    }
+}
+
+fn observation_state(
+    coverage: TagCoverage,
+    state: TeamTagEvidenceState<'_>,
+) -> Option<OwnershipState> {
+    if !matches!(coverage, TagCoverage::Complete) {
+        return Some(OwnershipState::Incomplete);
+    }
+    match state.disposition() {
+        EvidenceDisposition::Fresh => Some(
+            state
+                .tag()
+                .map(Tag::value)
+                .map_or(OwnershipState::Incomplete, owner_value_state),
+        ),
+        EvidenceDisposition::Retained | EvidenceDisposition::Unknown => {
+            Some(OwnershipState::Incomplete)
+        }
+        EvidenceDisposition::Absent => None,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

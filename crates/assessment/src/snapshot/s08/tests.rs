@@ -65,15 +65,27 @@ fn sealed_sections(
         let directory = SectionDirectory::build(required, frames, end)?;
         let mut bytes = directory.encode()?;
         let length = bytes.len();
-        if u64::try_from(length)? == offset {
-            for &(_, _, payload) in sections {
-                bytes.extend_from_slice(payload);
-            }
-            return Ok((bytes, length));
+        if let Some(sealed) = seal_fixture_payload(bytes, length, offset, sections)? {
+            return Ok(sealed);
         }
         offset = u64::try_from(length)?;
     }
     Err(io::Error::other("unstable fixture offset").into())
+}
+
+fn seal_fixture_payload(
+    mut bytes: Vec<u8>,
+    length: usize,
+    offset: u64,
+    sections: &[(SectionKind, u32, &[u8])],
+) -> Result<Option<(Vec<u8>, usize)>, Box<dyn Error>> {
+    if u64::try_from(length)? != offset {
+        return Ok(None);
+    }
+    for &(_, _, payload) in sections {
+        bytes.extend_from_slice(payload);
+    }
+    Ok(Some((bytes, length)))
 }
 
 fn check_only_snapshot(path: &Path, length: usize, payload: &[u8]) -> Result<(), Box<dyn Error>> {

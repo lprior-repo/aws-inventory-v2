@@ -9,7 +9,7 @@ use inventory_fleet_core::Partition;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{CloudKeyError, CloudResourceKey};
+use super::{CloudKeyError, CloudResourceKey, CloudResourceParts};
 
 #[path = "m02/decision.rs"]
 mod decision;
@@ -419,14 +419,14 @@ fn page_keys(page: &AzurePage) -> Result<Vec<CloudResourceKey>, CloudKeyError> {
     };
     rows.iter()
         .map(|row| {
-            let key = CloudResourceKey::from_parts_in_partition(
-                Some("azure"),
-                Partition::Aws,
-                &page.subscription,
-                &row.location,
-                &row.kind,
-                &row.id,
-            )?;
+            let key = CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+                provider: Some("azure"),
+                partition: Partition::Aws,
+                scope: &page.subscription,
+                location: &row.location,
+                kind: &row.kind,
+                id: &row.id,
+            })?;
             match decision::admit_row(
                 native_scope_matches_subscription(&page.subscription, &row.id) == Some(false),
             ) {
@@ -461,14 +461,14 @@ fn mark_outstanding_partial(
 }
 
 fn valid_subscription(scope: &str) -> bool {
-    CloudResourceKey::from_parts_in_partition(
-        Some("azure"),
-        Partition::Aws,
+    CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+        provider: Some("azure"),
+        partition: Partition::Aws,
         scope,
-        "global",
-        AZURE_VM_KIND,
-        "scope-validation",
-    )
+        location: "global",
+        kind: AZURE_VM_KIND,
+        id: "scope-validation",
+    })
     .is_ok()
 }
 
@@ -848,14 +848,14 @@ fn project_scope_resources(
     resources: &mut [Option<AzureObservedResource>],
 ) {
     for captured in records {
-        let Ok(key) = CloudResourceKey::from_parts_in_partition(
-            Some("azure"),
-            Partition::Aws,
+        let Ok(key) = CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+            provider: Some("azure"),
+            partition: Partition::Aws,
             scope,
-            &captured.row.location,
-            &captured.row.kind,
-            &captured.row.id,
-        ) else {
+            location: &captured.row.location,
+            kind: &captured.row.kind,
+            id: &captured.row.id,
+        }) else {
             continue;
         };
         let Some(index) = accepted.remove(&key) else {

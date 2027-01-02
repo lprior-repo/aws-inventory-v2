@@ -66,7 +66,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DiscoveryContext, ContextError> {
     let ValueRef::List(list) = field(root, 2)? else {
         return Err(ContextError::Invalid);
     };
-    list.iter()?
+    list.try_iter()?
         .try_fold(DiscoveryContext::empty(), |context, entry| {
             if context.depth >= MAX_DISCOVERY_FRAMES {
                 return Err(ContextError::Bounds);
@@ -115,7 +115,7 @@ fn nested(map: MapRef<'_>, id: u32) -> Result<Record, ContextError> {
     Record::from_bytes(bytes.to_vec()).map_err(ContextError::from)
 }
 fn only(map: MapRef<'_>, ids: &[u32]) -> Result<(), ContextError> {
-    map.iter()?.try_for_each(|entry| match entry? {
+    map.try_iter()?.try_for_each(|entry| match entry? {
         (crate::record::KeyRef::Field(id), _) if ids.contains(&id.value()) => Ok(()),
         _ => Err(ContextError::Invalid),
     })

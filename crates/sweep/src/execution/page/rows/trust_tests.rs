@@ -41,15 +41,17 @@ fn trust_rows(
         .iter()
         .map(|row| {
             observation(
-                catalog,
-                record::IdentityContext {
-                    account: &parsed_account,
-                    region: &home,
+                IdentityScope {
+                    catalog,
+                    identity_context: record::IdentityContext {
+                        account: &parsed_account,
+                        region: &home,
+                    },
+                    plan,
+                    region: &Region::Global,
+                    request: &request,
                 },
-                plan,
-                &Region::Global,
                 row.clone(),
-                &request,
                 &DiscoveryContext::default(),
             )
         })
@@ -68,13 +70,15 @@ async fn trust_page(
     let (rows, observations) = trust_rows(catalog, owner, document)?;
     let request = Record::encode(&Value::Map(BTreeMap::new()))?;
     let unresolved = references(
-        catalog,
-        plan,
-        &RegionId::parse("us-east-1")?,
+        &ReferenceScope {
+            catalog,
+            plan,
+            home: &RegionId::parse("us-east-1")?,
+            request: &request,
+            parent: None,
+        },
         &rows,
         &observations,
-        &request,
-        None,
     )?;
     let sweep = SweepId::new(format!("trust-{at}"))?;
     let scope = ScopeKey::new(
@@ -166,6 +170,121 @@ async fn given_actual_iam_allow_principal_when_foreign_role_arrives_in_either_or
     Ok(())
 }
 
+fn forge_trust_page(
+    catalog: &RuntimeCatalog<'_>,
+    page: &mut PageCommit,
+    attack: &str,
+) -> TestResult {
+    let document = match attack {
+        "Deny" => policy("Deny", TARGET),
+        "different-principal" => policy("Allow", "arn:aws:iam::210987654321:role/other"),
+        "service-principal" => {
+            json!({"Statement":{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"}}})
+                .to_string()
+        }
+        "wildcard-resource" | "wildcard-single-character" | "invalid-role-name" => {
+            let value = match attack {
+                "wildcard-resource" => "arn:aws:iam::210987654321:role/target*",
+                "wildcard-single-character" => "arn:aws:iam::210987654321:role/targe?",
+                _ => "arn:aws:iam::210987654321:role/target#",
+            };
+            let reference = page
+                .unresolved
+                .first_mut()
+                .ok_or("trust reference absent")?;
+            reference.target = ReferenceTarget::new(
+                reference.target.account().clone(),
+                Region::Global,
+                reference.target.kind().clone(),
+                reference.target.path().to_vec(),
+                ResourceId::parse(value)?,
+            )?;
+            policy("Allow", value)
+        }
+        "missing-source" => policy("Allow", TARGET),
+        _ => return Err("unknown trust attack".into()),
+    };
+    page.observations = trust_rows(catalog, ("123456789012", "collector"), &document)?.1;
+    if attack == "missing-source" {
+        page.observations.clear();
+    }
+    Ok(())
+}
+
+type LeaseState = (i64, i64, i64, Option<Vec<u8>>, Vec<u8>, Vec<u8>);
+
+async fn lease_state(pool: &sqlx::PgPool) -> TestResult<LeaseState> {
+    Ok(
+        sqlx::query_as(
+            "SELECT state,generation,lease_until,token,bindings,context FROM work_queue",
+        )
+        .fetch_one(pool)
+        .await?,
+    )
+}
+
+async fn assert_forged_trust_rejected(
+    database: &TestDatabase,
+    store: &PgStore,
+    page: PageCommit,
+    attack: &str,
+) -> TestResult {
+    let pool = test_store::reader(database).await?;
+    let before = lease_state(&pool).await?;
+    assert!(
+        matches!(
+            store.commit_page(page).await,
+            Err(StoreError::Invalid(
+                "relationship evidence is not permitted by the checked catalog"
+            ))
+        ),
+        "{attack}"
+    );
+    assert!(
+        crate::test_store::projection_resources(store, None, 100)
+            .await?
+            .is_empty(),
+        "{attack}"
+    );
+    assert!(
+        crate::test_store::projection_edges(store, None, 100)
+            .await?
+            .edges
+            .is_empty(),
+        "{attack}"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM unresolved_refs")
+            .fetch_one(&pool)
+            .await?,
+        0,
+        "{attack}"
+    );
+    let after = lease_state(&pool).await?;
+    assert_eq!(before, after, "{attack}");
+    let extra: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM resource_facets),(SELECT count(*) FROM projection_outbox),(SELECT count(*) FROM reviewed_reference_evidence),(SELECT count(*) FROM reviewed_reference_grants)").fetch_one(&pool).await?;
+    assert_eq!(extra, (0, 0, 0, 0), "{attack}");
+    pool.close().await;
+    Ok(())
+}
+
+async fn reject_forged_trust(catalog: &RuntimeCatalog<'_>, attack: &str) -> TestResult {
+    let (database, store) = trust_store(catalog).await?;
+    let mut page = trust_page(
+        &store,
+        catalog,
+        ("123456789012", "collector"),
+        &policy("Allow", TARGET),
+        1,
+    )
+    .await?;
+    forge_trust_page(catalog, &mut page, attack)?;
+    assert_forged_trust_rejected(&database, &store, page, attack).await?;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_iam_trust_tuple_when_public_caller_forges_source_or_wildcard_then_store_rejects_atomically()
@@ -180,79 +299,7 @@ async fn given_reviewed_iam_trust_tuple_when_public_caller_forges_source_or_wild
         "invalid-role-name",
         "missing-source",
     ] {
-        let (database, store) = trust_store(&catalog).await?;
-        let mut page = trust_page(
-            &store,
-            &catalog,
-            ("123456789012", "collector"),
-            &policy("Allow", TARGET),
-            1,
-        )
-        .await?;
-        let document = match attack {
-            "Deny" => policy("Deny", TARGET),
-            "different-principal" => policy("Allow", "arn:aws:iam::210987654321:role/other"),
-            "service-principal" => json!({"Statement":{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"}}}).to_string(),
-            "wildcard-resource" | "wildcard-single-character" | "invalid-role-name" => {
-                let value = match attack { "wildcard-resource" => "arn:aws:iam::210987654321:role/target*", "wildcard-single-character" => "arn:aws:iam::210987654321:role/targe?", _ => "arn:aws:iam::210987654321:role/target#" };
-                let reference = page.unresolved.first_mut().ok_or("trust reference absent")?;
-                reference.target = ReferenceTarget::new(reference.target.account().clone(), Region::Global, reference.target.kind().clone(), reference.target.path().to_vec(), ResourceId::parse(value)?)?;
-                policy("Allow", value)
-            }
-            "missing-source" => policy("Allow", TARGET),
-            _ => return Err("unknown trust attack".into()),
-        };
-        page.observations = trust_rows(&catalog, ("123456789012", "collector"), &document)?.1;
-        if attack == "missing-source" {
-            page.observations.clear();
-        }
-        let pool = test_store::reader(&database).await?;
-        type LeaseState = (i64, i64, i64, Option<Vec<u8>>, Vec<u8>, Vec<u8>);
-        let before: LeaseState = sqlx::query_as(
-            "SELECT state,generation,lease_until,token,bindings,context FROM work_queue",
-        )
-        .fetch_one(&pool)
-        .await?;
-        assert!(
-            matches!(
-                store.commit_page(page).await,
-                Err(StoreError::Invalid(
-                    "relationship evidence is not permitted by the checked catalog"
-                ))
-            ),
-            "{attack}"
-        );
-        assert!(
-            crate::test_store::projection_resources(&store, None, 100)
-                .await?
-                .is_empty(),
-            "{attack}"
-        );
-        assert!(
-            crate::test_store::projection_edges(&store, None, 100)
-                .await?
-                .edges
-                .is_empty(),
-            "{attack}"
-        );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM unresolved_refs")
-                .fetch_one(&pool)
-                .await?,
-            0,
-            "{attack}"
-        );
-        let after: LeaseState = sqlx::query_as(
-            "SELECT state,generation,lease_until,token,bindings,context FROM work_queue",
-        )
-        .fetch_one(&pool)
-        .await?;
-        assert_eq!(before, after, "{attack}");
-        let extra: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM resource_facets),(SELECT count(*) FROM projection_outbox),(SELECT count(*) FROM reviewed_reference_evidence),(SELECT count(*) FROM reviewed_reference_grants)").fetch_one(&pool).await?;
-        assert_eq!(extra, (0, 0, 0, 0), "{attack}");
-        pool.close().await;
-        store.close().await;
-        database.finish().await?;
+        reject_forged_trust(&catalog, attack).await?;
     }
     Ok(())
 }

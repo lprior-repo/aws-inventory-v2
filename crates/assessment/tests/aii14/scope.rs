@@ -283,9 +283,11 @@ async fn incomplete_edge_states_preserve_typed_unknown_causes() -> Result<(), Bo
     let outcomes = [outcome];
     let observations = [&fixture.observation];
     let unresolved_target = Reference::new(
-        fixture.endpoint.account(),
-        fixture.endpoint.region(),
-        fixture.endpoint.kind(),
+        &ReferenceScope::new(
+            fixture.endpoint.account(),
+            fixture.endpoint.region(),
+            fixture.endpoint.kind(),
+        ),
         RelationTargetMode::SelectedRootText,
         &[],
         fixture.endpoint.id(),
@@ -293,8 +295,7 @@ async fn incomplete_edge_states_preserve_typed_unknown_causes() -> Result<(), Bo
     )?;
     let unresolved_outcome = ReferenceOutcome::unresolved(
         fixture.endpoint,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         unresolved_target,
         EVIDENCE_KEYS,
     )?;

@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 
 verus! {
@@ -48,18 +49,24 @@ fn observe(budget: usize, needed: usize) -> (result: (usize, bool))
 
 }
 
+fn emit(budget: usize, needed: usize) {
+    let (calls, complete) = observe(budget, needed);
+    let outcome = if complete { "ok" } else { "bound" };
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
+        "{budget},{needed},{calls},{calls},{outcome}"
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
 fn main() {
     for budget in 0..=3 {
         for needed in 1..=4 {
-            let (calls, complete) = observe(budget, needed);
-            let outcome = if complete { "ok" } else { "bound" };
-            println!("{budget},{needed},{calls},{calls},{outcome}");
+            emit(budget, needed);
         }
     }
     for needed in [9_999, 10_000, 10_001] {
-        let budget = 10_000;
-        let (calls, complete) = observe(budget, needed);
-        let outcome = if complete { "ok" } else { "bound" };
-        println!("{budget},{needed},{calls},{calls},{outcome}");
+        emit(10_000, needed);
     }
 }

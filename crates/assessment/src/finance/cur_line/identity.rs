@@ -114,7 +114,7 @@ pub(super) fn has_visible_identity(text: &str) -> bool {
             visible_identity(text) == visible_suffix(bytes@, i as int, visible),
         decreases bytes.len() - i,
     ))]
-    while i < bytes.len() {
+    while bytes.get(i).is_some() {
         let next = identity_step(bytes, i);
         #[cfg(inventory_verus)]
         proof! {

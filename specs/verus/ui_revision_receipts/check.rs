@@ -3,6 +3,7 @@ use std::env;
 use std::error::Error;
 use std::ffi::OsString;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -277,15 +278,21 @@ fn gate(root: &Path, work: &Path) -> Result<()> {
             && denied.contains("serial == u64::MAX ==> (!r.ok"),
         "wrong Verus mutation failure",
     )?;
-    println!(
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
         "30 native/TLC/Verus receipts identical; 12 exhaustion regressions caught; 3 TLC controls; 1 Verus proof"
-    );
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
     Ok(())
 }
 
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
-    let root = PathBuf::from(args.next().unwrap_or_else(|| OsString::from(".")));
+    let root = match args.next() {
+        Some(root) => PathBuf::from(root),
+        None => PathBuf::from(OsString::from(".")),
+    };
     require(args.next().is_none(), "usage: check [repo_root]")?;
     let root = fs::canonicalize(root)?;
     let cwd = env::current_dir()?;

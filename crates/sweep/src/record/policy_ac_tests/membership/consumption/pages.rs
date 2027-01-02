@@ -147,13 +147,15 @@ impl PageContext<'_, '_> {
                 );
             }
             let unresolved = rows::references(
-                catalog,
-                plan,
-                home,
+                &rows::ReferenceScope {
+                    catalog,
+                    plan,
+                    home,
+                    request: &actual_request,
+                    parent: None,
+                },
                 &selected,
                 &observations,
-                &actual_request,
-                None,
             )?;
             let expected_reference_count = if matches!(
                 case.operation,

@@ -951,7 +951,7 @@ mod verification {
         undated: bool,
         target_count: usize,
     ) -> (crate::ops::health_change::ScheduledChange, usize) {
-        use crate::ops::health_change::{HealthEventStatus, ScheduledChange};
+        use crate::ops::health_change::{HealthEventStatus, ScheduledChange, ScheduledChangeInput};
         use inventory_core::inventory::{
             AccountId, EpochMillis, Kind, Region, ResourceId, ResourceKey,
         };
@@ -982,15 +982,15 @@ mod verification {
             Some(vec![target; target_count])
         };
         let start = if undated { i64::MAX } else { 0 };
-        let change = ScheduledChange::new(
-            ARN.into(),
-            SOURCE.into(),
-            HealthEventStatus::Scheduled,
-            resources,
+        let change = ScheduledChange::new(ScheduledChangeInput {
+            event_arn: ARN.into(),
+            source_id: SOURCE.into(),
+            status: HealthEventStatus::Scheduled,
+            affected_resources: resources,
             region,
-            EpochMillis::new(start).expect("valid Health start"),
-            None,
-        )
+            start: EpochMillis::new(start).expect("valid Health start"),
+            end: None,
+        })
         .expect("valid Health change");
         let charge = SOURCE.len()
             + ARN.len()

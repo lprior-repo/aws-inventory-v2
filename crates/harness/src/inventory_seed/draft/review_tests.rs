@@ -371,40 +371,45 @@ fn given_fan_out_beyond_identity_budget_when_drafted_then_only_that_operation_is
     Ok(())
 }
 
-#[test]
-fn given_prelude_integer_and_string_identifiers_when_selected_then_only_text_matches() -> TestResult
-{
+fn prelude_identifier_actual(target: &str) -> TestResult<Option<String>> {
     let identifiers = [Identifier {
         name: "Id".into(),
         kind: "AWS::ApiOnly::Thing".into(),
         scope: PlanScope::Region,
         root_list: false,
     }];
+    let bytes = extended_fixture(
+        &[("PutNumber", "example#Numeric", "smithy.api#Unit")],
+        json!({"example#Numeric":{"type":"structure","members":{
+            "Id":{"target":target,"traits":{"smithy.api#required":{}}}
+        }}}),
+    )?;
+    let service = Catalog::borrow(&bytes)?
+        .service("example")?
+        .ok_or("service")?;
+    candidate(service, operation(service, "PutNumber")?, &identifiers)?
+        .map(|draft| match draft {
+            DraftOperation::Ready(candidate) => Ok(candidate.identifier.name),
+            DraftOperation::Disabled { kind, reason, .. } => {
+                if kind.is_some() {
+                    Err("has kind")
+                } else {
+                    Err(reason)
+                }
+            }
+        })
+        .transpose()
+        .map_err(Into::into)
+}
+
+#[test]
+fn given_prelude_integer_and_string_identifiers_when_selected_then_only_text_matches() -> TestResult
+{
     for (target, expected) in [
         ("smithy.api#Integer", None),
         ("smithy.api#String", Some("Id")),
     ] {
-        let bytes = extended_fixture(
-            &[("PutNumber", "example#Numeric", "smithy.api#Unit")],
-            json!({"example#Numeric":{"type":"structure","members":{
-                "Id":{"target":target,"traits":{"smithy.api#required":{}}}
-            }}}),
-        )?;
-        let service = Catalog::borrow(&bytes)?
-            .service("example")?
-            .ok_or("service")?;
-        let actual = candidate(service, operation(service, "PutNumber")?, &identifiers)?
-            .map(|draft| match draft {
-                DraftOperation::Ready(candidate) => Ok(candidate.identifier.name),
-                DraftOperation::Disabled { kind, reason, .. } => {
-                    if kind.is_some() {
-                        Err("has kind")
-                    } else {
-                        Err(reason)
-                    }
-                }
-            })
-            .transpose()?;
+        let actual = prelude_identifier_actual(target)?;
         assert_eq!(actual.as_deref(), expected);
     }
     Ok(())
@@ -733,29 +738,37 @@ fn identity_budget_fixture(chain: bool) -> TestResult<Vec<u8>> {
         json!({"type":"structure","members":{"ThingId":{"target":"smithy.api#String"},"Data":{"target":output}}}),
     );
     if chain {
-        for index in 0..4096usize {
-            let target = if index == 4095 {
-                String::from("smithy.api#String")
-            } else {
-                format!("example#Chain{}", index.saturating_add(1))
-            };
-            shapes.insert(
-                format!("example#Chain{index}"),
-                json!({"type":"list","member":{"target":target}}),
-            );
-        }
+        insert_chain_shapes(&mut shapes);
     } else {
-        for (name, target) in [
-            ("example#WideOutput", "example#InnerOutput"),
-            ("example#InnerOutput", "smithy.api#String"),
-        ] {
-            let members = (0..64)
-                .map(|index| (format!("Field{index}"), json!({"target":target})))
-                .collect::<serde_json::Map<_, _>>();
-            shapes.insert(name.into(), json!({"type":"structure","members":members}));
-        }
+        insert_wide_shapes(&mut shapes);
     }
     fixture_runtime(serde_json::Value::Object(shapes))
+}
+
+fn insert_chain_shapes(shapes: &mut serde_json::Map<String, serde_json::Value>) {
+    for index in 0..4096usize {
+        let target = if index == 4095 {
+            String::from("smithy.api#String")
+        } else {
+            format!("example#Chain{}", index.saturating_add(1))
+        };
+        shapes.insert(
+            format!("example#Chain{index}"),
+            json!({"type":"list","member":{"target":target}}),
+        );
+    }
+}
+
+fn insert_wide_shapes(shapes: &mut serde_json::Map<String, serde_json::Value>) {
+    for (name, target) in [
+        ("example#WideOutput", "example#InnerOutput"),
+        ("example#InnerOutput", "smithy.api#String"),
+    ] {
+        let members = (0..64)
+            .map(|index| (format!("Field{index}"), json!({"target":target})))
+            .collect::<serde_json::Map<_, _>>();
+        shapes.insert(name.into(), json!({"type":"structure","members":members}));
+    }
 }
 
 #[test]
@@ -869,6 +882,19 @@ fn exact_input_budget_fixture(overflow: bool) -> TestResult<Vec<u8>> {
     )
 }
 
+fn exact_budget_inner(count: usize) -> Value {
+    Value::Table(
+        (0..count)
+            .map(|index| {
+                (
+                    format!("Value{index}"),
+                    Value::String("inv-exact-{n}".into()),
+                )
+            })
+            .collect(),
+    )
+}
+
 #[test]
 fn given_exact_node_budget_when_synthesized_then_4096_tasks_succeed_and_4097_fail() -> TestResult {
     for overflow in [false, true] {
@@ -889,29 +915,17 @@ fn given_exact_node_budget_when_synthesized_then_4096_tasks_succeed_and_4097_fai
                 result.err().ok_or("expected an error")?.to_string(),
                 "invalid emulator seed configuration: draft input exceeds node budget"
             );
-        } else {
-            let inner = |count| {
-                Value::Table(
-                    (0..count)
-                        .map(|index| {
-                            (
-                                format!("Value{index}"),
-                                Value::String("inv-exact-{n}".into()),
-                            )
-                        })
-                        .collect(),
-                )
-            };
-            let expected = (0..64)
-                .map(|index| {
-                    (
-                        format!("Field{index}"),
-                        inner(if index < 31 { 31 } else { 30 }),
-                    )
-                })
-                .collect::<Table>();
-            assert_eq!(result?, Value::Table(expected));
+            continue;
         }
+        let expected = (0..64)
+            .map(|index| {
+                (
+                    format!("Field{index}"),
+                    exact_budget_inner(if index < 31 { 31 } else { 30 }),
+                )
+            })
+            .collect::<Table>();
+        assert_eq!(result?, Value::Table(expected));
     }
     Ok(())
 }

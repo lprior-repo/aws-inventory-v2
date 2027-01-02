@@ -229,25 +229,25 @@ fn changes_with_health_target_bytes(target_bytes: usize) -> [ScheduledChange; 2]
         health_resources_for_bytes(target_bytes, &source_ids, &region);
     let start = EpochMillis::new(HEALTH_START).expect("valid start instant");
     let end = EpochMillis::new(HEALTH_START + 3_600_000).expect("valid end instant");
-    let first = ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
-        source_ids[0].to_owned(),
-        HealthEventStatus::Unknown,
-        Some(first_resources),
-        region.clone(),
+    let first = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
+        source_id: source_ids[0].to_owned(),
+        status: HealthEventStatus::Unknown,
+        affected_resources: Some(first_resources),
+        region: region.clone(),
         start,
-        Some(end),
-    )
+        end: Some(end),
+    })
     .expect("first event is within its individual evidence budget");
-    let second = ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
-        source_ids[1].to_owned(),
-        HealthEventStatus::Unknown,
-        Some(second_resources),
+    let second = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
+        source_id: source_ids[1].to_owned(),
+        status: HealthEventStatus::Unknown,
+        affected_resources: Some(second_resources),
         region,
         start,
-        Some(end),
-    )
+        end: Some(end),
+    })
     .expect("second event is within its individual evidence budget");
     [first, second]
 }

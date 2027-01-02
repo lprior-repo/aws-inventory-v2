@@ -112,15 +112,11 @@ fn skip_group(d: &mut Decoder<'_>, groups: u64) -> Result<u64, RecordError> {
 }
 
 fn header_or_scalar(d: &mut Decoder<'_>) -> Result<(), RecordError> {
-    let found = d.datatype()?;
-    if matches!(found, Type::Array | Type::ArrayIndef) {
-        d.array().map(|_| ())
-    } else if matches!(found, Type::Map | Type::MapIndef) {
-        d.map().map(|_| ())
-    } else if found == Type::Tag {
-        d.tag().map(|_| ())
-    } else {
-        d.skip()
+    match d.datatype()? {
+        Type::Array | Type::ArrayIndef => d.array().map(|_| ()),
+        Type::Map | Type::MapIndef => d.map().map(|_| ()),
+        Type::Tag => d.tag().map(|_| ()),
+        _ => d.skip(),
     }
     .map_err(Into::into)
 }

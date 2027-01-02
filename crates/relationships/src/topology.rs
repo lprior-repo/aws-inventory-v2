@@ -303,6 +303,14 @@ fn index_direction(
     }
 }
 
+fn page_slice<T>(entries: &[T], requested: usize, size: NonZeroUsize) -> &[T] {
+    let range = crate::neighborhood::page(entries.len(), requested, size).range;
+    match entries.get(range) {
+        Some(slice) => slice,
+        None => &[],
+    }
+}
+
 const fn resource(endpoint: &Endpoint) -> Option<Entry> {
     match *endpoint {
         Endpoint::Resource(index) => Some(Entry::resource(index)),
@@ -338,15 +346,12 @@ impl Directory {
     }
 
     pub fn page(&self, selection: Browse<'_>, requested: usize, size: NonZeroUsize) -> EntryPage {
-        let page = |total| crate::neighborhood::page(total, requested, size).range;
         match selection {
             Browse::Kind(kind) => {
                 let entries = self.members(kind);
                 EntryPage {
                     total: entries.len(),
-                    entries: entries
-                        .get(page(entries.len()))
-                        .unwrap_or_default()
+                    entries: page_slice(entries, requested, size)
                         .iter()
                         .filter_map(resource)
                         .collect(),
@@ -356,9 +361,7 @@ impl Directory {
                 let entries = self.linked(center, kind);
                 EntryPage {
                     total: entries.len(),
-                    entries: entries
-                        .get(page(entries.len()))
-                        .unwrap_or_default()
+                    entries: page_slice(entries, requested, size)
                         .iter()
                         .copied()
                         .map(Entry::resource)
@@ -369,9 +372,7 @@ impl Directory {
                 let entries = self.pairs(relation);
                 EntryPage {
                     total: entries.len(),
-                    entries: entries
-                        .get(page(entries.len()))
-                        .unwrap_or_default()
+                    entries: page_slice(entries, requested, size)
                         .iter()
                         .filter_map(Entry::pair)
                         .collect(),

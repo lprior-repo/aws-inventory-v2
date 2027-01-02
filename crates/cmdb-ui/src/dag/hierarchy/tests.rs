@@ -691,10 +691,10 @@ fn hierarchy_accepts_exact_maximum_node_count() -> TestResult {
         node_region: &accounts,
         node_kind: &node_kind,
     })?;
-    eprintln!(
-        "hierarchy MAX_NODES={count} layout_seconds={:.6}",
+    crate::output::stderr(format_args!(
+        "hierarchy MAX_NODES={count} layout_seconds={:.6}\n",
         started.elapsed().as_secs_f64()
-    );
+    ));
     assert_eq!(result.node_xy.len(), count);
     assert_eq!(
         result.groups.len(),

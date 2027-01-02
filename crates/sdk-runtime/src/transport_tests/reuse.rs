@@ -17,43 +17,52 @@ mod loopback {
 
     const HEAD_END: &[u8] = b"\r\n\r\n";
 
+    async fn read_request_head(
+        socket: &mut tokio::net::TcpStream,
+        pending: &mut Vec<u8>,
+    ) -> Option<Vec<u8>> {
+        let mut chunk = [0_u8; 4096];
+        loop {
+            if let Some(start) = pending.windows(HEAD_END.len()).position(|w| w == HEAD_END) {
+                let end = start.saturating_add(HEAD_END.len());
+                return Some(pending.drain(..end).collect());
+            }
+            match socket.read(&mut chunk).await {
+                Ok(0) | Err(_) => return None,
+                Ok(read) => match chunk.get(..read) {
+                    Some(bytes) => pending.extend_from_slice(bytes),
+                    None => return None,
+                },
+            }
+        }
+    }
+
+    async fn serve_keepalive_connection(mut socket: tokio::net::TcpStream) {
+        let mut pending = Vec::new();
+        loop {
+            let Some(head) = read_request_head(&mut socket, &mut pending).await else {
+                return;
+            };
+            let reply: &[u8] = if head.starts_with(b"GET /fail ") {
+                b"HTTP/1.1 503 Service Unavailable\r\ncontent-length: 4\r\n\r\ndown"
+            } else {
+                b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"
+            };
+            if socket.write_all(reply).await.is_err() {
+                return;
+            }
+        }
+    }
+
     async fn keepalive_server() -> TestResult<(SocketAddr, Arc<AtomicUsize>)> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
         let accepted = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&accepted);
         tokio::spawn(async move {
-            while let Ok((mut socket, _)) = listener.accept().await {
+            while let Ok((socket, _)) = listener.accept().await {
                 counter.fetch_add(1, Ordering::SeqCst);
-                tokio::spawn(async move {
-                    let mut pending = Vec::new();
-                    let mut chunk = [0_u8; 4096];
-                    loop {
-                        let end = loop {
-                            if let Some(start) =
-                                pending.windows(HEAD_END.len()).position(|w| w == HEAD_END)
-                            {
-                                break start.saturating_add(HEAD_END.len());
-                            }
-                            match socket.read(&mut chunk).await {
-                                Ok(0) | Err(_) => return,
-                                Ok(read) => match chunk.get(..read) {
-                                    Some(bytes) => pending.extend_from_slice(bytes),
-                                    None => return,
-                                },
-                            }
-                        };
-                        let head: Vec<u8> = pending.drain(..end).collect();
-                        let reply: &[u8] = if head.starts_with(b"GET /fail ") {
-                            b"HTTP/1.1 503 Service Unavailable\r\ncontent-length: 4\r\n\r\ndown"
-                        } else {
-                            b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"
-                        };
-                        if socket.write_all(reply).await.is_err() {
-                            return;
-                        }
-                    }
-                });
+                tokio::spawn(serve_keepalive_connection(socket));
             }
         });
         Ok((address, accepted))

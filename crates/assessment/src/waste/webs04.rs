@@ -312,48 +312,14 @@ pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Assessment, Webs04I
         first.resource.account.as_str(),
         first.resource.region.as_str(),
     );
-    let mut groups: Vec<(&EbsVolumeInput, bool, bool, bool)> =
+    let mut groups: Vec<VolumeGroup<'_>> =
         crate::try_vec_exact(volumes.len(), Webs04InputError::Allocation)?;
-    type Identity<'a> = (&'a str, &'a str, &'a str, u64);
     let mut positions: HashMap<Identity<'_>, usize> = HashMap::new();
     positions
         .try_reserve(volumes.len())
         .map_err(|_| Webs04InputError::Allocation)?;
     for input in volumes {
-        if (
-            input.partition,
-            input.resource.account.as_str(),
-            input.resource.region.as_str(),
-        ) != expected_scope
-        {
-            return Err(Webs04InputError::MixedScope);
-        }
-        if input.resource.kind.as_str() != "AWS::EC2::Volume"
-            || input.resource.id.as_str() != input.evidence.volume_id
-        {
-            return Err(Webs04InputError::ResourceMismatch);
-        }
-        let identity: Identity<'_> = (
-            input.resource.account.as_str(),
-            input.resource.region.as_str(),
-            input.resource.id.as_str(),
-            input.period,
-        );
-        let applicable_iops = is_applicable(CheckId::UnderusedIo2Iops, &input.evidence);
-        let applicable_unmounted =
-            is_applicable(CheckId::UnmountedProvisionedCapacity, &input.evidence);
-        if let Some(position) = positions.get(&identity).copied() {
-            let Some(group) = groups.get_mut(position) else {
-                return Err(Webs04InputError::GroupingInvariant);
-            };
-            group.1 |= group.0.evidence != input.evidence
-                || group.0.observed_at_ms != input.observed_at_ms;
-            group.2 |= applicable_iops;
-            group.3 |= applicable_unmounted;
-        } else {
-            positions.insert(identity, groups.len());
-            groups.push((input, false, applicable_iops, applicable_unmounted));
-        }
+        group_input(&mut groups, &mut positions, input, expected_scope)?;
     }
     let finding_capacity = groups
         .len()
@@ -367,41 +333,131 @@ pub fn evaluate_webs04(volumes: &[EbsVolumeInput]) -> Result<Assessment, Webs04I
     let mut missing_producers =
         crate::try_vec_exact(missing_producer_capacity, Webs04InputError::Allocation)?;
     let mut finding_log = FindingLog::new();
-    for (input, conflict, applicable_iops, applicable_unmounted) in groups.iter().copied() {
-        for (check, applicable) in [
-            (CheckId::UnderusedIo2Iops, applicable_iops),
-            (CheckId::UnmountedProvisionedCapacity, applicable_unmounted),
-        ] {
-            if !applicable {
-                continue;
-            }
-            let disposition = if conflict {
-                Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
-            } else {
-                classify(check, &input.evidence)
-            };
-            if disposition == Disposition::NotEligible {
-                continue;
-            }
-            collect_missing_producers(input, check, &disposition, &mut missing_producers);
-            let fact = finding_for(input, check, &disposition, &mut finding_log)?;
-            findings.push(Finding {
-                volume_id: input.evidence.volume_id,
-                check,
-                disposition,
-                economic_effect: crate::waste::wbackup01::EconomicEffect::NoEconomicClaim(
-                    crate::waste::wbackup01::NoEconomicClaimReason::HygieneOnly,
-                ),
-                resource: input.resource.clone(),
-                fact,
-            });
-        }
+    for group in groups.iter().copied() {
+        emit_group_findings(
+            &mut findings,
+            &mut missing_producers,
+            &mut finding_log,
+            group,
+        )?;
     }
     Ok(Assessment {
         findings,
         missing_producers,
         finding_log,
     })
+}
+
+type Identity<'a> = (&'a str, &'a str, &'a str, u64);
+
+type VolumeGroup<'a> = (&'a EbsVolumeInput, bool, bool, bool);
+
+type Scope<'a> = (Partition, &'a str, &'a str);
+
+fn group_input<'a>(
+    groups: &mut Vec<VolumeGroup<'a>>,
+    positions: &mut HashMap<Identity<'a>, usize>,
+    input: &'a EbsVolumeInput,
+    expected_scope: Scope<'a>,
+) -> Result<(), Webs04InputError> {
+    validate_input_scope(input, expected_scope)?;
+    let identity: Identity<'a> = (
+        input.resource.account.as_str(),
+        input.resource.region.as_str(),
+        input.resource.id.as_str(),
+        input.period,
+    );
+    let applicable_iops = is_applicable(CheckId::UnderusedIo2Iops, &input.evidence);
+    let applicable_unmounted =
+        is_applicable(CheckId::UnmountedProvisionedCapacity, &input.evidence);
+    match positions.get(&identity).copied() {
+        Some(position) => merge_group(
+            groups,
+            position,
+            input,
+            applicable_iops,
+            applicable_unmounted,
+        ),
+        None => {
+            positions.insert(identity, groups.len());
+            groups.push((input, false, applicable_iops, applicable_unmounted));
+            Ok(())
+        }
+    }
+}
+
+fn validate_input_scope(
+    input: &EbsVolumeInput,
+    expected_scope: Scope<'_>,
+) -> Result<(), Webs04InputError> {
+    if (
+        input.partition,
+        input.resource.account.as_str(),
+        input.resource.region.as_str(),
+    ) != expected_scope
+    {
+        return Err(Webs04InputError::MixedScope);
+    }
+    if input.resource.kind.as_str() != "AWS::EC2::Volume"
+        || input.resource.id.as_str() != input.evidence.volume_id
+    {
+        return Err(Webs04InputError::ResourceMismatch);
+    }
+    Ok(())
+}
+
+fn merge_group<'a>(
+    groups: &mut [VolumeGroup<'a>],
+    position: usize,
+    input: &'a EbsVolumeInput,
+    applicable_iops: bool,
+    applicable_unmounted: bool,
+) -> Result<(), Webs04InputError> {
+    let Some(group) = groups.get_mut(position) else {
+        return Err(Webs04InputError::GroupingInvariant);
+    };
+    group.1 |= group.0.evidence != input.evidence || group.0.observed_at_ms != input.observed_at_ms;
+    group.2 |= applicable_iops;
+    group.3 |= applicable_unmounted;
+    Ok(())
+}
+
+fn emit_group_findings(
+    findings: &mut Vec<Finding>,
+    missing_producers: &mut Vec<MissingProducer>,
+    finding_log: &mut FindingLog,
+    group: VolumeGroup<'_>,
+) -> Result<(), Webs04InputError> {
+    let (input, conflict, applicable_iops, applicable_unmounted) = group;
+    for (check, applicable) in [
+        (CheckId::UnderusedIo2Iops, applicable_iops),
+        (CheckId::UnmountedProvisionedCapacity, applicable_unmounted),
+    ] {
+        if !applicable {
+            continue;
+        }
+        let disposition = if conflict {
+            Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
+        } else {
+            classify(check, &input.evidence)
+        };
+        if disposition == Disposition::NotEligible {
+            continue;
+        }
+        collect_missing_producers(input, check, &disposition, missing_producers);
+        let fact = finding_for(input, check, &disposition, finding_log)?;
+        findings.push(Finding {
+            volume_id: input.evidence.volume_id,
+            check,
+            disposition,
+            economic_effect: crate::waste::wbackup01::EconomicEffect::NoEconomicClaim(
+                crate::waste::wbackup01::NoEconomicClaimReason::HygieneOnly,
+            ),
+            resource: input.resource.clone(),
+            fact,
+        });
+    }
+    Ok(())
 }
 
 fn collect_missing_producers(
@@ -566,90 +622,109 @@ fn fact_reference(input: &EbsVolumeInput, check: CheckId) -> EvidenceReference {
 pub fn build_webs04_view(
     assessment: &Assessment,
 ) -> Result<crate::evidence::view::AssessmentView<'_>, crate::evidence::view::ViewError> {
-    use crate::evidence::view::{
-        FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, SectionInput,
-        SectionStatus, ViewBuilder,
-    };
+    use crate::evidence::view::ViewBuilder;
     let mut builder = ViewBuilder::new();
     for check in [
         CheckId::UnderusedIo2Iops,
         CheckId::UnmountedProvisionedCapacity,
     ] {
-        let matching = assessment
-            .findings
-            .iter()
-            .filter(|item| item.check == check)
-            .collect::<Vec<_>>();
-        let mut resources = Vec::<&ResourceKey>::new();
-        let mut findings = Vec::<&FactFinding>::new();
-        let mut bindings = Vec::<FindingResourceBinding<'_>>::new();
-        let mut source_links = Vec::<(&ResourceKey, &[u8])>::new();
-        resources
-            .try_reserve_exact(matching.len())
-            .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
-        findings
-            .try_reserve_exact(matching.len())
-            .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
-        bindings
-            .try_reserve_exact(matching.len())
-            .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
-        source_links
-            .try_reserve_exact(matching.len())
-            .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
-        for item in &matching {
-            findings.push(&item.fact);
-            bindings.push(FindingResourceBinding::new(&item.fact, &item.resource));
-            if !resources.iter().any(|resource| **resource == item.resource) {
-                resources.push(&item.resource);
-            }
-            source_links.push((&item.resource, item.fact.evidence_source()));
-        }
-        let mut coverage = Vec::new();
-        coverage
-            .try_reserve_exact(resources.len())
-            .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
-        for resource in &resources {
-            let item = matching
-                .iter()
-                .find(|item| item.resource == **resource)
-                .ok_or(crate::evidence::view::ViewError::ResourceCoverageWithoutLink)?;
-            coverage.push(ResourceCoverageEvidence::new(
-                resource,
-                item.fact.envelope().context().eligibility(),
-                true,
-                item.fact.evidence_source(),
-            ));
-        }
-        let eligible = u32::try_from(resources.len())
-            .map_err(|_| crate::evidence::view::ViewError::InvalidDenominator)?;
-        builder.add_section_with_finding_resources(
-            SectionInput {
-                id: check.as_str(),
-                status: SectionStatus::Partial,
-                findings: &findings,
-                eligible_resources: ResourceDenominator::Known {
-                    eligible,
-                    observed: eligible,
-                },
-                default_resources: ResourceDenominator::Known {
-                    eligible: 0,
-                    observed: 0,
-                },
-                resource_coverage: &coverage,
-                expected_scopes: crate::evidence::view::ScopeDenominator::Unknown,
-                scope_outcomes: &[],
-                source_links: &source_links,
-                scope_explanations: &[],
-                observed_at_ms: matching
-                    .iter()
-                    .map(|item| item.fact.envelope().observed_at_ms())
-                    .max()
-                    .unwrap_or(0),
-            },
-            &bindings,
-        )?;
+        add_check_section(&mut builder, assessment, check)?;
     }
     Ok(builder.finish())
+}
+
+fn add_check_section<'a>(
+    builder: &mut crate::evidence::view::ViewBuilder<'a>,
+    assessment: &'a Assessment,
+    check: CheckId,
+) -> Result<(), crate::evidence::view::ViewError> {
+    use crate::evidence::view::{
+        FindingResourceBinding, ResourceDenominator, SectionInput, SectionStatus,
+    };
+    let matching = assessment
+        .findings
+        .iter()
+        .filter(|item| item.check == check)
+        .collect::<Vec<_>>();
+    let mut resources = Vec::<&ResourceKey>::new();
+    let mut findings = Vec::<&FactFinding>::new();
+    let mut bindings = Vec::<FindingResourceBinding<'_>>::new();
+    let mut source_links = Vec::<(&ResourceKey, &[u8])>::new();
+    resources
+        .try_reserve_exact(matching.len())
+        .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
+    findings
+        .try_reserve_exact(matching.len())
+        .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
+    bindings
+        .try_reserve_exact(matching.len())
+        .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
+    source_links
+        .try_reserve_exact(matching.len())
+        .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
+    for item in &matching {
+        findings.push(&item.fact);
+        bindings.push(FindingResourceBinding::new(&item.fact, &item.resource));
+        if !resources.iter().any(|resource| **resource == item.resource) {
+            resources.push(&item.resource);
+        }
+        source_links.push((&item.resource, item.fact.evidence_source()));
+    }
+    let coverage = coverage_for(&matching, &resources)?;
+    let eligible = u32::try_from(resources.len())
+        .map_err(|_| crate::evidence::view::ViewError::InvalidDenominator)?;
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: check.as_str(),
+            status: SectionStatus::Partial,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible,
+                observed: eligible,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: crate::evidence::view::ScopeDenominator::Unknown,
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: matching
+                .iter()
+                .map(|item| item.fact.envelope().observed_at_ms())
+                .max()
+                .unwrap_or(0),
+        },
+        &bindings,
+    )
+}
+
+fn coverage_for<'a>(
+    matching: &[&'a Finding],
+    resources: &[&'a ResourceKey],
+) -> Result<
+    Vec<crate::evidence::view::ResourceCoverageEvidence<'a>>,
+    crate::evidence::view::ViewError,
+> {
+    let mut coverage = Vec::new();
+    coverage
+        .try_reserve_exact(resources.len())
+        .map_err(|_| crate::evidence::view::ViewError::Allocation)?;
+    for resource in resources {
+        let item = matching
+            .iter()
+            .find(|item| item.resource == **resource)
+            .ok_or(crate::evidence::view::ViewError::ResourceCoverageWithoutLink)?;
+        coverage.push(crate::evidence::view::ResourceCoverageEvidence::new(
+            resource,
+            item.fact.envelope().context().eligibility(),
+            true,
+            item.fact.evidence_source(),
+        ));
+    }
+    Ok(coverage)
 }
 
 #[cfg(not(inventory_verus))]

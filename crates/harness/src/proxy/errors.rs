@@ -25,7 +25,7 @@ fn descriptor(fault: Fault, style: BodyStyle) -> Option<(u16, &'static str)> {
 }
 
 pub(crate) fn canned(
-    decision: Decision,
+    decision: &Decision,
     style: BodyStyle,
     ordinal: u64,
 ) -> Result<Option<Response>, ProxyError> {

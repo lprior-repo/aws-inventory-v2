@@ -127,36 +127,15 @@ async fn given_partial_tag_pages_when_denied_repeated_or_capped_then_known_pairs
         )?;
         commit(&store, lease, parts, 3).await?;
         let resolved_lease = claim(&store, &sweep, 4).await?;
-        if failure == "denied" {
-            store
-                .finish_scope(resolved_lease, ScopeOutcome::Inaccessible, 5, None)
-                .await?;
-        } else {
-            let cap = if failure == "page-cap" { 2 } else { 10 };
-            let token = if failure == "page-cap" {
-                "different"
-            } else {
-                "same"
-            };
-            let next_parts = consume(
-                &catalog,
-                &resolved_lease,
-                xml(&catalog, plan, Some(&[("new", "pair")]), Some(token)).await?,
-                cap,
-            )?;
-            assert!(next_parts.next.is_some());
-            assert_eq!(pair(&next_parts.tags)?.coverage(), TagCoverage::Partial);
-            if failure == "page-cap" {
-                commit(&store, resolved_lease, next_parts, 5).await?;
-                let resolved_lease_2 = claim(&store, &sweep, 6).await?;
-                assert!(decode_cursor(resolved_lease_2.token())?.partial);
+        match failure {
+            "denied" => {
                 store
-                    .finish_scope(resolved_lease_2, ScopeOutcome::Partial, 7, None)
+                    .finish_scope(resolved_lease, ScopeOutcome::Inaccessible, 5, None)
                     .await?;
-            } else {
-                let result = commit(&store, resolved_lease, next_parts, 5).await?;
-                assert!(result.repeated_token);
             }
+            "page-cap" => finish_capped(&store, &sweep, &catalog, plan, resolved_lease).await?,
+            "repeat" => finish_repeated(&store, &catalog, plan, resolved_lease).await?,
+            _ => return Err(format!("unexpected tag failure case {failure}").into()),
         }
         assert_eq!(
             tags(&store, &owner).await?,
@@ -166,5 +145,48 @@ async fn given_partial_tag_pages_when_denied_repeated_or_capped_then_known_pairs
         store.close().await;
         database.finish().await?;
     }
+    Ok(())
+}
+
+async fn finish_capped(
+    store: &inventory_engine::inventory::PgStore,
+    sweep: &inventory_engine::inventory::SweepId,
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    lease: inventory_engine::inventory::WorkLease,
+) -> TestResult {
+    let next_parts = consume(
+        catalog,
+        &lease,
+        xml(catalog, plan, Some(&[("new", "pair")]), Some("different")).await?,
+        2,
+    )?;
+    assert!(next_parts.next.is_some());
+    assert_eq!(pair(&next_parts.tags)?.coverage(), TagCoverage::Partial);
+    commit(store, lease, next_parts, 5).await?;
+    let resolved_lease = claim(store, sweep, 6).await?;
+    assert!(decode_cursor(resolved_lease.token())?.partial);
+    store
+        .finish_scope(resolved_lease, ScopeOutcome::Partial, 7, None)
+        .await?;
+    Ok(())
+}
+
+async fn finish_repeated(
+    store: &inventory_engine::inventory::PgStore,
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    lease: inventory_engine::inventory::WorkLease,
+) -> TestResult {
+    let next_parts = consume(
+        catalog,
+        &lease,
+        xml(catalog, plan, Some(&[("new", "pair")]), Some("same")).await?,
+        10,
+    )?;
+    assert!(next_parts.next.is_some());
+    assert_eq!(pair(&next_parts.tags)?.coverage(), TagCoverage::Partial);
+    let result = commit(store, lease, next_parts, 5).await?;
+    assert!(result.repeated_token);
     Ok(())
 }

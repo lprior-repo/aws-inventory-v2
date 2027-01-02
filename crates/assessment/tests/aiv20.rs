@@ -21,7 +21,7 @@ use inventory_assessment::maps::png::{
     render_snapshot_png,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, Reference, ReferenceOutcome, ResolutionStatus,
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope, ResolutionStatus,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, ResourceKey};
@@ -52,9 +52,7 @@ fn unresolved_edge<'a>(
     value: &'a str,
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     let reference = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
         RelationTargetMode::CanonicalId,
         &[],
         value,
@@ -62,8 +60,7 @@ fn unresolved_edge<'a>(
     )?;
     ReferenceOutcome::unresolved(
         endpoint(from_id)?,
-        "references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("references", EdgeSource::Model),
         reference,
         &["observation-unknown"],
     )

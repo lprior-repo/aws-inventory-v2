@@ -151,43 +151,46 @@ async fn given_two_directory_pool_and_application_parents_when_untraited_pagers_
     let mut applications = Vec::new();
     let mut parent_edges = Vec::new();
     let mut target_edges = BTreeMap::<&str, Vec<(String, String, String)>>::new();
-    for application in ["wsa-one", "wsa-two"] {
-        for suffix in ["one", "two"] {
-            for (prefix, kind, target_kind, relation) in [
-                (
-                    "ws",
-                    "WORKSPACE",
-                    "AWS::WorkSpaces::Workspace",
-                    "ASSOCIATES_WORKSPACE",
-                ),
-                (
-                    "wsb",
-                    "BUNDLE",
-                    "AWS::ApiOnly::WorkSpacesBundle",
-                    "ASSOCIATES_BUNDLE",
-                ),
-                (
-                    "wsi",
-                    "IMAGE",
-                    "AWS::ApiOnly::WorkSpacesImage",
-                    "ASSOCIATES_IMAGE",
-                ),
-            ] {
-                let target = format!("{prefix}-{suffix}");
-                let id = correlated(&[application, &target, kind]);
-                applications.push(id.clone());
-                parent_edges.push((
-                    id.clone(),
-                    "AWS::ApiOnly::WorkSpacesApplication".to_owned(),
-                    application.to_owned(),
-                ));
-                target_edges.entry(relation).or_default().push((
-                    id,
-                    target_kind.to_owned(),
-                    target,
-                ));
-            }
-        }
+    for (application, suffix, (prefix, kind, target_kind, relation)) in
+        ["wsa-one", "wsa-two"].into_iter().flat_map(|application| {
+            ["one", "two"].into_iter().flat_map(move |suffix| {
+                [
+                    (
+                        "ws",
+                        "WORKSPACE",
+                        "AWS::WorkSpaces::Workspace",
+                        "ASSOCIATES_WORKSPACE",
+                    ),
+                    (
+                        "wsb",
+                        "BUNDLE",
+                        "AWS::ApiOnly::WorkSpacesBundle",
+                        "ASSOCIATES_BUNDLE",
+                    ),
+                    (
+                        "wsi",
+                        "IMAGE",
+                        "AWS::ApiOnly::WorkSpacesImage",
+                        "ASSOCIATES_IMAGE",
+                    ),
+                ]
+                .into_iter()
+                .map(move |entry| (application, suffix, entry))
+            })
+        })
+    {
+        let target = format!("{prefix}-{suffix}");
+        let id = correlated(&[application, &target, kind]);
+        applications.push(id.clone());
+        parent_edges.push((
+            id.clone(),
+            "AWS::ApiOnly::WorkSpacesApplication".to_owned(),
+            application.to_owned(),
+        ));
+        target_edges
+            .entry(relation)
+            .or_default()
+            .push((id, target_kind.to_owned(), target));
     }
     for application in ["wsa-one", "wsa-two"] {
         let mismatched = correlated(&[application, "wsb-one", "WORKSPACE"]);

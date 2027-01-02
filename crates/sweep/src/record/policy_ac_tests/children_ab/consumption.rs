@@ -30,65 +30,8 @@ pub(super) async fn consume(
             ))
         })
         .collect::<TestResult<BTreeSet<_>>>()?;
-    let mut target_ids = BTreeMap::new();
-    for page in &pages {
-        let plan = catalog
-            .lookup(service, page.operation)
-            .ok_or("fixture plan absent")?;
-        let field = match plan.kind().as_str() {
-            "AWS::APS::Workspace" => "workspaceId",
-            "AWS::AppMesh::Mesh" => "meshName",
-            "AWS::Backup::BackupPlan" => "BackupPlanId",
-            "AWS::Backup::RestoreTestingPlan" => "RestoreTestingPlanName",
-            "AWS::Bedrock::KnowledgeBase" => "knowledgeBaseId",
-            "AWS::Bedrock::Agent" => "agentId",
-            "AWS::Athena::WorkGroup" => "Name",
-            "AWS::AppFabric::Ingestion" => "arn",
-            "AWS::CodeArtifact::Domain" => "name",
-            _ => continue,
-        };
-        let response = fixture_record(&page.response)?;
-        let rows = record::item_records(&response, plan.items())?;
-        assert_eq!(rows.len(), page.ids.len());
-        for (row, id) in rows.iter().zip(&page.ids) {
-            let inner_field = compiled
-                .fields
-                .id(field)
-                .ok_or("target fixture field absent")?;
-            let Some(ValueRef::Text(value)) = record::path_value(row.root(), &[inner_field])?
-            else {
-                return Err("target fixture value absent".into());
-            };
-            target_ids.insert((plan.kind().to_string(), value.to_owned()), id.clone());
-        }
-    }
-    let mut expected_edges = BTreeSet::new();
-    for page in &pages {
-        let Some((input, target_kind, relation)) = parent_reference(page.operation) else {
-            continue;
-        };
-        let value = page
-            .request
-            .get(input)
-            .and_then(Value::as_str)
-            .ok_or("fixture parent input absent")?;
-        let target_id = target_ids
-            .get(&(target_kind.to_owned(), value.to_owned()))
-            .ok_or("exact target fixture absent")?;
-        let kind = catalog
-            .lookup(service, page.operation)
-            .ok_or("fixture source plan absent")?
-            .kind();
-        for id in &page.ids {
-            expected_edges.insert((
-                kind.to_string(),
-                id.clone(),
-                target_kind.to_owned(),
-                target_id.clone(),
-                relation.to_owned(),
-            ));
-        }
-    }
+    let target_ids = collect_target_ids(&catalog, &compiled.fields, service, &pages)?;
+    let expected_edges = collect_expected_edges(&catalog, service, &pages, &target_ids)?;
     let consumers = crate::execution::page::consumer_index::ConsumerIndex::build(&catalog)?;
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
     let (database, mut store) = crate::test_store::create(registry).await?;
@@ -189,26 +132,7 @@ pub(super) async fn consume(
             &response,
             &observations,
         )?;
-        if let Some((input, target_kind, relation)) = parent_reference(page.operation) {
-            let expected_parent = page
-                .request
-                .get(input)
-                .and_then(Value::as_str)
-                .ok_or("fixture parent request missing")?;
-            assert_eq!(unresolved.len(), observations.len());
-            for reference in &unresolved {
-                assert!(observations.iter().any(|row| row.key() == &reference.from));
-                assert_eq!(
-                    reference.source,
-                    inventory_core::inventory::EdgeSource::ReviewedRule
-                );
-                assert_eq!(reference.target.kind().as_str(), target_kind);
-                assert_eq!(reference.target.value().as_str(), expected_parent);
-                assert_eq!(reference.relation.as_str(), relation);
-                assert_eq!(reference.target.account(), &account);
-                assert_eq!(reference.target.region(), &region);
-            }
-        }
+        assert_references(&page, &observations, &unresolved, &account, &region)?;
         let next = cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
         let done = next.is_none();
         let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
@@ -285,5 +209,116 @@ pub(super) async fn consume(
     assert_eq!(actual_edges, expected_edges);
     store.close().await;
     database.finish().await?;
+    Ok(())
+}
+
+fn target_field(kind: &str) -> Option<&'static str> {
+    match kind {
+        "AWS::APS::Workspace" => Some("workspaceId"),
+        "AWS::AppMesh::Mesh" => Some("meshName"),
+        "AWS::Backup::BackupPlan" => Some("BackupPlanId"),
+        "AWS::Backup::RestoreTestingPlan" => Some("RestoreTestingPlanName"),
+        "AWS::Bedrock::KnowledgeBase" => Some("knowledgeBaseId"),
+        "AWS::Bedrock::Agent" => Some("agentId"),
+        "AWS::Athena::WorkGroup" => Some("Name"),
+        "AWS::AppFabric::Ingestion" => Some("arn"),
+        "AWS::CodeArtifact::Domain" => Some("name"),
+        _ => None,
+    }
+}
+
+fn collect_target_ids(
+    catalog: &RuntimeCatalog<'_>,
+    fields: &catalog_tool::smithy::Registry,
+    service: &str,
+    pages: &[Page],
+) -> TestResult<BTreeMap<(String, String), String>> {
+    let mut target_ids = BTreeMap::new();
+    for page in pages {
+        let plan = catalog
+            .lookup(service, page.operation)
+            .ok_or("fixture plan absent")?;
+        let Some(field) = target_field(plan.kind().as_str()) else {
+            continue;
+        };
+        let response = fixture_record(&page.response)?;
+        let rows = record::item_records(&response, plan.items())?;
+        assert_eq!(rows.len(), page.ids.len());
+        for (row, id) in rows.iter().zip(&page.ids) {
+            let inner_field = fields.id(field).ok_or("target fixture field absent")?;
+            let Some(ValueRef::Text(value)) = record::path_value(row.root(), &[inner_field])?
+            else {
+                return Err("target fixture value absent".into());
+            };
+            target_ids.insert((plan.kind().to_string(), value.to_owned()), id.clone());
+        }
+    }
+    Ok(target_ids)
+}
+
+fn collect_expected_edges(
+    catalog: &RuntimeCatalog<'_>,
+    service: &str,
+    pages: &[Page],
+    target_ids: &BTreeMap<(String, String), String>,
+) -> TestResult<BTreeSet<(String, String, String, String, String)>> {
+    let mut expected_edges = BTreeSet::new();
+    for page in pages {
+        let Some((input, target_kind, relation)) = parent_reference(page.operation) else {
+            continue;
+        };
+        let value = page
+            .request
+            .get(input)
+            .and_then(Value::as_str)
+            .ok_or("fixture parent input absent")?;
+        let target_id = target_ids
+            .get(&(target_kind.to_owned(), value.to_owned()))
+            .ok_or("exact target fixture absent")?;
+        let kind = catalog
+            .lookup(service, page.operation)
+            .ok_or("fixture source plan absent")?
+            .kind();
+        for id in &page.ids {
+            expected_edges.insert((
+                kind.to_string(),
+                id.clone(),
+                target_kind.to_owned(),
+                target_id.clone(),
+                relation.to_owned(),
+            ));
+        }
+    }
+    Ok(expected_edges)
+}
+
+fn assert_references(
+    page: &Page,
+    observations: &[inventory_core::inventory::Observation],
+    unresolved: &[inventory_core::inventory::UnresolvedReference],
+    account: &AccountId,
+    region: &Region,
+) -> TestResult {
+    let Some((input, target_kind, relation)) = parent_reference(page.operation) else {
+        return Ok(());
+    };
+    let expected_parent = page
+        .request
+        .get(input)
+        .and_then(Value::as_str)
+        .ok_or("fixture parent request missing")?;
+    assert_eq!(unresolved.len(), observations.len());
+    for reference in unresolved {
+        assert!(observations.iter().any(|row| row.key() == &reference.from));
+        assert_eq!(
+            reference.source,
+            inventory_core::inventory::EdgeSource::ReviewedRule
+        );
+        assert_eq!(reference.target.kind().as_str(), target_kind);
+        assert_eq!(reference.target.value().as_str(), expected_parent);
+        assert_eq!(reference.relation.as_str(), relation);
+        assert_eq!(reference.target.account(), account);
+        assert_eq!(reference.target.region(), region);
+    }
     Ok(())
 }

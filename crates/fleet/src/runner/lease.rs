@@ -2,6 +2,14 @@ mod independent;
 mod renewal;
 pub(super) use independent::maintain as maintain_scoped;
 
+pub(super) struct Maintenance<'a> {
+    pub store: &'a PgStore,
+    pub lease: &'a FleetLease,
+    pub lease_ms: i64,
+    pub cancel: CancellationToken,
+    pub grace: Duration,
+}
+
 use crate::RunFailure;
 use inventory_engine::inventory::{FleetLease, PgStore};
 use inventory_fleet_core::AccountReport;
@@ -9,13 +17,16 @@ use std::{future::Future, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 pub(super) async fn maintain(
-    store: &PgStore,
-    lease: &FleetLease,
-    lease_ms: i64,
+    maintenance: Maintenance<'_>,
     work: impl Future<Output = Result<AccountReport, RunFailure>>,
-    cancel: CancellationToken,
-    grace: Duration,
 ) -> Result<AccountReport, RunFailure> {
+    let Maintenance {
+        store,
+        lease,
+        lease_ms,
+        cancel,
+        grace,
+    } = maintenance;
     let cadence = cadence(lease_ms)?;
     let first_tick = tokio::time::Instant::now()
         .checked_add(cadence)

@@ -1,5 +1,86 @@
 use super::*;
 use crate::record;
+
+fn page_count(case: &cases::Case) -> usize {
+    if case.token.is_some() { 3 } else { 1 }
+}
+
+fn arn_identity(case: &cases::Case) -> Option<&'static str> {
+    match (case.service, case.operation) {
+        ("gamelift", "ListScripts") => Some("ScriptArn"),
+        ("gamelift", "ListLocations") => Some("LocationArn"),
+        ("imagebuilder", _) => Some("arn"),
+        ("inspector2", "ListConnectors") => Some("connectorArn"),
+        ("inspector2", "ListConnectorScanConfigurations") => Some("awsConfigConnectorArn"),
+        ("invoicing", _) => Some("ProcurementPortalPreferenceArn"),
+        _ => None,
+    }
+}
+
+fn assert_unapproved_operations(
+    catalog: &RuntimeCatalog<'_>,
+    approved: &BTreeSet<(&str, &str)>,
+    service: &str,
+    operations: &[&str],
+) {
+    for operation in operations {
+        if !approved.contains(&(service, *operation)) {
+            assert!(
+                catalog.lookup(service, operation).is_none(),
+                "forbidden {service}.{operation} became callable"
+            );
+        }
+    }
+}
+
+fn assert_unapproved_catalog(catalog: &RuntimeCatalog<'_>, approved: &BTreeSet<(&str, &str)>) {
+    for (service, _, operations) in fixture::SERVICES {
+        assert_unapproved_operations(catalog, approved, service, operations);
+    }
+}
+
+async fn consume_pages(
+    store: &mut PgStore,
+    database: &inventory_harness::postgres::TestDatabase,
+    catalog: &RuntimeCatalog<'_>,
+    consumers: &ConsumerIndex<'_, '_>,
+    case: &cases::Case,
+    (account, home): (&AccountId, &RegionId),
+) -> TestResult {
+    let sweep = SweepId::new(format!("roots-{}-{}", case.service, case.operation))?;
+    seed(
+        store,
+        catalog,
+        std::slice::from_ref(case),
+        &sweep,
+        account,
+        home,
+    )
+    .await?;
+    for page in 0..page_count(case) {
+        assert!(
+            consume(
+                store,
+                catalog,
+                consumers,
+                case,
+                (&sweep, account, home),
+                page
+            )
+            .await?
+        );
+        let reopened = test_store::open(database).await?;
+        let previous = std::mem::replace(store, reopened);
+        previous.close().await;
+    }
+    assert!(
+        store.claim(&sweep, 4, 10_000).await?.is_none(),
+        "{} scheduled an extra call",
+        case.operation
+    );
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_unattached_safe_roots_when_empty_pages_resume_after_store_reopen_then_exact_resources_and_connector_edges_survive_without_forbidden_calls()
@@ -12,36 +93,15 @@ async fn given_unattached_safe_roots_when_empty_pages_resume_after_store_reopen_
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
     let (database, mut store) = test_store::create(registry).await?;
     for case in &cases {
-        let sweep = SweepId::new(format!("roots-{}-{}", case.service, case.operation))?;
-        seed(
-            &store,
+        consume_pages(
+            &mut store,
+            &database,
             &catalog,
-            std::slice::from_ref(case),
-            &sweep,
-            &account,
-            &home,
+            &consumers,
+            case,
+            (&account, &home),
         )
         .await?;
-        for page in 0..if case.token.is_some() { 3 } else { 1 } {
-            assert!(
-                consume(
-                    &store,
-                    &catalog,
-                    &consumers,
-                    case,
-                    (&sweep, &account, &home),
-                    page,
-                )
-                .await?
-            );
-            store.close().await;
-            store = test_store::open(&database).await?;
-        }
-        assert!(
-            store.claim(&sweep, 4, 10_000).await?.is_none(),
-            "{} scheduled an extra call",
-            case.operation
-        );
     }
     let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     assert_eq!(resources.len(), 36);
@@ -88,16 +148,7 @@ fn given_safe_metadata_promotions_when_compiling_embedded_plans_then_content_sec
         .into_iter()
         .map(|case| (case.service, case.operation))
         .collect::<BTreeSet<_>>();
-    for (service, _, operations) in fixture::SERVICES {
-        for operation in *operations {
-            if !approved.contains(&(*service, *operation)) {
-                assert!(
-                    catalog.lookup(service, operation).is_none(),
-                    "forbidden {service}.{operation} became callable"
-                );
-            }
-        }
-    }
+    assert_unapproved_catalog(&catalog, &approved);
     assert!(
         catalog
             .lookup("imagebuilder", "ListImageBuildVersions")
@@ -116,14 +167,8 @@ fn given_trusted_root_scope_when_an_arn_is_malformed_or_foreign_then_no_observat
     let home = RegionId::parse("us-east-1")?;
     let sweep = SweepId::new("gk-root-arn-boundary".to_owned())?;
     for case in cases::all() {
-        let identity = match (case.service, case.operation) {
-            ("gamelift", "ListScripts") => "ScriptArn",
-            ("gamelift", "ListLocations") => "LocationArn",
-            ("imagebuilder", _) => "arn",
-            ("inspector2", "ListConnectors") => "connectorArn",
-            ("inspector2", "ListConnectorScanConfigurations") => "awsConfigConnectorArn",
-            ("invoicing", _) => "ProcurementPortalPreferenceArn",
-            _ => continue,
+        let Some(identity) = arn_identity(&case) else {
+            continue;
         };
         let plan = catalog
             .lookup(case.service, case.operation)

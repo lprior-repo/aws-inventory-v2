@@ -222,6 +222,15 @@ pub(super) fn reading_is_at_threshold(
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SeriesWindow {
+    pub unit: MetricUnit,
+    pub threshold: MetricReading,
+    pub start: i64,
+    pub end: i64,
+}
+
 /// Validate one daily point and then the remaining bounded suffix.
 ///
 /// The caller supplies at most thirty points and a checked window start. The
@@ -233,47 +242,42 @@ pub(super) fn reading_is_at_threshold(
     requires
         index <= samples.len(),
         samples.len() == MAX_DAILY_POINTS,
-        start >= 0,
-        (start as int) <= (i64::MAX as int) - (MAX_DAILY_POINTS as int) * (DAY_MS as int),
+        window.start >= 0,
+        (window.start as int) <= (i64::MAX as int) - (MAX_DAILY_POINTS as int) * (DAY_MS as int),
     ensures
         result == series_validation_spec(
-            samples@, index as int, unit, threshold, start, end, all_zero,
+            samples@, index as int, window.unit, window.threshold, window.start, window.end, all_zero,
         ),
     decreases samples.len() - index,
 ))]
 fn validate_series_from(
     samples: &[Sample],
     index: usize,
-    unit: MetricUnit,
-    threshold: MetricReading,
-    start: i64,
-    end: i64,
+    window: &SeriesWindow,
     all_zero: bool,
 ) -> Result<bool, NotAssessedReason> {
     let Some(sample) = samples.get(index).copied() else {
         return Ok(all_zero);
     };
-    if sample.timestamp_ms < start || sample.timestamp_ms >= end {
+    if sample.timestamp_ms < window.start || sample.timestamp_ms >= window.end {
         return Err(NotAssessedReason::TimestampOutOfRange);
     }
     let day_index = i64::try_from(index).map_err(|_| NotAssessedReason::InvalidWindow)?;
     let day_offset = day_index
         .checked_mul(DAY_MS)
         .ok_or(NotAssessedReason::InvalidWindow)?;
-    let expected = start
+    let expected = window
+        .start
         .checked_add(day_offset)
         .ok_or(NotAssessedReason::InvalidWindow)?;
     if sample.timestamp_ms != expected {
         return Err(NotAssessedReason::PartialWindow);
     }
-    let at_threshold = reading_is_at_threshold(sample.reading, unit, threshold)?;
+    let at_threshold = reading_is_at_threshold(sample.reading, window.unit, window.threshold)?;
     validate_series_from(
         samples,
         index.saturating_add(1),
-        unit,
-        threshold,
-        start,
-        end,
+        window,
         all_zero && at_threshold,
     )
 }
@@ -299,7 +303,13 @@ pub(crate) fn validate_series(
     start: i64,
     end: i64,
 ) -> Result<bool, NotAssessedReason> {
-    validate_series_from(samples, 0, unit, threshold, start, end, true)
+    let window = SeriesWindow {
+        unit,
+        threshold,
+        start,
+        end,
+    };
+    validate_series_from(samples, 0, &window, true)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

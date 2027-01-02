@@ -1,5 +1,6 @@
 #[allow(dead_code)]
 mod worker {
+    use std::io::Write;
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     enum WorkerEvent {
         GraphStatus { id: usize },
@@ -28,21 +29,45 @@ mod worker {
         }
     }
     const CAP: usize = 64;
-    fn check(cases: &[(usize, usize)], revisions: &Revisions) {
-        let batch = cases.iter().enumerate().take(CAP);
-        let mut expected = Vec::new();
-        let mut latest_snapshot = None;
-        for lane in [&[0][..], &[1, 2][..], &[3][..], &[4][..], &[5][..]] {
-            if let Some((i, &(kind, _))) = batch.clone().rfind(|(i, (kind, stamp))| {
+    fn latest_in_lane(
+        cases: &[(usize, usize)],
+        lane: &[usize],
+        latest_snapshot: Option<usize>,
+    ) -> Option<(usize, usize)> {
+        cases
+            .iter()
+            .enumerate()
+            .take(CAP)
+            .rfind(|(i, (kind, stamp))| {
                 lane.contains(kind)
                     && *stamp != 0
                     && latest_snapshot.is_none_or(|s| *kind != 4 || *i > s)
-            }) {
-                if kind == 3 {
-                    latest_snapshot = Some(i);
-                }
-                expected.push(event(kind, i));
+            })
+            .map(|(i, (kind, _))| (i, *kind))
+    }
+
+    fn push_latest(
+        expected: &mut Vec<WorkerEvent>,
+        latest_snapshot: &mut Option<usize>,
+        found: Option<(usize, usize)>,
+    ) {
+        if let Some((i, kind)) = found {
+            if kind == 3 {
+                *latest_snapshot = Some(i);
             }
+            expected.push(event(kind, i));
+        }
+    }
+
+    fn check(
+        cases: &[(usize, usize)],
+        revisions: &Revisions,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut expected = Vec::new();
+        let mut latest_snapshot = None;
+        for lane in [&[0usize][..], &[1, 2][..], &[3][..], &[4][..], &[5][..]] {
+            let found = latest_in_lane(cases, lane, latest_snapshot);
+            push_latest(&mut expected, &mut latest_snapshot, found);
         }
         let output = cases
             .iter()
@@ -73,38 +98,67 @@ mod worker {
                 };
                 4 * code + id + 1
             });
-            println!("{key},{code}");
+            writeln!(std::io::stdout().lock(), "{key},{code}")?;
         }
+        Ok(())
     }
-    fn visit(cases: &mut Vec<(usize, usize)>, limit: usize, rev: &Revisions) -> usize {
-        check(cases, rev);
+
+    fn visit(
+        cases: &mut Vec<(usize, usize)>,
+        limit: usize,
+        rev: &Revisions,
+    ) -> Result<usize, Box<dyn std::error::Error>> {
+        check(cases, rev)?;
         if cases.len() == limit {
-            return 1;
+            return Ok(1);
         }
         let mut count = 1;
-        for kind in 0..6 {
-            for stamp in 0..3 {
-                cases.push((kind, stamp));
-                count += visit(cases, limit, rev);
+        let mut stack = vec![(0, 0)];
+        while let Some((kind, stamp)) = stack.last_mut() {
+            if *kind == 6 {
+                stack.pop();
+                if !cases.is_empty() {
+                    cases.pop();
+                }
+                continue;
+            }
+            let child = (*kind, *stamp);
+            if *stamp == 2 {
+                *stamp = 0;
+                *kind += 1;
+            } else {
+                *stamp += 1;
+            }
+            cases.push(child);
+            count += 1;
+            check(cases, rev)?;
+            if cases.len() == limit {
                 cases.pop();
+            } else {
+                stack.push((0, 0));
             }
         }
-        count
+        Ok(count)
     }
-    pub(super) fn exercise() -> Result<(), String> {
+
+    pub(super) fn exercise() -> Result<(), Box<dyn std::error::Error>> {
         let revisions = Revisions::default();
         assert_eq!(revisions.refresh()?, 1);
         assert_eq!(revisions.expand()?, 2);
-        assert_eq!(visit(&mut Vec::new(), 3, &revisions), 6175);
+        assert_eq!(visit(&mut Vec::new(), 3, &revisions)?, 6175);
         let mut prefix = vec![(4, 0); 64];
         prefix.push((3, 1));
-        check(&prefix, &revisions);
-        prefix[63] = (4, 1);
-        check(&prefix, &revisions);
-        println!("6175 exhaustive short sequences and 2 exact 64/65 boundary controls matched");
+        check(&prefix, &revisions)?;
+        let slot = prefix.get_mut(63).ok_or("boundary control slot missing")?;
+        *slot = (4, 1);
+        check(&prefix, &revisions)?;
+        writeln!(
+            std::io::stdout().lock(),
+            "6175 exhaustive short sequences and 2 exact 64/65 boundary controls matched"
+        )?;
         Ok(())
     }
 }
-fn main() -> Result<(), String> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     worker::exercise()
 }

@@ -1,6 +1,6 @@
 use crate::overlay::{
-    Identity, ItemSelector, OperationOverlay, OverlayClass, OverlayError, Paginator, Scope,
-    ServiceOverlay, SkipEvidence,
+    Identity, ItemSelector, MemberPath, OperationOverlay, OverlayClass, OverlayError, Paginator,
+    Scope, ServiceOverlay, SkipEvidence,
 };
 
 #[derive(Default)]
@@ -183,22 +183,32 @@ fn fields(output: &mut Output, entry: &OperationOverlay) -> Result<(), OverlayEr
     Ok(())
 }
 
+fn key_list(output: &mut Output, paths: &[MemberPath]) -> Result<(), OverlayError> {
+    output.append("key = [")?;
+    append_quoted_list(output, paths.iter().map(|path| path.as_str()))?;
+    output.append("]\n")
+}
+
 fn skips(output: &mut Output, entry: &OperationOverlay) -> Result<(), OverlayError> {
     if entry.skip.is_empty() {
         return Ok(());
     }
     output.append("skip = [")?;
-    entry
-        .skip
-        .iter()
-        .enumerate()
-        .try_for_each(|(index, name)| {
-            if index != 0 {
-                output.append(", ")?;
-            }
-            output.quoted(name.as_str())
-        })?;
+    append_quoted_list(output, entry.skip.iter().map(|name| name.as_str()))?;
     output.append("]\n")
+}
+
+fn append_quoted_list<'a>(
+    output: &mut Output,
+    values: impl Iterator<Item = &'a str>,
+) -> Result<(), OverlayError> {
+    let mut separator = "";
+    for value in values {
+        output.append(separator)?;
+        output.quoted(value)?;
+        separator = ", ";
+    }
+    Ok(())
 }
 
 fn identity(
@@ -212,16 +222,7 @@ fn identity(
     output.table(name, ".identity")?;
     match present_identity {
         Identity::Arn(path) => output.line("arn", path.as_str()),
-        Identity::Key(paths) => {
-            output.append("key = [")?;
-            for (index, path) in paths.iter().enumerate() {
-                if index > 0 {
-                    output.append(", ")?;
-                }
-                output.quoted(path.as_str())?;
-            }
-            output.append("]\n")
-        }
+        Identity::Key(paths) => key_list(output, paths),
         Identity::Template(_)
         | Identity::Choice(_)
         | Identity::CorrelatedKey(_)

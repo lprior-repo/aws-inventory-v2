@@ -373,30 +373,41 @@ fn optional_target<'a>(
         return Err(RuntimeCatalogError::Bounds);
     }
     for id in path {
-        match tags::target_kind(service, target)? {
-            "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
-            | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
-                return Ok(None);
-            }
-            "structure" | "union" => {}
-            "list" => {
-                let element = tags::shape(service, target)?
-                    .element()?
-                    .ok_or(RuntimeCatalogError::Capability)?;
-                if tags::target_kind(service, element)? != "structure" {
-                    return Err(RuntimeCatalogError::Capability);
-                }
-                target = element;
-            }
-            _ => return Err(RuntimeCatalogError::Capability),
-        }
-        let shape = tags::shape(service, target)?;
-        let Some(next) = tags::optional_member(&shape, *id)?.map(|member| member.target) else {
+        let Some(next) = optional_step(service, target, *id)? else {
             return Ok(None);
         };
         target = next;
     }
     Ok(Some(target))
+}
+
+fn optional_step(
+    service: &Service<'_>,
+    mut target: Target,
+    id: FieldId,
+) -> Result<Option<Target>, RuntimeCatalogError> {
+    match tags::target_kind(service, target)? {
+        "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
+        | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
+            return Ok(None);
+        }
+        "structure" | "union" => {}
+        "list" => {
+            let element = tags::shape(service, target)?
+                .element()?
+                .ok_or(RuntimeCatalogError::Capability)?;
+            if tags::target_kind(service, element)? != "structure" {
+                return Err(RuntimeCatalogError::Capability);
+            }
+            target = element;
+        }
+        _ => return Err(RuntimeCatalogError::Capability),
+    }
+    let shape = tags::shape(service, target)?;
+    let Some(member) = tags::optional_member(&shape, id)? else {
+        return Ok(None);
+    };
+    Ok(Some(member.target))
 }
 
 #[cfg(test)]

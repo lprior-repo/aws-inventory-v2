@@ -14,14 +14,7 @@ impl Adjacency {
         for (node, (edges, &layer)) in out.iter().zip(layer_of).enumerate() {
             let next = layer.saturating_add(1);
             for &(target, _) in edges {
-                if layer_of.get(target) == Some(&next)
-                    && let Some(succs) = adj.succs.get_mut(node)
-                    && succs.last() != Some(&target)
-                    && let Some(preds) = adj.preds.get_mut(target)
-                {
-                    succs.push(target);
-                    preds.push(node);
-                }
+                add_layer_link(&mut adj, layer_of, node, target, next);
             }
         }
         adj
@@ -40,4 +33,27 @@ pub(super) fn outgoing(graph: &DagGraph, node_count: usize) -> Vec<Vec<(usize, u
     }
     out.iter_mut().for_each(|edges| edges.sort_unstable());
     out
+}
+
+fn add_layer_link(
+    adj: &mut Adjacency,
+    layer_of: &[usize],
+    node: usize,
+    target: usize,
+    next: usize,
+) {
+    if layer_of.get(target) != Some(&next) {
+        return;
+    }
+    let Some(succs) = adj.succs.get_mut(node) else {
+        return;
+    };
+    if succs.last() == Some(&target) {
+        return;
+    }
+    let Some(preds) = adj.preds.get_mut(target) else {
+        return;
+    };
+    succs.push(target);
+    preds.push(node);
 }

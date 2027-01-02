@@ -45,17 +45,17 @@ use anyhow::Result;
 use aws_inventory::{catalog, cost_command, deployed_command};
 use clap::Parser;
 use cli::Command;
-use std::process::ExitCode;
+use std::{io::Write, process::ExitCode};
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-fn main() -> ExitCode {
+fn main() -> std::io::Result<ExitCode> {
     match dispatch(cli::Cli::parse().command).map(output) {
-        Ok(code) => code,
+        Ok(code) => Ok(code),
         Err(error) => {
-            eprintln!("aws-inventory: {error:#}");
-            ExitCode::FAILURE
+            writeln!(std::io::stderr().lock(), "aws-inventory: {error:#}")?;
+            Ok(ExitCode::FAILURE)
         }
     }
 }
@@ -81,7 +81,7 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
         Command::Mcp(options) => native(mcp_command::run(options)),
         Command::Deployed { input, catalog } => {
             let counts = deployed_command::run(&input, &catalog, std::io::stdout().lock())?;
-            eprint!("{}", toml::to_string(&counts)?);
+            write!(std::io::stderr().lock(), "{}", toml::to_string(&counts)?)?;
             Ok(CommandOutput::Native(ExitCode::SUCCESS))
         }
         Command::Serve(options) => native(serve_command::run(options)),
@@ -143,5 +143,5 @@ fn text_with_code(
 }
 
 fn native(command: impl Future<Output = Result<ExitCode>>) -> Result<CommandOutput> {
-    execute(async { command.await.map(CommandOutput::Native) })
+    execute(async move { Box::pin(command).await.map(CommandOutput::Native) })
 }

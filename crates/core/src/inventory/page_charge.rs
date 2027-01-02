@@ -79,13 +79,7 @@ impl LeaseCharge<'_> {
     }
 
     fn charge(&self, size: &mut Size) -> Result<(), PageChargeError> {
-        size.work(
-            self.sweep,
-            self.scope,
-            self.bindings,
-            self.context,
-            self.token,
-        )
+        size.work(self)
     }
 }
 
@@ -218,7 +212,7 @@ impl<C: ChargeChild> PageCharge<'_, C> {
     pub fn payload_bytes_with_limit(&self, limit: usize) -> Result<usize, PageChargeError> {
         let mut size = self.non_child_bytes(limit)?;
         for child in self.children {
-            size.child(child.work_charge())?;
+            size.child(&child.work_charge())?;
         }
         Ok(size.bytes)
     }
@@ -231,7 +225,7 @@ impl<C: ChargeChild> PageCharge<'_, C> {
         let mut size = self.non_child_bytes(limit)?;
         for child in self.children {
             let inner_child = child.work_charge();
-            size.child(inner_child)?;
+            size.child(&inner_child)?;
             if !predicate(inner_child)? {
                 return Ok(None);
             }
@@ -329,29 +323,20 @@ impl Size {
         Ok(())
     }
 
-    fn work(
-        &mut self,
-        sweep: &str,
-        scope: &ScopeKey,
-        bindings: &[u8],
-        context: &[u8],
-        cursor: Option<&[u8]>,
-    ) -> Result<(), PageChargeError> {
-        self.text(sweep)?;
-        self.scope(scope)?;
-        self.add(bindings.len())?;
-        self.add(context.len())?;
-        self.add(cursor.map_or(0, <[u8]>::len))
+    fn work(&mut self, work: &LeaseCharge<'_>) -> Result<(), PageChargeError> {
+        self.text(work.sweep)?;
+        self.scope(work.scope)?;
+        self.add(work.bindings.len())?;
+        self.add(work.context.len())?;
+        self.add(work.token.map_or(0, <[u8]>::len))
     }
 
-    fn child(&mut self, child: ChildCharge<'_>) -> Result<(), PageChargeError> {
-        self.work(
-            child.sweep,
-            child.scope,
-            child.bindings,
-            child.context,
-            child.token,
-        )?;
+    fn child(&mut self, child: &ChildCharge<'_>) -> Result<(), PageChargeError> {
+        self.text(child.sweep)?;
+        self.scope(child.scope)?;
+        self.add(child.bindings.len())?;
+        self.add(child.context.len())?;
+        self.add(child.token.map_or(0, <[u8]>::len))?;
         if let Some(member) = child.scope_member {
             self.text(member.as_str())?;
         }

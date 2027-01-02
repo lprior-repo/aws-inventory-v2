@@ -46,16 +46,17 @@ impl ApiExecutor {
             .lock()
             .map_err(|_| ApiError::Permanent("bucket registry poisoned".into()))?;
         let now = Instant::now();
-        let mut cooling = std::collections::HashSet::new();
-        for (key, bucket) in &registry.buckets {
-            if !bucket.cooldown_elapsed(now) {
+        registry
+            .buckets
+            .iter()
+            .filter(|(_, bucket)| !bucket.cooldown_elapsed(now))
+            .try_fold(std::collections::HashSet::new(), |mut cooling, (key, _)| {
                 cooling.try_reserve(1).map_err(|_| {
                     ApiError::Exhausted("cooldown snapshot allocation failed".into())
                 })?;
                 cooling.insert(key.clone());
-            }
-        }
-        Ok(cooling)
+                Ok(cooling)
+            })
     }
 
     pub(super) fn bucket(&self, key: &str) -> Result<Arc<Bucket>, ApiError> {
@@ -143,7 +144,7 @@ impl Registry {
             let Some(idle) = bucket.idle(now) else {
                 continue;
             };
-            consider_idle(&mut oldest, (idle.last_used, key.as_str()), EVICT_BATCH);
+            consider_idle(&mut oldest, &(idle.last_used, key.as_str()), EVICT_BATCH);
         }
         let keys = oldest
             .into_iter()
@@ -220,15 +221,15 @@ fn merge_observation(retired: &mut BucketLimit, current: &BucketLimit) {
 
 fn consider_idle<'a>(
     oldest: &mut BinaryHeap<(Option<Instant>, &'a str)>,
-    candidate: (Option<Instant>, &'a str),
+    candidate: &(Option<Instant>, &'a str),
     limit: usize,
 ) {
     if oldest.len() < limit {
-        oldest.push(candidate);
+        oldest.push(*candidate);
     } else if let Some(mut newest) = oldest.peek_mut()
-        && candidate < *newest
+        && *candidate < *newest
     {
-        *newest = candidate;
+        *newest = *candidate;
     }
 }
 
@@ -246,7 +247,7 @@ mod quota_core {
             let mut heap = BinaryHeap::new();
             for (time, key) in times.into_iter().zip(&keys) {
                 let entry = (time.and_then(|ms| now.checked_add(Duration::from_millis(ms))), key.as_str());
-                consider_idle(&mut heap, entry, limit);
+                consider_idle(&mut heap, &entry, limit);
                 expected.push(entry);
             }
             expected.sort_unstable();

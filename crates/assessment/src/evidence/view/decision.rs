@@ -13,6 +13,18 @@ pub enum ScopeOutcomeClass {
     Unknown,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::reflect)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EvidenceProjection {
+    pub coverage_known: bool,
+    pub scope_outcomes_complete: bool,
+    pub finding_evidence_complete: bool,
+    pub scope_sources_linked: bool,
+    pub resource_sources_linked: bool,
+    pub finding_sources_linked: bool,
+}
+
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn outcome_is_complete_spec(class: ScopeOutcomeClass) -> bool {
@@ -244,46 +256,32 @@ pub fn coverage_complete(
         && scope_count_complete(scopes.0, scopes.1, scopes.2, scopes.3)
 }
 
-#[cfg_attr(flux, flux::sig(fn(
-    coverage_known: bool,
-    scope_outcomes_complete: bool,
-    finding_evidence_complete: bool,
-    scope_sources_linked: bool,
-    resource_sources_linked: bool,
-    finding_sources_linked: bool,
-) -> bool[
-    coverage_known
-        && scope_outcomes_complete
-        && finding_evidence_complete
-        && scope_sources_linked
-        && resource_sources_linked
-        && finding_sources_linked
+#[cfg_attr(flux, flux::sig(fn(projection: EvidenceProjection) -> bool[
+    projection.coverage_known
+        && projection.scope_outcomes_complete
+        && projection.finding_evidence_complete
+        && projection.scope_sources_linked
+        && projection.resource_sources_linked
+        && projection.finding_sources_linked
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(complete => ensures
     complete == evidence_projection_complete_spec(
-        coverage_known,
-        scope_outcomes_complete,
-        finding_evidence_complete,
-        scope_sources_linked,
-        resource_sources_linked,
-        finding_sources_linked,
+        projection.coverage_known,
+        projection.scope_outcomes_complete,
+        projection.finding_evidence_complete,
+        projection.scope_sources_linked,
+        projection.resource_sources_linked,
+        projection.finding_sources_linked,
     ),
 ))]
-pub fn evidence_projection_complete(
-    coverage_known: bool,
-    scope_outcomes_complete: bool,
-    finding_evidence_complete: bool,
-    scope_sources_linked: bool,
-    resource_sources_linked: bool,
-    finding_sources_linked: bool,
-) -> bool {
-    coverage_known
-        && scope_outcomes_complete
-        && finding_evidence_complete
-        && scope_sources_linked
-        && resource_sources_linked
-        && finding_sources_linked
+pub fn evidence_projection_complete(projection: EvidenceProjection) -> bool {
+    projection.coverage_known
+        && projection.scope_outcomes_complete
+        && projection.finding_evidence_complete
+        && projection.scope_sources_linked
+        && projection.resource_sources_linked
+        && projection.finding_sources_linked
 }
 
 #[cfg(inventory_verus)]
@@ -364,7 +362,18 @@ verus! {
 
 #[cfg(kani)]
 mod evidence_projection_proofs {
-    use super::evidence_projection_complete;
+    use super::{EvidenceProjection, evidence_projection_complete};
+
+    fn complete_projection() -> EvidenceProjection {
+        EvidenceProjection {
+            coverage_known: true,
+            scope_outcomes_complete: true,
+            finding_evidence_complete: true,
+            scope_sources_linked: true,
+            resource_sources_linked: true,
+            finding_sources_linked: true,
+        }
+    }
 
     #[kani::proof]
     fn evidence_projection_requires_all_roundtrips() {
@@ -374,14 +383,15 @@ mod evidence_projection_proofs {
         let scope_sources_linked: bool = kani::any();
         let resource_sources_linked: bool = kani::any();
         let finding_sources_linked: bool = kani::any();
-        let complete = evidence_projection_complete(
+        let projection = EvidenceProjection {
             coverage_known,
             scope_outcomes_complete,
             finding_evidence_complete,
             scope_sources_linked,
             resource_sources_linked,
             finding_sources_linked,
-        );
+        };
+        let complete = evidence_projection_complete(projection);
         assert_eq!(
             complete,
             coverage_known
@@ -391,27 +401,31 @@ mod evidence_projection_proofs {
                 && resource_sources_linked
                 && finding_sources_linked,
         );
-        assert!(!evidence_projection_complete(
-            false, true, true, true, true, true
-        ));
-        assert!(!evidence_projection_complete(
-            true, false, true, true, true, true
-        ));
-        assert!(!evidence_projection_complete(
-            true, true, false, true, true, true
-        ));
-        assert!(!evidence_projection_complete(
-            true, true, true, false, true, true
-        ));
-        assert!(!evidence_projection_complete(
-            true, true, true, true, false, true
-        ));
-        assert!(!evidence_projection_complete(
-            true, true, true, true, true, false
-        ));
-        assert!(evidence_projection_complete(
-            true, true, true, true, true, true
-        ));
+        assert!(!evidence_projection_complete(EvidenceProjection {
+            coverage_known: false,
+            ..complete_projection()
+        }));
+        assert!(!evidence_projection_complete(EvidenceProjection {
+            scope_outcomes_complete: false,
+            ..complete_projection()
+        }));
+        assert!(!evidence_projection_complete(EvidenceProjection {
+            finding_evidence_complete: false,
+            ..complete_projection()
+        }));
+        assert!(!evidence_projection_complete(EvidenceProjection {
+            scope_sources_linked: false,
+            ..complete_projection()
+        }));
+        assert!(!evidence_projection_complete(EvidenceProjection {
+            resource_sources_linked: false,
+            ..complete_projection()
+        }));
+        assert!(!evidence_projection_complete(EvidenceProjection {
+            finding_sources_linked: false,
+            ..complete_projection()
+        }));
+        assert!(evidence_projection_complete(complete_projection()));
         kani::cover!(complete);
         kani::cover!(!coverage_known);
         kani::cover!(!scope_outcomes_complete);

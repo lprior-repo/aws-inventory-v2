@@ -374,7 +374,7 @@ mod tests {
 
     use super::super::child_budget::commit_with_queue_input_limit;
     use super::super::{
-        ScopeIdentity, commit, commit_with_children, settle_complete, settle_partial,
+        QueueLimits, ScopeIdentity, commit, commit_with_children, settle_complete, settle_partial,
     };
     use super::{Committed, LeaseIdentity, Outcome, Page, QueueState, Seed, SweepError, claim};
 
@@ -590,7 +590,7 @@ mod tests {
     }
 
     fn claimed_root(max_bytes: usize) -> Result<(QueueState<'static>, i64), SweepError> {
-        let mut queue = QueueState::new_with_byte_limit(b"s", 2, 1, max_bytes)?;
+        let mut queue = QueueState::new_with_byte_limit(b"s", QueueLimits::new(2, 1, max_bytes))?;
         queue.seed_scope(ScopeIdentity::new(b"r".to_vec(), vec![1, 2], vec![3])?)?;
         let lease = claim(&mut queue, b"r", 0, 10)?.ok_or(SweepError::Stale)?;
         Ok((queue, lease.generation))
@@ -716,7 +716,8 @@ mod tests {
     #[test]
     fn retained_duplicate_metadata_keeps_original_child_state() -> Result<(), SweepError> {
         const RETAINED_BYTES: usize = 42;
-        let mut queue = QueueState::new_with_byte_limit(b"s", 2, 1, RETAINED_BYTES)?;
+        let mut queue =
+            QueueState::new_with_byte_limit(b"s", QueueLimits::new(2, 1, RETAINED_BYTES))?;
         queue.seed_scope(ScopeIdentity::new(b"r".to_vec(), vec![1, 2], vec![3])?)?;
         queue.seed_with_token(
             ScopeIdentity::new(b"c".to_vec(), vec![1, 2], vec![3])?,

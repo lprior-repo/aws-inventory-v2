@@ -145,7 +145,7 @@ fn iteration_terminates_after_reporting_an_unsupported_item() -> TestResult {
     let record = Record::from_bytes(vec![0xA1, 1, 0x83, 0xF6, 0xFA, 0, 0, 0, 0, 1])?;
     let list = list_field(&record)?;
 
-    let mut items = list.iter()?;
+    let mut items = list.try_iter()?;
     assert_eq!(
         items
             .next()
@@ -175,7 +175,7 @@ fn list_field(record: &Record) -> TestResult<ListRef<'_>> {
 fn map_iteration_terminates_after_reporting_an_unsupported_value() -> TestResult {
     let record = Record::from_bytes(vec![0xA2, 1, 0xFA, 0, 0, 0, 0, 2, 0])?;
 
-    let mut entries = record.root().iter()?;
+    let mut entries = record.root().try_iter()?;
     assert!(matches!(
         entries.next(),
         Some(Err(RecordError::FloatType {

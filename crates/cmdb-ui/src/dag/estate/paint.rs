@@ -91,20 +91,20 @@ fn segment_visible(bounds: [f32; 4], a: [f32; 2], b: [f32; 2]) -> bool {
         (-delta[1], inner_a[1] - inner_bounds[1]),
         (delta[1], inner_bounds[3] - inner_a[1]),
     ] {
+        if p == 0.0 && q < 0.0 {
+            return false;
+        }
         if p == 0.0 {
-            if q < 0.0 {
-                return false;
-            }
+            continue;
+        }
+        let ratio = q / p;
+        if p < 0.0 {
+            enter = enter.max(ratio);
         } else {
-            let ratio = q / p;
-            if p < 0.0 {
-                enter = enter.max(ratio);
-            } else {
-                leave = leave.min(ratio);
-            }
-            if enter > leave {
-                return false;
-            }
+            leave = leave.min(ratio);
+        }
+        if enter > leave {
+            return false;
         }
     }
     true
@@ -164,7 +164,8 @@ impl LabelBands {
         row(area.pos.y)..=row(area.pos.y + area.size.y)
     }
 
-    fn clear(&mut self, canvas: Rect) {
+    fn clear(&mut self, canvas: impl Borrow<Rect>) {
+        let canvas = canvas.borrow();
         self.top = canvas.pos.y;
         self.height = (canvas.size.y / count(self.rows.len())).max(24.0);
         for row in &mut self.rows {
@@ -172,21 +173,24 @@ impl LabelBands {
         }
     }
 
-    fn insert(&mut self, area: Rect) {
-        for index in self.indexes(&area) {
+    fn insert(&mut self, area: impl Borrow<Rect>) {
+        let area = area.borrow();
+        for index in self.indexes(area) {
             if let Some(row) = self.rows.get_mut(index) {
-                row.push(area);
+                row.push(*area);
             }
         }
     }
 
-    fn available(&self, area: Rect) -> bool {
-        self.indexes(&area)
-            .all(|index| self.rows.get(index).is_none_or(|row| clear_of(row, &area)))
+    fn available(&self, area: impl Borrow<Rect>) -> bool {
+        let area = area.borrow();
+        self.indexes(area)
+            .all(|index| self.rows.get(index).is_none_or(|row| clear_of(row, area)))
     }
 }
 
-fn label_clear(placed: &[Rect], area: Rect, skip: &Range<usize>) -> bool {
+fn label_clear(placed: &[Rect], area: impl Borrow<Rect>, skip: &Range<usize>) -> bool {
+    let area = area.borrow();
     placed
         .iter()
         .take(skip.start)
@@ -222,8 +226,9 @@ fn label_limit(canvas: &Rect, anchor: DVec2, size: DVec2) -> Option<DVec2> {
     })
 }
 
-fn caption_area(canvas: Rect, anchor: DVec2, size: DVec2) -> Option<Rect> {
-    let limit = label_limit(&canvas, anchor, size)?;
+fn caption_area(canvas: impl Borrow<Rect>, anchor: DVec2, size: DVec2) -> Option<Rect> {
+    let canvas = canvas.borrow();
+    let limit = label_limit(canvas, anchor, size)?;
     if !canvas.contains(anchor) {
         return None;
     }
@@ -256,17 +261,18 @@ fn dot_visible(
 }
 
 fn label_plate(
-    canvas: Rect,
+    canvas: impl Borrow<Rect>,
     centre: DVec2,
     radius: f64,
     size: DVec2,
     allow_vertical: bool,
     clear: impl Fn(Rect) -> bool,
 ) -> Option<Rect> {
+    let canvas = canvas.borrow();
     if !radius.is_finite() || radius < 0.0 {
         return None;
     }
-    let limit = label_limit(&canvas, centre, size)?;
+    let limit = label_limit(canvas, centre, size)?;
     let (right, bottom) = (limit.x, limit.y);
     let top = (centre.y - size.y * 0.5).clamp(canvas.pos.y, bottom);
     let side = radius + LABEL_GAP - PLATE_PAD;
@@ -316,6 +322,14 @@ struct Featured {
 struct LabelPlacement<'a> {
     skip: &'a Range<usize>,
     lit: bool,
+}
+
+fn label_skip<'a>(
+    dots: &'a Range<usize>,
+    none: &'a Range<usize>,
+    include_dots: bool,
+) -> &'a Range<usize> {
+    if include_dots { dots } else { none }
 }
 
 impl EstateMap {
@@ -677,7 +691,7 @@ impl EstateMap {
             if !wanted || !(hub || lit || everyone) {
                 continue;
             }
-            let skip = if hub || lit { &dots } else { &none };
+            let skip = label_skip(&dots, &none, hub || lit);
             let fits = self.place_name(
                 cx,
                 slot,

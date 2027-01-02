@@ -93,27 +93,36 @@ fn tag_endpoint_paths(
     operation: &str,
     overlay: &crate::overlay::OperationOverlay,
 ) {
-    if let Some(endpoint) = &overlay.tag_endpoint {
-        for parent in &endpoint.parents {
-            if parent.operation.as_str() != operation {
-                continue;
-            }
-            match &parent.request {
-                TagEndpointRequest::Member {
-                    parent: matched_parent,
-                    ..
-                } => {
-                    paths.selected.insert(matched_parent.to_string());
-                }
-                TagEndpointRequest::Context {
-                    parent: matched_parent,
-                    ..
-                } => {
-                    paths.request.insert(matched_parent.to_string());
-                }
-                TagEndpointRequest::None | TagEndpointRequest::Owner { .. } => {}
-            }
+    let Some(endpoint) = &overlay.tag_endpoint else {
+        return;
+    };
+    for parent in &endpoint.parents {
+        record_endpoint_parent(paths, operation, parent);
+    }
+}
+
+fn record_endpoint_parent(
+    paths: &mut Paths,
+    operation: &str,
+    parent: &crate::overlay::TagEndpointParent,
+) {
+    if parent.operation.as_str() != operation {
+        return;
+    }
+    match &parent.request {
+        TagEndpointRequest::Member {
+            parent: matched_parent,
+            ..
+        } => {
+            paths.selected.insert(matched_parent.to_string());
         }
+        TagEndpointRequest::Context {
+            parent: matched_parent,
+            ..
+        } => {
+            paths.request.insert(matched_parent.to_string());
+        }
+        TagEndpointRequest::None | TagEndpointRequest::Owner { .. } => {}
     }
 }
 

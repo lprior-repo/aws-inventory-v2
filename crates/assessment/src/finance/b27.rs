@@ -805,10 +805,10 @@ fn snapshot_and_hash_file(
     let mut buffer = vec![0_u8; 64 * 1024];
     let buffer_len = u64::try_from(buffer.len()).map_err(|_| ReadPlanError::Arithmetic)?;
     let mut consumed = 0_u64;
-    while consumed < expected_len {
-        let remaining = expected_len
-            .checked_sub(consumed)
-            .ok_or(ReadPlanError::Arithmetic)?;
+    while let Some(remaining) = expected_len.checked_sub(consumed) {
+        if remaining == 0 {
+            break;
+        }
         let requested =
             usize::try_from(remaining.min(buffer_len)).map_err(|_| ReadPlanError::Arithmetic)?;
         let target = buffer.get_mut(..requested).ok_or(ReadPlanError::Io)?;
@@ -848,16 +848,21 @@ fn validate_row_groups(
         if bytes > bounds.max_row_group_bytes {
             return Err(ReadPlanError::SizeLimit);
         }
-        for column in group.columns() {
-            match column.compression() {
-                Compression::UNCOMPRESSED | Compression::SNAPPY => {}
-                Compression::GZIP(_)
-                | Compression::LZO
-                | Compression::BROTLI(_)
-                | Compression::LZ4
-                | Compression::ZSTD(_)
-                | Compression::LZ4_RAW => return Err(ReadPlanError::Parquet),
-            }
+        validate_columns(group)?;
+    }
+    Ok(())
+}
+
+fn validate_columns(group: &RowGroupMetaData) -> Result<(), ReadPlanError> {
+    for column in group.columns() {
+        match column.compression() {
+            Compression::UNCOMPRESSED | Compression::SNAPPY => {}
+            Compression::GZIP(_)
+            | Compression::LZO
+            | Compression::BROTLI(_)
+            | Compression::LZ4
+            | Compression::ZSTD(_)
+            | Compression::LZ4_RAW => return Err(ReadPlanError::Parquet),
         }
     }
     Ok(())

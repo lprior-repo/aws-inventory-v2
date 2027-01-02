@@ -1,6 +1,11 @@
 use super::super::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
-use crate::evidence::fact::{AmountBasis, CoverageClass, Envelope, Finding, ReasonCode};
-use crate::snapshot::s05::{Endpoint, Reference, ReferenceOutcome, Resolution};
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EnvelopeInput, EvidenceContext,
+    EvidenceReference, Finding, FindingInput, ReasonCode,
+};
+use crate::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope, Resolution,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
 
@@ -19,9 +24,7 @@ fn endpoint(id: &str) -> Option<Endpoint<'_>> {
 
 fn relationship(resolved: bool) -> Option<ReferenceOutcome<'static>> {
     let target = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
         RelationTargetMode::CanonicalId,
         &[],
         "r2",
@@ -33,38 +36,63 @@ fn relationship(resolved: bool) -> Option<ReferenceOutcome<'static>> {
     if resolved {
         ReferenceOutcome::resolved(
             from,
-            "links",
-            EdgeSource::Model,
+            &ReferenceRelation::new("links", EdgeSource::Model),
             target,
             endpoint("r2")?,
             &keys,
         )
         .ok()
     } else {
-        ReferenceOutcome::unresolved(from, "links", EdgeSource::Model, target, &keys).ok()
+        ReferenceOutcome::unresolved(
+            from,
+            &ReferenceRelation::new("links", EdgeSource::Model),
+            target,
+            &keys,
+        )
+        .ok()
     }
 }
 
 fn findings() -> Option<[Finding; 2]> {
-    let partial = Envelope::new(
-        CoverageClass::Partial,
-        ReasonCode::PartialCoverage,
-        100,
-        700,
-        AmountBasis::Incremental { usd_micros: 125 },
-    )
+    let partial = Envelope::new(&EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012").ok()?,
+        coverage_class: CoverageClass::Partial,
+        reason_code: ReasonCode::PartialCoverage,
+        observed_at_ms: 100,
+        confidence_permille: 700,
+        amount_basis: AmountBasis::Incremental { usd_micros: 125 },
+    })
     .ok()?;
-    let absent = Envelope::new(
-        CoverageClass::NoCoverage,
-        ReasonCode::FieldAbsent,
-        200,
-        0,
-        AmountBasis::Absent,
-    )
+    let absent = Envelope::new(&EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012").ok()?,
+        coverage_class: CoverageClass::NoCoverage,
+        reason_code: ReasonCode::FieldAbsent,
+        observed_at_ms: 200,
+        confidence_permille: 0,
+        amount_basis: AmountBasis::Absent,
+    })
     .ok()?;
     Some([
-        Finding::new(b"rule", b"v1", b"subject", b"src", 7, partial).ok()?,
-        Finding::new(b"rule", b"v1", b"subject", b"src", 8, absent).ok()?,
+        Finding::new(&FindingInput {
+            rule_id: b"rule",
+            rule_version: b"v1",
+            subject_key: b"subject",
+            evidence_source: b"src",
+            evidence_reference: EvidenceReference::from_bytes([1; 32]),
+            period: 7,
+            envelope: partial,
+        })
+        .ok()?,
+        Finding::new(&FindingInput {
+            rule_id: b"rule",
+            rule_version: b"v1",
+            subject_key: b"subject",
+            evidence_source: b"src",
+            evidence_reference: EvidenceReference::from_bytes([2; 32]),
+            period: 8,
+            envelope: absent,
+        })
+        .ok()?,
     ])
 }
 

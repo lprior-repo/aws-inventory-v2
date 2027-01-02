@@ -118,7 +118,10 @@ async fn mixed_arrivals(fair: bool, window_ms: u64) -> TestResult<Drain> {
         let mut left = 128_u16;
         let mut worst = 0;
         let mut claims = 0_usize;
-        while left > 0 {
+        for _ in 0..128_u16 {
+            if left == 0 {
+                break;
+            }
             let wait = Instant::now();
             let grant = reserve_batch(&slots, left.min(64), &executor, window, fair).await?;
             worst = worst.max(wait.elapsed().as_millis());

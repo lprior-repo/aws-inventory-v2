@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 
 verus! {
@@ -27,34 +28,76 @@ verus! {
     }
 }
 
+#[derive(Clone, Copy)]
+struct LeaseCase {
+    action: u8,
+    phase: usize,
+    until: i64,
+    a: bool,
+    o: bool,
+    e: bool,
+    c: bool,
+}
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+fn emit_cached(case: LeaseCase, cached: i64) {
+    let (code, deadline) = outcome(
+        case.action == 0,
+        case.phase != 0,
+        case.a,
+        case.o,
+        case.e,
+        case.c,
+        case.until,
+        70000,
+        100000,
+        cached,
+    );
+    emit(format_args!(
+        "{},{},{},{},{},{},{},{cached},{code},{deadline}",
+        case.action, case.phase, case.a, case.o, case.e, case.c
+    ));
+}
+
+fn emit_epoch(case: LeaseCase, e: bool) {
+    for c in [false, true] {
+        for cached in [69999, 110001] {
+            emit_cached(LeaseCase { e, c, ..case }, cached);
+        }
+    }
+}
+
+fn emit_flags(case: LeaseCase) {
+    for e in [false, true] {
+        emit_epoch(case, e);
+    }
+}
+
+fn emit_access(case: LeaseCase) {
+    for a in [false, true] {
+        for o in [false, true] {
+            emit_flags(LeaseCase { a, o, ..case });
+        }
+    }
+}
+
 fn main() {
     for action in 0..2 {
         for (phase, until) in [0, 0, 69999, 70000, 70001, 110000].into_iter().enumerate() {
-            for a in [false, true] {
-                for o in [false, true] {
-                    for e in [false, true] {
-                        for c in [false, true] {
-                            for cached in [69999, 110001] {
-                                let (code, deadline) = outcome(
-                                    action == 0,
-                                    phase != 0,
-                                    a,
-                                    o,
-                                    e,
-                                    c,
-                                    until,
-                                    70000,
-                                    100000,
-                                    cached,
-                                );
-                                println!(
-                                    "{action},{phase},{a},{o},{e},{c},{cached},{code},{deadline}"
-                                );
-                            }
-                        }
-                    }
-                }
-            }
+            emit_access(LeaseCase {
+                action,
+                phase,
+                until,
+                a: false,
+                o: false,
+                e: false,
+                c: false,
+            });
         }
     }
 }

@@ -79,15 +79,13 @@ fn reject_duplicate_rows<'rows, T>(
     rows: &[T],
     row_number: impl Fn(&T) -> usize,
 ) -> Result<(), BillError<'rows>> {
-    for pair in rows.windows(2) {
-        if let [left, right] = pair {
-            let right_number = row_number(right);
-            if row_number(left) == right_number {
-                return Err(BillError::DuplicateSourceRow {
-                    file_id,
-                    row_number: right_number,
-                });
-            }
+    for [left, right] in rows.array_windows::<2>() {
+        let right_number = row_number(right);
+        if row_number(left) == right_number {
+            return Err(BillError::DuplicateSourceRow {
+                file_id,
+                row_number: right_number,
+            });
         }
     }
     Ok(())

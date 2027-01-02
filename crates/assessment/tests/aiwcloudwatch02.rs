@@ -129,23 +129,25 @@ fn finding_for_evidence_at(
     resource: &ResourceKey,
     evidence: &CloudWatchEvidence,
 ) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_773_532_800_000,
-        1000,
-        AmountBasis::Uncertain { usd_micros: 0 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_773_532_800_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+    })?;
     let evidence_copy = bind_unbound_fixture_to_supplier(evidence.clone(), resource, source);
     Ok(Finding::new(
-        rule_id(check),
-        b"2",
-        subject,
-        source,
-        cloudwatch_evidence_reference(check, &evidence_copy, source),
-        period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: rule_id(check),
+            rule_version: b"2",
+            subject_key: subject,
+            evidence_source: source,
+            evidence_reference: cloudwatch_evidence_reference(check, &evidence_copy, source),
+            period,
+            envelope,
+        },
     )?)
 }
 

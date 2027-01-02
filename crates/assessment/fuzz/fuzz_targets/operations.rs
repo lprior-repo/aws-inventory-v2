@@ -9,8 +9,8 @@ use inventory_assessment::ops::{
         parse_certificate_expiry,
     },
     health_change::{
-        HealthEventCategory, HealthEventRecord, HealthEventStatus, HealthEvidenceError,
-        ScheduledChange, TimestampField, parse_health_change,
+        HealthEventCategory, HealthEventRecord, HealthEventRecordInput, HealthEventStatus,
+        HealthEvidenceError, ScheduledChange, TimestampField, parse_health_change,
     },
     instant::{InstantError, parse_utc},
     maintenance_calendar::{
@@ -29,15 +29,15 @@ fn scheduled_record(
     start: &str,
     end: Option<&str>,
 ) -> Result<HealthEventRecord, HealthEvidenceError> {
-    HealthEventRecord::new(
-        event_arn.into(),
-        "health:record".into(),
-        HealthEventCategory::ScheduledChange,
-        HealthEventStatus::Scheduled,
-        Region::parse("us-east-1").expect("valid region"),
-        start.into(),
-        end.map(str::to_owned),
-    )
+    HealthEventRecord::new(HealthEventRecordInput {
+        event_arn: event_arn.into(),
+        source_id: "health:record".into(),
+        category: HealthEventCategory::ScheduledChange,
+        status: HealthEventStatus::Scheduled,
+        region: Region::parse("us-east-1").expect("valid region"),
+        start: start.into(),
+        end: end.map(str::to_owned),
+    })
 }
 
 fn certificate_evidence(certificate_id: &str, not_after: Option<String>) -> CertificateEvidence {

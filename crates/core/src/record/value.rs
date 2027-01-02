@@ -240,14 +240,14 @@ impl ValueRef<'_> {
     }
 
     fn owned_list(list: ListRef<'_>, depth: usize) -> Result<Value, RecordError> {
-        list.iter()?
+        list.try_iter()?
             .map(|entry| entry?.to_value_at_depth(depth))
             .collect::<Result<_, _>>()
             .map(Value::List)
     }
 
     fn owned_map(map: MapRef<'_>, depth: usize) -> Result<Value, RecordError> {
-        map.iter()?
+        map.try_iter()?
             .map(|entry| {
                 let (key, value) = entry?;
                 Ok((key.to_key(), value.to_value_at_depth(depth)?))

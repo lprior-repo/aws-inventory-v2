@@ -122,6 +122,24 @@ pub struct QueueState<'a> {
     scopes: Scopes,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QueueLimits {
+    pub max_scopes: usize,
+    pub max_tokens: usize,
+    pub max_bytes: usize,
+}
+
+impl QueueLimits {
+    #[must_use]
+    pub const fn new(max_scopes: usize, max_tokens: usize, max_bytes: usize) -> Self {
+        Self {
+            max_scopes,
+            max_tokens,
+            max_bytes,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct RestoreManifest<'a> {
     pub scopes: &'a BTreeSet<&'a [u8]>,
@@ -302,9 +320,11 @@ impl<'a> QualifiedScopeQueue<'a> {
         );
         let queue = QueueState::restore_qualified_checked(
             checkpoint.sweep,
-            checkpoint.max_scopes,
-            checkpoint.max_tokens,
-            checkpoint.max_bytes,
+            QueueLimits::new(
+                checkpoint.max_scopes,
+                checkpoint.max_tokens,
+                checkpoint.max_bytes,
+            ),
             manifest,
             checkpoint.scopes,
         )?;
@@ -314,15 +334,18 @@ impl<'a> QualifiedScopeQueue<'a> {
 
 impl<'a> QueueState<'a> {
     pub fn new(sweep: &'a [u8], max_scopes: usize, max_tokens: usize) -> Result<Self, SweepError> {
-        Self::new_with_byte_limit(sweep, max_scopes, max_tokens, DEFAULT_QUEUE_BYTES)
+        Self::new_with_byte_limit(
+            sweep,
+            QueueLimits::new(max_scopes, max_tokens, DEFAULT_QUEUE_BYTES),
+        )
     }
 
-    pub fn new_with_byte_limit(
-        sweep: &'a [u8],
-        max_scopes: usize,
-        max_tokens: usize,
-        max_bytes: usize,
-    ) -> Result<Self, SweepError> {
+    pub fn new_with_byte_limit(sweep: &'a [u8], limits: QueueLimits) -> Result<Self, SweepError> {
+        let QueueLimits {
+            max_scopes,
+            max_tokens,
+            max_bytes,
+        } = limits;
         if sweep.is_empty() || sweep.len() > MAX_SWEEP_BYTES {
             return Err(SweepError::IdentityBytes);
         }
@@ -342,12 +365,10 @@ impl<'a> QueueState<'a> {
 
     pub fn new_for_catalog(
         sweep: &'a [u8],
-        max_scopes: usize,
-        max_tokens: usize,
-        max_bytes: usize,
+        limits: QueueLimits,
         catalog: [u8; 32],
     ) -> Result<Self, SweepError> {
-        let mut queue = Self::new_with_byte_limit(sweep, max_scopes, max_tokens, max_bytes)?;
+        let mut queue = Self::new_with_byte_limit(sweep, limits)?;
         queue.catalog = Some(catalog);
         Ok(queue)
     }
@@ -360,27 +381,31 @@ impl<'a> QueueState<'a> {
     #[cfg(kani)]
     fn restore<'b>(
         sweep: &'a [u8],
-        max_scopes: usize,
-        max_tokens: usize,
+        limits: QueueLimits,
         scopes: impl IntoIterator<Item = ScopeCheckpoint<'b>>,
     ) -> Result<Self, SweepError> {
-        Self::restore_with_byte_limit(sweep, max_scopes, max_tokens, DEFAULT_QUEUE_BYTES, scopes)
+        Self::restore_with_byte_limit(sweep, limits, scopes)
     }
 
     pub fn restore_qualified_checked<'b>(
         sweep: &'a [u8],
-        max_scopes: usize,
-        max_tokens: usize,
-        max_bytes: usize,
+        limits: QueueLimits,
         manifest: QualifiedRestoreManifest<'_>,
         scopes: impl IntoIterator<Item = ScopeCheckpoint<'b>>,
     ) -> Result<Self, SweepError> {
+        let QueueLimits {
+            max_scopes,
+            max_tokens,
+            max_bytes,
+        } = limits;
         manifest::validate_qualified_restore_limits(&manifest, max_scopes, max_tokens, max_bytes)?;
         let mut queue = Self::new_with_byte_limit(
             sweep,
-            manifest.addresses.len(),
-            manifest.history_len,
-            manifest.logical_bytes,
+            QueueLimits::new(
+                manifest.addresses.len(),
+                manifest.history_len,
+                manifest.logical_bytes,
+            ),
         )?;
         for checkpoint in scopes {
             let address = ScopeAddress {
@@ -408,32 +433,33 @@ impl<'a> QueueState<'a> {
 
     pub fn restore_checked<'b>(
         sweep: &'a [u8],
-        max_scopes: usize,
-        max_tokens: usize,
-        max_bytes: usize,
+        limits: QueueLimits,
         manifest: RestoreManifest<'_>,
         scopes: impl IntoIterator<Item = ScopeCheckpoint<'b>>,
     ) -> Result<Self, SweepError> {
-        Self::restore_with_catalog(
-            sweep, max_scopes, max_tokens, max_bytes, None, manifest, scopes,
-        )
+        Self::restore_with_catalog(sweep, limits, None, manifest, scopes)
     }
 
     pub fn restore_with_catalog<'b>(
         sweep: &'a [u8],
-        max_scopes: usize,
-        max_tokens: usize,
-        max_bytes: usize,
+        limits: QueueLimits,
         catalog: Option<[u8; 32]>,
         manifest: RestoreManifest<'_>,
         scopes: impl IntoIterator<Item = ScopeCheckpoint<'b>>,
     ) -> Result<Self, SweepError> {
+        let QueueLimits {
+            max_scopes,
+            max_tokens,
+            max_bytes,
+        } = limits;
         manifest::validate_restore_limits(&manifest, max_scopes, max_tokens, max_bytes)?;
         let mut queue = Self::new_with_byte_limit(
             sweep,
-            manifest.scopes.len(),
-            manifest.history_len,
-            manifest.logical_bytes,
+            QueueLimits::new(
+                manifest.scopes.len(),
+                manifest.history_len,
+                manifest.logical_bytes,
+            ),
         )?;
         queue.catalog = catalog;
         for checkpoint in scopes {
@@ -463,12 +489,11 @@ impl<'a> QueueState<'a> {
     #[cfg(kani)]
     fn restore_with_byte_limit<'b>(
         sweep: &'a [u8],
-        max_scopes: usize,
-        max_tokens: usize,
-        max_bytes: usize,
+        limits: QueueLimits,
         scopes: impl IntoIterator<Item = ScopeCheckpoint<'b>>,
     ) -> Result<Self, SweepError> {
-        let mut queue = Self::new_with_byte_limit(sweep, max_scopes, max_tokens, max_bytes)?;
+        let max_scopes = limits.max_scopes;
+        let mut queue = Self::new_with_byte_limit(sweep, limits)?;
         for checkpoint in scopes {
             if queue.scopes.len() >= max_scopes {
                 return Err(SweepError::ScopeLimit);
@@ -1034,13 +1059,18 @@ pub struct QualifiedClaim {
 }
 
 #[derive(Debug)]
+pub struct QualifiedPageProgress {
+    pub observed_at_ms: i64,
+    pub next_token: Option<Vec<u8>>,
+    pub continuation_digest: Option<[u8; 32]>,
+    pub done: bool,
+    pub keep_ms: Option<i64>,
+}
+
+#[derive(Debug)]
 pub struct QualifiedPage {
     lease: QualifiedLeaseIdentity,
-    observed_at_ms: i64,
-    next_token: Option<Vec<u8>>,
-    continuation_digest: Option<[u8; 32]>,
-    done: bool,
-    keep_ms: Option<i64>,
+    progress: QualifiedPageProgress,
 }
 
 pub(super) struct QualifiedPageParts {
@@ -1056,33 +1086,29 @@ impl QualifiedPage {
     pub fn new(
         lease: QualifiedLeaseIdentity,
         source: &super::s15::SourceObservationKey,
-        observed_at_ms: i64,
-        next_token: Option<Vec<u8>>,
-        continuation_digest: Option<[u8; 32]>,
-        done: bool,
-        keep_ms: Option<i64>,
+        progress: QualifiedPageProgress,
     ) -> Result<Self, SweepError> {
         if lease.source() != source {
             return Err(SweepError::Stale);
         }
-        Ok(Self {
-            lease,
+        Ok(Self { lease, progress })
+    }
+
+    pub(super) fn into_parts(self) -> QualifiedPageParts {
+        let QualifiedPageProgress {
             observed_at_ms,
             next_token,
             continuation_digest,
             done,
             keep_ms,
-        })
-    }
-
-    pub(super) fn into_parts(self) -> QualifiedPageParts {
+        } = self.progress;
         QualifiedPageParts {
             lease: self.lease,
-            observed_at_ms: self.observed_at_ms,
-            next_token: self.next_token,
-            continuation_digest: self.continuation_digest,
-            done: self.done,
-            keep_ms: self.keep_ms,
+            observed_at_ms,
+            next_token,
+            continuation_digest,
+            done,
+            keep_ms,
         }
     }
 }
@@ -1294,8 +1320,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{
-        LeaseIdentity, Page, QueueState, RestoreManifest, ScopeCheckpoint, ScopeIdentity, Seed,
-        SweepError, claim, commit,
+        LeaseIdentity, Page, QueueLimits, QueueState, RestoreManifest, ScopeCheckpoint,
+        ScopeIdentity, Seed, SweepError, claim, commit,
     };
 
     fn oversized_bytes() -> Vec<u8> {
@@ -1306,7 +1332,7 @@ mod tests {
     #[test]
     fn duplicate_seed_preserves_first_metadata_and_token_through_restore() -> Result<(), SweepError>
     {
-        let mut queue = QueueState::new_with_byte_limit(b"sweep", 1, 0, 32)?;
+        let mut queue = QueueState::new_with_byte_limit(b"sweep", QueueLimits::new(1, 0, 32))?;
         let identity = |bindings: Vec<u8>, context: Vec<u8>| {
             ScopeIdentity::new(b"scope".to_vec(), bindings, context)
         };
@@ -1334,8 +1360,12 @@ mod tests {
             logical_bytes: queue.logical_bytes(),
             digest: queue.checkpoint_digest(),
         };
-        let restored =
-            QueueState::restore_checked(b"sweep", 1, 0, 32, manifest, queue.into_scopes())?;
+        let restored = QueueState::restore_checked(
+            b"sweep",
+            QueueLimits::new(1, 0, 32),
+            manifest,
+            queue.into_scopes(),
+        )?;
         let retained = restored.scope(b"scope").ok_or(SweepError::Stale)?;
         assert_eq!(retained.bindings(), &[1]);
         assert_eq!(retained.context(), &[2]);
@@ -1362,7 +1392,7 @@ mod tests {
         let available = ScopeIdentity::new(b"scope".to_vec(), b"first".to_vec(), Vec::new())?;
         let unavailable = unavailable_seed(b"scope", b"first", b"first-token")?;
         assert_ne!(&available, &unavailable.identity);
-        let mut queue = QueueState::new_with_byte_limit(b"sweep", 2, 0, 64)?;
+        let mut queue = QueueState::new_with_byte_limit(b"sweep", QueueLimits::new(2, 0, 64))?;
         queue.seed_with_token(available, Some(b"first-token".to_vec()))?;
         let before = queue.checkpoint_digest();
         let bytes = queue.logical_bytes();
@@ -1383,7 +1413,7 @@ mod tests {
     }
 
     fn assert_unavailable_first() -> Result<(), SweepError> {
-        let mut queue = QueueState::new_with_byte_limit(b"sweep", 1, 0, 64)?;
+        let mut queue = QueueState::new_with_byte_limit(b"sweep", QueueLimits::new(1, 0, 64))?;
         let unavailable = unavailable_seed(b"scope", b"first", b"first-token")?;
         queue.seed_with_token(unavailable.identity, Some(b"first-token".to_vec()))?;
         let before = queue.checkpoint_digest();
@@ -1413,8 +1443,12 @@ mod tests {
             logical_bytes: queue.logical_bytes(),
             digest: queue.checkpoint_digest(),
         };
-        let restored =
-            QueueState::restore_checked(b"sweep", 1, 0, 64, manifest, queue.into_scopes())?;
+        let restored = QueueState::restore_checked(
+            b"sweep",
+            QueueLimits::new(1, 0, 64),
+            manifest,
+            queue.into_scopes(),
+        )?;
         assert!(
             restored
                 .scope(b"scope")
@@ -1441,9 +1475,7 @@ mod tests {
             assert!(matches!(
                 QueueState::restore_checked(
                     b"sweep",
-                    1,
-                    0,
-                    32,
+                    QueueLimits::new(1, 0, 32),
                     RestoreManifest {
                         scopes: &scopes,
                         history_len: 0,
@@ -1516,13 +1548,16 @@ mod tests {
                 digest: source.checkpoint_digest(),
             };
             let restored = if valid {
-                QueueState::restore_checked(sweep, 1, 0, usize::MAX, manifest, source.into_scopes())
+                QueueState::restore_checked(
+                    sweep,
+                    QueueLimits::new(1, 0, usize::MAX),
+                    manifest,
+                    source.into_scopes(),
+                )
             } else {
                 QueueState::restore_checked(
                     sweep,
-                    1,
-                    0,
-                    usize::MAX,
+                    QueueLimits::new(1, 0, usize::MAX),
                     manifest,
                     [ScopeCheckpoint {
                         sweep,
@@ -1569,9 +1604,7 @@ mod tests {
             });
             let result = QueueState::restore_checked(
                 b"sweep",
-                max_scopes,
-                max_tokens,
-                max_bytes,
+                QueueLimits::new(max_scopes, max_tokens, max_bytes),
                 RestoreManifest {
                     scopes: &scopes,
                     history_len,
@@ -1601,9 +1634,7 @@ mod tests {
             });
             let result = QueueState::restore_checked(
                 b"sweep",
-                max_scopes,
-                0,
-                max_bytes,
+                QueueLimits::new(max_scopes, 0, max_bytes),
                 RestoreManifest {
                     scopes: &scopes,
                     history_len: 0,
@@ -1634,9 +1665,7 @@ mod tests {
         };
         let result = QueueState::restore_checked(
             b"sweep",
-            1,
-            0,
-            7,
+            QueueLimits::new(1, 0, 7),
             RestoreManifest {
                 scopes: &scopes,
                 history_len: 0,
@@ -1663,7 +1692,12 @@ mod tests {
             checkpoint.identity.bindings.push(1);
             checkpoint
         });
-        let next_result = QueueState::restore_checked(b"sweep", 1, 0, 8, manifest, next_oversized);
+        let next_result = QueueState::restore_checked(
+            b"sweep",
+            QueueLimits::new(1, 0, 8),
+            manifest,
+            next_oversized,
+        );
         assert!(matches!(next_result, Err(SweepError::CheckpointMismatch)));
         Ok(())
     }
@@ -1685,9 +1719,7 @@ mod tests {
         checkpoint.token = Some(oversized_bytes());
         let result = QueueState::restore_checked(
             b"sweep",
-            1,
-            0,
-            7,
+            QueueLimits::new(1, 0, 7),
             RestoreManifest {
                 scopes: &scopes,
                 history_len: 0,
@@ -1747,9 +1779,7 @@ mod tests {
         });
         let restored = QueueState::restore_checked(
             sweep,
-            1,
-            1,
-            manifest.logical_bytes,
+            QueueLimits::new(1, 1, manifest.logical_bytes),
             manifest,
             checkpoints,
         )?;

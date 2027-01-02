@@ -160,14 +160,14 @@ pub(super) fn exhaustion_is_published(ratio_available: bool) -> bool {
     clippy::arithmetic_side_effects,
     reason = "BigUint arithmetic is arbitrary precision"
 )]
-pub(super) fn at_least_percent(usage: QuotaQuantity, limit: QuotaQuantity, percent: u32) -> bool {
+pub(super) fn at_least_percent(usage: &QuotaQuantity, limit: &QuotaQuantity, percent: u32) -> bool {
     let scale = usage.scale().max(limit.scale());
     normalize(usage, scale) * BigUint::from(100_u32)
         >= normalize(limit, scale) * BigUint::from(percent)
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
-pub(super) fn compare_quantity(left: QuotaQuantity, right: QuotaQuantity) -> Ordering {
+pub(super) fn compare_quantity(left: &QuotaQuantity, right: &QuotaQuantity) -> Ordering {
     let scale = left.scale().max(right.scale());
     normalize(left, scale).cmp(&normalize(right, scale))
 }
@@ -178,10 +178,10 @@ pub(super) fn compare_quantity(left: QuotaQuantity, right: QuotaQuantity) -> Ord
     reason = "BigUint arithmetic is arbitrary precision"
 )]
 pub(super) fn compare_ratio(
-    left_usage: QuotaQuantity,
-    left_limit: QuotaQuantity,
-    right_usage: QuotaQuantity,
-    right_limit: QuotaQuantity,
+    left_usage: &QuotaQuantity,
+    left_limit: &QuotaQuantity,
+    right_usage: &QuotaQuantity,
+    right_limit: &QuotaQuantity,
 ) -> Ordering {
     let scale = left_usage
         .scale()
@@ -200,7 +200,7 @@ pub(super) fn compare_ratio(
     clippy::arithmetic_side_effects,
     reason = "BigUint arithmetic is arbitrary precision; subtraction and division are guarded"
 )]
-pub(super) fn headroom(usage: QuotaQuantity, limit: QuotaQuantity) -> Option<QuotaHeadroom> {
+pub(super) fn headroom(usage: &QuotaQuantity, limit: &QuotaQuantity) -> Option<QuotaHeadroom> {
     let scale = usage.scale().max(limit.scale());
     let inner_usage = normalize(usage, scale);
     let inner_limit = normalize(limit, scale);
@@ -237,7 +237,7 @@ pub(super) fn headroom(usage: QuotaQuantity, limit: QuotaQuantity) -> Option<Quo
     clippy::arithmetic_side_effects,
     reason = "BigUint arithmetic is arbitrary precision and scale is normalized"
 )]
-fn normalize(quantity: QuotaQuantity, scale: u8) -> BigUint {
+fn normalize(quantity: &QuotaQuantity, scale: u8) -> BigUint {
     BigUint::from(quantity.coefficient())
         * BigUint::from(10_u32).pow(u32::from(scale - quantity.scale()))
 }

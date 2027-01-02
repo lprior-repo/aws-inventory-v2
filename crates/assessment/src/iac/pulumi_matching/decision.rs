@@ -157,22 +157,26 @@ pub(super) fn aws_resource_type_components(resource_type: &str) -> Option<(&str,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+pub(super) struct ScopedIdentity<'a> {
+    pub(super) expected_id: &'a str,
+    pub(super) candidate_id: &'a str,
+    pub(super) expected_account: &'a str,
+    pub(super) candidate_account: &'a str,
+    pub(super) expected_region: &'a str,
+    pub(super) candidate_region: &'a str,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == exact_scoped_identity_spec(
-        expected_id, candidate_id, expected_account, candidate_account, expected_region, candidate_region,
+        identity.expected_id, identity.candidate_id, identity.expected_account,
+        identity.candidate_account, identity.expected_region, identity.candidate_region,
     ),
 ))]
-pub(super) fn exact_scoped_identity(
-    expected_id: &str,
-    candidate_id: &str,
-    expected_account: &str,
-    candidate_account: &str,
-    expected_region: &str,
-    candidate_region: &str,
-) -> bool {
-    exact_id_matches(expected_id, candidate_id)
-        && expected_account == candidate_account
-        && expected_region == candidate_region
+pub(super) fn exact_scoped_identity(identity: &ScopedIdentity<'_>) -> bool {
+    exact_id_matches(identity.expected_id, identity.candidate_id)
+        && identity.expected_account == identity.candidate_account
+        && identity.expected_region == identity.candidate_region
 }
 
 #[cfg_attr(flux, flux::refined_by(code: int))]
@@ -233,13 +237,29 @@ pub(super) fn publish_verified_candidate(
     has_exact_candidate && has_verified_edge
 }
 
+#[cfg_attr(
+    flux,
+    flux::refined_by(id_in_scope: bool, exact_identity_matches: bool, kind_matches: bool, identity_ambiguous: bool, has_verified_edge: bool, inventory_partial: bool)
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy)]
+pub(super) struct CandidateFacts {
+    #[cfg_attr(flux, flux::field(bool[id_in_scope]))]
+    pub(super) id_in_scope: bool,
+    #[cfg_attr(flux, flux::field(bool[exact_identity_matches]))]
+    pub(super) exact_identity_matches: bool,
+    #[cfg_attr(flux, flux::field(bool[kind_matches]))]
+    pub(super) kind_matches: bool,
+    #[cfg_attr(flux, flux::field(bool[identity_ambiguous]))]
+    pub(super) identity_ambiguous: bool,
+    #[cfg_attr(flux, flux::field(bool[has_verified_edge]))]
+    pub(super) has_verified_edge: bool,
+    #[cfg_attr(flux, flux::field(bool[inventory_partial]))]
+    pub(super) inventory_partial: bool,
+}
+
 #[cfg_attr(flux, flux::sig(fn(
-    id_in_scope: bool,
-    exact_identity_matches: bool,
-    kind_matches: bool,
-    identity_ambiguous: bool,
-    has_verified_edge: bool,
-    inventory_partial: bool,
+    facts: CandidateFacts[@id_in_scope, @exact_identity_matches, @kind_matches, @identity_ambiguous, @has_verified_edge, @inventory_partial]
 ) -> CandidateDecision[if identity_ambiguous {
     5
 } else if exact_identity_matches && kind_matches && has_verified_edge {
@@ -256,29 +276,22 @@ pub(super) fn publish_verified_candidate(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(decision => ensures
     decision == resolve_candidate_spec(
-        id_in_scope, exact_identity_matches, kind_matches, identity_ambiguous,
-        has_verified_edge, inventory_partial,
+        facts.id_in_scope, facts.exact_identity_matches, facts.kind_matches, facts.identity_ambiguous,
+        facts.has_verified_edge, facts.inventory_partial,
     ),
 ))]
-pub(super) fn resolve_candidate(
-    id_in_scope: bool,
-    exact_identity_matches: bool,
-    kind_matches: bool,
-    identity_ambiguous: bool,
-    has_verified_edge: bool,
-    inventory_partial: bool,
-) -> CandidateDecision {
-    if identity_ambiguous {
+pub(super) fn resolve_candidate(facts: CandidateFacts) -> CandidateDecision {
+    if facts.identity_ambiguous {
         CandidateDecision::AmbiguousInventoryIdentity
     } else {
-        let has_exact_candidate = exact_identity_matches && kind_matches;
-        if publish_verified_candidate(has_exact_candidate, has_verified_edge) {
+        let has_exact_candidate = facts.exact_identity_matches && facts.kind_matches;
+        if publish_verified_candidate(has_exact_candidate, facts.has_verified_edge) {
             CandidateDecision::Linked
         } else if has_exact_candidate {
             CandidateDecision::UnverifiedEvidence
-        } else if inventory_partial {
+        } else if facts.inventory_partial {
             CandidateDecision::IncompleteInventory
-        } else if id_in_scope {
+        } else if facts.id_in_scope {
             CandidateDecision::TypeMismatch
         } else {
             CandidateDecision::UnknownId

@@ -82,6 +82,27 @@ fn assert_unpriced(classified: &ClassifiedResource<'_>, expected: UnpricedReason
     }
 }
 
+fn assert_policy_metadata(policy: &Policy) {
+    assert!(!policy.eligible_kind.is_empty());
+    assert!(!policy.aws_source.is_empty());
+    assert!(!policy.evidenced_signal.is_empty());
+    assert!(!policy.signal_units.is_empty());
+    assert!(!policy.amount_units.is_empty());
+    assert!(!policy.remediation.is_empty());
+    assert!(policy.lookback_days > 0);
+    assert_eq!(
+        policy.exclusions,
+        [
+            Exclusion::Protection,
+            Exclusion::Retention,
+            Exclusion::Compliance,
+            Exclusion::DisasterRecovery,
+            Exclusion::ReservedHost,
+        ]
+    );
+    assert_eq!(policy.check.policy().check, policy.check);
+}
+
 #[test]
 fn policy_table_has_separate_complete_stable_ids() {
     assert_eq!(POLICY_TABLE.len(), 2);
@@ -91,24 +112,7 @@ fn policy_table_has_separate_complete_stable_ids() {
     );
     assert_eq!(POLICY_TABLE[1].check.as_str(), "wec204.idle_dedicated_host");
     for policy in POLICY_TABLE {
-        assert!(!policy.eligible_kind.is_empty());
-        assert!(!policy.aws_source.is_empty());
-        assert!(!policy.evidenced_signal.is_empty());
-        assert!(!policy.signal_units.is_empty());
-        assert!(!policy.amount_units.is_empty());
-        assert!(!policy.remediation.is_empty());
-        assert!(policy.lookback_days > 0);
-        assert_eq!(
-            policy.exclusions,
-            [
-                Exclusion::Protection,
-                Exclusion::Retention,
-                Exclusion::Compliance,
-                Exclusion::DisasterRecovery,
-                Exclusion::ReservedHost,
-            ]
-        );
-        assert_eq!(policy.check.policy().check, policy.check);
+        assert_policy_metadata(policy);
     }
     assert_eq!(
         POLICY_TABLE[0].aws_source,
@@ -283,9 +287,10 @@ fn deployed_signals_preserve_identity_but_do_not_claim_unbound_savings() {
     );
 }
 
-#[test]
-fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
-    let cases = [
+type MissingFieldCase = (CheckId, Wec204Evidence, NotAssessedReason);
+
+fn missing_reserved_observation_cases() -> [MissingFieldCase; 3] {
+    [
         (
             CheckId::ExpiringReservedCapacity,
             Wec204Evidence {
@@ -316,6 +321,11 @@ fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
             },
             NotAssessedReason::MissingSignal,
         ),
+    ]
+}
+
+fn missing_host_observation_cases() -> [MissingFieldCase; 2] {
+    [
         (
             CheckId::IdleDedicatedHost,
             Wec204Evidence {
@@ -338,6 +348,11 @@ fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
             },
             NotAssessedReason::MissingDependencyScope,
         ),
+    ]
+}
+
+fn missing_host_exception_cases() -> [MissingFieldCase; 3] {
+    [
         (
             CheckId::IdleDedicatedHost,
             Wec204Evidence {
@@ -362,6 +377,11 @@ fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
             },
             NotAssessedReason::MissingDisasterRecoveryExceptionState,
         ),
+    ]
+}
+
+fn missing_reserved_contract_cases() -> [MissingFieldCase; 4] {
+    [
         (
             CheckId::ExpiringReservedCapacity,
             Wec204Evidence {
@@ -394,6 +414,11 @@ fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
             },
             NotAssessedReason::MissingRenewalState,
         ),
+    ]
+}
+
+fn missing_host_assignment_cases() -> [MissingFieldCase; 2] {
+    [
         (
             CheckId::IdleDedicatedHost,
             Wec204Evidence {
@@ -410,8 +435,22 @@ fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
             },
             NotAssessedReason::MissingAssignmentHistory,
         ),
-    ];
-    for (index, (check, evidence, reason)) in cases.into_iter().enumerate() {
+    ]
+}
+
+fn missing_required_field_cases() -> impl Iterator<Item = MissingFieldCase> {
+    missing_reserved_observation_cases()
+        .into_iter()
+        .chain(missing_host_observation_cases())
+        .chain(missing_host_exception_cases())
+        .chain(missing_reserved_contract_cases())
+        .chain(missing_host_assignment_cases())
+}
+
+#[test]
+fn removed_required_fields_are_unknown_with_explicit_unpriced_reasons() {
+    for (index, (check, evidence, reason)) in missing_required_field_cases().into_iter().enumerate()
+    {
         let classified = ClassifiedResource::new(
             b"missing",
             index as u64,
@@ -470,28 +509,26 @@ fn partial_or_invalid_observations_never_become_negative_or_zero() {
     }
 }
 
-#[test]
-fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
-    let positive = reserved();
+fn assert_reserved_counterexamples(positive: &Wec204Evidence) {
     assert_eq!(positive.instance_count, 1);
     assert_eq!(positive.eligible_workload_forecast, Some(0));
     assert_eq!(positive.renewal_planned, Some(false));
     assert_eq!(
-        classify(CheckId::ExpiringReservedCapacity, positive, cfg()),
+        classify(CheckId::ExpiringReservedCapacity, *positive, cfg()),
         Classification::Finding(FindingReason::ExpiringReservedCapacity),
     );
     for near_miss in [
         Wec204Evidence {
             instance_count: 2,
-            ..positive
+            ..*positive
         },
         Wec204Evidence {
             eligible_workload_forecast: Some(1),
-            ..positive
+            ..*positive
         },
         Wec204Evidence {
             renewal_planned: Some(true),
-            ..positive
+            ..*positive
         },
     ] {
         assert_eq!(
@@ -503,14 +540,14 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
         (
             Wec204Evidence {
                 eligible_workload_forecast: None,
-                ..positive
+                ..*positive
             },
             NotAssessedReason::MissingWorkloadForecast,
         ),
         (
             Wec204Evidence {
                 renewal_planned: None,
-                ..positive
+                ..*positive
             },
             NotAssessedReason::MissingRenewalState,
         ),
@@ -520,19 +557,21 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
             Classification::NotAssessed(reason),
         );
     }
-    let positive_host = host();
+}
+
+fn assert_host_signal_boundaries(positive_host: &Wec204Evidence) {
     for (missing, reason) in [
         (
             Wec204Evidence {
                 host_compliance_exception: None,
-                ..positive_host
+                ..*positive_host
             },
             NotAssessedReason::MissingComplianceExceptionState,
         ),
         (
             Wec204Evidence {
                 host_disaster_recovery_exception: None,
-                ..positive_host
+                ..*positive_host
             },
             NotAssessedReason::MissingDisasterRecoveryExceptionState,
         ),
@@ -543,7 +582,7 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
         );
     }
     assert_eq!(
-        classify(CheckId::IdleDedicatedHost, positive_host, cfg()),
+        classify(CheckId::IdleDedicatedHost, *positive_host, cfg()),
         Classification::Finding(FindingReason::IdleDedicatedHost),
     );
     for running in [1, 2, 14, i128::MAX] {
@@ -576,6 +615,12 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         );
     }
+    assert_host_utilization_maximum();
+    assert_host_assignment_history_boundaries();
+    assert_host_utilization_thresholds();
+}
+
+fn assert_host_utilization_maximum() {
     let utilization_only = Wec204Evidence {
         utilization_percent: Some(i128::MAX),
         ..host()
@@ -584,6 +629,28 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
         classify(CheckId::IdleDedicatedHost, utilization_only, cfg()),
         Classification::Finding(FindingReason::IdleDedicatedHost),
     );
+}
+
+fn assert_host_utilization_thresholds() {
+    let threshold = Wec204Evidence {
+        utilization_percent: Some(5),
+        ..host()
+    };
+    assert_eq!(
+        classify(CheckId::IdleDedicatedHost, threshold, cfg()),
+        Classification::Finding(FindingReason::IdleDedicatedHost),
+    );
+    let invalid_utilization_only = Wec204Evidence {
+        utilization_percent: Some(i128::MIN),
+        ..host()
+    };
+    assert_eq!(
+        classify(CheckId::IdleDedicatedHost, invalid_utilization_only, cfg()),
+        Classification::Finding(FindingReason::IdleDedicatedHost),
+    );
+}
+
+fn assert_host_assignment_history_boundaries() {
     for (history_days, expected) in [
         (
             29,
@@ -607,22 +674,9 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
             expected
         );
     }
-    let threshold = Wec204Evidence {
-        utilization_percent: Some(5),
-        ..host()
-    };
-    assert_eq!(
-        classify(CheckId::IdleDedicatedHost, threshold, cfg()),
-        Classification::Finding(FindingReason::IdleDedicatedHost),
-    );
-    let invalid_utilization_only = Wec204Evidence {
-        utilization_percent: Some(i128::MIN),
-        ..host()
-    };
-    assert_eq!(
-        classify(CheckId::IdleDedicatedHost, invalid_utilization_only, cfg()),
-        Classification::Finding(FindingReason::IdleDedicatedHost),
-    );
+}
+
+fn assert_reservation_expiry_boundaries() {
     for days in [0, 30] {
         let evidence = Wec204Evidence {
             end_days_away: Some(days),
@@ -677,6 +731,9 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
         );
     }
+}
+
+fn assert_instance_count_boundaries() {
     for check in [
         CheckId::ExpiringReservedCapacity,
         CheckId::IdleDedicatedHost,
@@ -705,6 +762,14 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
             );
         }
     }
+}
+
+#[test]
+fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
+    assert_reserved_counterexamples(&reserved());
+    assert_host_signal_boundaries(&host());
+    assert_reservation_expiry_boundaries();
+    assert_instance_count_boundaries();
 }
 
 #[test]
@@ -842,45 +907,74 @@ fn adverse_and_forged_price_values_never_publish_savings() {
     }
 }
 
+fn duplicate_publication(
+    subject: &'static [u8],
+    period: u64,
+    check: CheckId,
+    evidence: &Wec204Evidence,
+    reference: u8,
+) -> Publication<'static> {
+    ClassifiedResource::new(
+        subject,
+        period,
+        check,
+        *evidence,
+        EvidenceReference::from_bytes([reference; 32]),
+        cfg(),
+    )
+    .publish()
+}
+
+fn duplicate_reserved(period: u64) -> Publication<'static> {
+    duplicate_publication(
+        b"duplicate",
+        period,
+        CheckId::ExpiringReservedCapacity,
+        &reserved(),
+        7,
+    )
+}
+
+fn assert_reserved_period_publication(publication: &Publication<'_>, period: u64) {
+    let Publication::Unpriced(row) = publication else {
+        panic!("unbound price evidence became a priced publication");
+    };
+    assert_eq!(row.subject(), b"duplicate");
+    assert_eq!(row.period(), period);
+    assert_eq!(row.check(), CheckId::ExpiringReservedCapacity);
+    assert_eq!(
+        row.reason(),
+        UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity)
+    );
+}
+
 #[test]
 fn duplicate_evidence_is_one_item_and_conflicts_publish_nothing() {
-    let valid = ClassifiedResource::new(
-        b"duplicate",
-        60,
-        CheckId::ExpiringReservedCapacity,
-        reserved(),
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    )
-    .publish();
+    let valid = duplicate_reserved(60);
     let accepted = intake_publications(&[valid, valid]).expect("exact retry dedupes");
     assert_eq!(accepted, vec![valid]);
-    let other_reference = ClassifiedResource::new(
+    let other_reference = duplicate_publication(
         b"duplicate",
         60,
         CheckId::ExpiringReservedCapacity,
-        reserved(),
-        EvidenceReference::from_bytes([8; 32]),
-        cfg(),
-    )
-    .publish();
+        &reserved(),
+        8,
+    );
     assert_eq!(
         intake_publications(&[valid, other_reference]),
         Err(IntakeError::ConflictingPublication),
     );
 
-    let missing = ClassifiedResource::new(
+    let missing = duplicate_publication(
         b"duplicate",
         60,
         CheckId::ExpiringReservedCapacity,
-        Wec204Evidence {
+        &Wec204Evidence {
             end_days_away: None,
             ..reserved()
         },
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    )
-    .publish();
+        7,
+    );
     assert_eq!(
         intake_publications(&[valid, missing]),
         Err(IntakeError::ConflictingPublication),
@@ -890,40 +984,15 @@ fn duplicate_evidence_is_one_item_and_conflicts_publish_nothing() {
         vec![valid]
     );
 
-    let other_period = ClassifiedResource::new(
-        b"duplicate",
-        61,
-        CheckId::ExpiringReservedCapacity,
-        reserved(),
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    )
-    .publish();
+    let other_period = duplicate_reserved(61);
     let accepted_periods = intake_publications(&[valid, other_period])
         .expect("distinct observation periods remain distinct");
     assert_eq!(accepted_periods, vec![valid, other_period]);
     for (publication, period) in accepted_periods.iter().zip([60, 61]) {
-        let Publication::Unpriced(row) = publication else {
-            panic!("unbound price evidence became a priced publication");
-        };
-        assert_eq!(row.subject(), b"duplicate");
-        assert_eq!(row.period(), period);
-        assert_eq!(row.check(), CheckId::ExpiringReservedCapacity);
-        assert_eq!(
-            row.reason(),
-            UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity)
-        );
+        assert_reserved_period_publication(publication, period);
     }
 
-    let other_id = ClassifiedResource::new(
-        b"duplicate",
-        60,
-        CheckId::IdleDedicatedHost,
-        host(),
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    )
-    .publish();
+    let other_id = duplicate_publication(b"duplicate", 60, CheckId::IdleDedicatedHost, &host(), 7);
     assert_eq!(
         intake_publications(&[valid, other_id])
             .expect("distinct IDs")
@@ -931,15 +1000,13 @@ fn duplicate_evidence_is_one_item_and_conflicts_publish_nothing() {
         2
     );
 
-    let host = ClassifiedResource::new(
+    let host = duplicate_publication(
         b"duplicate-host",
         62,
         CheckId::IdleDedicatedHost,
-        host(),
-        EvidenceReference::from_bytes([7; 32]),
-        cfg(),
-    )
-    .publish();
+        &host(),
+        7,
+    );
     assert_eq!(
         intake_publications(&[host, host]).expect("host retry dedupes"),
         vec![host]

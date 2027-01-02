@@ -33,15 +33,11 @@ pub(crate) fn project_children(
     let items = selected_items(plan, scope.branch(), request, response)?;
     let mut budget = PageContextBudget::new(ancestry, items.len())?;
     let contexts = contexts_from(
-        plan,
         Rows {
             items: &items,
             offset: 0,
         },
-        request,
-        response,
-        ancestry,
-        scope,
+        &PageSources::new(plan, request, response, ancestry, scope),
         &mut budget,
     )?;
     let region = routing::request_region(plan, scope.region(), context.home, scope.branch())?;
@@ -54,15 +50,17 @@ pub(crate) fn project_children(
             .zip(&contexts)
             .map(|(row, item_ancestry)| {
                 page_rows::observation(
-                    catalog,
-                    record::IdentityContext {
-                        account: context.account,
-                        region: &region,
+                    page_rows::IdentityScope {
+                        catalog,
+                        identity_context: record::IdentityContext {
+                            account: context.account,
+                            region: &region,
+                        },
+                        plan,
+                        region: scope.region(),
+                        request,
                     },
-                    plan,
-                    scope.region(),
                     row.clone(),
-                    request,
                     item_ancestry,
                 )
             })
@@ -99,13 +97,15 @@ pub(crate) fn projected_references(
         scope.branch(),
     )?;
     Ok(page_rows::references(
-        catalog,
-        context.parent_plan,
-        &region,
+        &page_rows::ReferenceScope {
+            catalog,
+            plan: context.parent_plan,
+            home: &region,
+            request,
+            parent: scope.parent(),
+        },
         &items,
         observations,
-        request,
-        scope.parent(),
     )?)
 }
 

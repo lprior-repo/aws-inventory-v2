@@ -253,13 +253,16 @@ async fn read_request(
         bytes.extend_from_slice(buffer.get(..read).ok_or("read bound")?);
         if let Some(header_end) = bytes.windows(4).position(|value| value == b"\r\n\r\n") {
             let head = std::str::from_utf8(bytes.get(..header_end).ok_or("header bound")?)?;
-            let length = head
+            let content_length = head
                 .lines()
                 .filter_map(|line| line.split_once(':'))
                 .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
                 .map(|(_, value)| value.trim().parse::<usize>())
-                .transpose()?
-                .unwrap_or(0);
+                .transpose()?;
+            let length = match content_length {
+                Some(length) => length,
+                None => 0,
+            };
             if bytes.len() >= header_end.saturating_add(4).saturating_add(length) {
                 return Ok(String::from_utf8(bytes)?);
             }

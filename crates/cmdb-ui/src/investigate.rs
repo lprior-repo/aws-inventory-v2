@@ -109,6 +109,14 @@ pub struct InvestigationPanel {
     hover: Option<usize>,
 }
 
+fn loaded_status(state: PanelState, record: &InvestigationRecord) -> &'static str {
+    match (state, record.fields.unavailable_reason()) {
+        (PanelState::Ready, None) => "Record ready",
+        (PanelState::Ready, Some(_)) => "Record ready · field IDs only",
+        _ => "Metadata ready · value too large",
+    }
+}
+
 fn should_reload_resource(
     current: &Option<GraphNode>,
     next: &Option<GraphNode>,
@@ -203,37 +211,7 @@ impl InvestigationPanel {
             if !event.applies_to(self.generation) {
                 continue;
             }
-            match event {
-                ReaderEvent::Cleared { .. } => {
-                    self.state = PanelState::Empty;
-                    self.record = None;
-                }
-                ReaderEvent::Loaded { record, .. } => {
-                    self.set_loaded_state(record.value.is_some());
-                    let status = match (self.state, record.fields.unavailable_reason()) {
-                        (PanelState::Ready, None) => "Record ready",
-                        (PanelState::Ready, Some(_)) => "Record ready · field IDs only",
-                        _ => "Metadata ready · value too large",
-                    };
-                    self.record = Some(record);
-                    self.set_record_status(cx, status, status_role(self.state));
-                    self.refresh_comparison();
-                    self.rebuild_rows();
-                }
-                ReaderEvent::Missing { .. } => {
-                    self.state = PanelState::Missing;
-                    self.record = None;
-                    self.rows.clear();
-                    self.set_record_status(cx, "Record not found", status_role(self.state));
-                }
-                ReaderEvent::Failed { error, .. } => {
-                    self.read_failed(cx, error);
-                }
-                ReaderEvent::Stopped { error } => {
-                    self.reader = None;
-                    self.read_failed(cx, error);
-                }
-            }
+            self.apply_event(cx, event);
         }
         if stopped {
             self.reader = None;
@@ -243,6 +221,36 @@ impl InvestigationPanel {
         }
         self.sync_labels(cx);
         self.view.redraw(cx);
+    }
+
+    fn apply_event(&mut self, cx: &mut Cx, event: ReaderEvent) {
+        match event {
+            ReaderEvent::Cleared { .. } => {
+                self.state = PanelState::Empty;
+                self.record = None;
+            }
+            ReaderEvent::Loaded { record, .. } => {
+                self.set_loaded_state(record.value.is_some());
+                let status = loaded_status(self.state, &record);
+                self.record = Some(record);
+                self.set_record_status(cx, status, status_role(self.state));
+                self.refresh_comparison();
+                self.rebuild_rows();
+            }
+            ReaderEvent::Missing { .. } => {
+                self.state = PanelState::Missing;
+                self.record = None;
+                self.rows.clear();
+                self.set_record_status(cx, "Record not found", status_role(self.state));
+            }
+            ReaderEvent::Failed { error, .. } => {
+                self.read_failed(cx, error);
+            }
+            ReaderEvent::Stopped { error } => {
+                self.reader = None;
+                self.read_failed(cx, error);
+            }
+        }
     }
 
     pub fn copy_selected_value(&self, cx: &mut Cx) -> bool {
@@ -767,25 +775,8 @@ impl InvestigationPanel {
         let mut clicked = None;
         let row_state = (self.hover, self.pressed);
         for (index, item) in list.items_with_actions(actions) {
-            if item.button(cx, ids!(expand)).clicked(actions) {
-                clicked = Some((index, true));
-            }
-            let head = item.view(cx, ids!(row_head));
-            if head.finger_hover_in(actions).is_some() && self.hover != Some(index) {
-                self.hover = Some(index);
-            }
-            if head.finger_hover_out(actions).is_some() && self.hover == Some(index) {
-                self.hover = None;
-            }
-            if let Some(down) = head.finger_down(actions)
-                && down.device.is_primary_hit()
-            {
-                self.pressed = Some(index);
-            }
-            if let Some(up) = head.finger_up(actions) {
-                let hit = up.is_over && up.device.is_primary_hit() && self.pressed == Some(index);
-                self.pressed = None;
-                clicked = hit.then_some((index, false)).or(clicked);
+            if let Some(action) = self.track_tree_row(cx, actions, &item, index) {
+                clicked = Some(action);
             }
         }
         let Some((index, toggle)) = clicked else {
@@ -794,8 +785,49 @@ impl InvestigationPanel {
             }
             return;
         };
-        let Some(row) = self.rows.get(index).filter(|row| !row.path.is_empty()) else {
+        if !self.select_tree_row(index, toggle) {
             return;
+        }
+        self.rebuild_rows();
+        self.sync_labels(cx);
+        self.view.redraw(cx);
+    }
+
+    fn track_tree_row(
+        &mut self,
+        cx: &mut Cx,
+        actions: &Actions,
+        item: &makepad_widgets::WidgetRef,
+        index: usize,
+    ) -> Option<(usize, bool)> {
+        let clicked = item
+            .button(cx, ids!(expand))
+            .clicked(actions)
+            .then_some((index, true));
+        let head = item.view(cx, ids!(row_head));
+        if head.finger_hover_in(actions).is_some() && self.hover != Some(index) {
+            self.hover = Some(index);
+        }
+        if head.finger_hover_out(actions).is_some() && self.hover == Some(index) {
+            self.hover = None;
+        }
+        if head
+            .finger_down(actions)
+            .is_some_and(|down| down.device.is_primary_hit())
+        {
+            self.pressed = Some(index);
+        }
+        let Some(up) = head.finger_up(actions) else {
+            return clicked;
+        };
+        let hit = up.is_over && up.device.is_primary_hit() && self.pressed == Some(index);
+        self.pressed = None;
+        hit.then_some((index, false)).or(clicked)
+    }
+
+    fn select_tree_row(&mut self, index: usize, toggle: bool) -> bool {
+        let Some(row) = self.rows.get(index).filter(|row| !row.path.is_empty()) else {
+            return false;
         };
         if toggle && row.expandable {
             if !self.expanded.insert(row.path.clone()) {
@@ -804,9 +836,7 @@ impl InvestigationPanel {
         } else {
             self.selected_path.clone_from(&row.path);
         }
-        self.rebuild_rows();
-        self.sync_labels(cx);
-        self.view.redraw(cx);
+        true
     }
 
     fn draw_empty_tree(&mut self, cx: &mut Cx2d, list: &mut PortalList) {

@@ -143,6 +143,7 @@ pub(super) fn read_bounded(path: &Path, limit: u64) -> SuiteResult<Vec<u8>> {
 
 pub(super) fn fingerprint(path: &Path) -> SuiteResult<String> {
     const BUFFER_SIZE: usize = 65_536;
+    const MAX_FINGERPRINT_BYTES: usize = 1_073_741_824;
     let file = std::fs::File::open(path)?;
     if file.metadata()?.len() > 1_073_741_824 {
         return Err("fingerprint input exceeds 1 GiB".into());
@@ -152,8 +153,8 @@ pub(super) fn fingerprint(path: &Path) -> SuiteResult<String> {
     let mut buffer = Vec::new();
     buffer.try_reserve_exact(BUFFER_SIZE)?;
     buffer.resize(BUFFER_SIZE, 0_u8);
-    let mut remaining = 1_073_741_824usize;
-    loop {
+    let mut remaining = MAX_FINGERPRINT_BYTES;
+    for _ in 0..=MAX_FINGERPRINT_BYTES {
         let count = reader.read(&mut buffer)?;
         if count == 0 {
             return Ok(base16ct::lower::encode_string(&hash.finalize()));
@@ -167,6 +168,7 @@ pub(super) fn fingerprint(path: &Path) -> SuiteResult<String> {
                 .ok_or("fingerprint read exceeds buffer")?,
         );
     }
+    Err("fingerprint input grew beyond limit".into())
 }
 
 pub(super) fn environment() -> Environment {

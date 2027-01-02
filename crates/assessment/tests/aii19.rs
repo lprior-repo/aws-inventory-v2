@@ -33,7 +33,7 @@ use inventory_assessment::iac::pulumi_ingest::{PulumiArtifactEvidence, PulumiExp
 use inventory_assessment::iac::pulumi_matching::PulumiProviderScope;
 use inventory_assessment::iac::terraform_coverage::StateFileEvidence;
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
-use inventory_assessment::snapshot::s05::{Endpoint, EndpointEvidence, Reference};
+use inventory_assessment::snapshot::s05::{Endpoint, EndpointEvidence, Reference, ReferenceScope};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Observation, Region, ScopeOutcome};
 use inventory_core::record::{Exclusions, ValueRef};
@@ -136,9 +136,7 @@ fn with_scoped_graph<R>(
     let source = Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", "owner")?;
     let target = Endpoint::new("123456789012", "us-east-1", "aws::s3::Bucket", "bucket-1")?;
     let reference = Reference::new(
-        target.account(),
-        target.region(),
-        target.kind(),
+        &ReferenceScope::new(target.account(), target.region(), target.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         target.id(),

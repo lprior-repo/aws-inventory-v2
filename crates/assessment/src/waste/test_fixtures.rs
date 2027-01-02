@@ -32,31 +32,31 @@ pub(crate) fn finding_with_reference(
     period: u64,
 ) -> Result<Finding, FactError> {
     let scope = b"aws/123456789012";
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope)?,
-        if basis == AmountBasis::Absent {
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+        coverage_class: if basis == AmountBasis::Absent {
             CoverageClass::NoCoverage
         } else {
             CoverageClass::Fresh
         },
-        if basis == AmountBasis::Absent {
+        reason_code: if basis == AmountBasis::Absent {
             ReasonCode::FieldAbsent
         } else {
             ReasonCode::None
         },
-        1_735_689_600_000,
-        1000,
-        basis,
-    )?;
-    Finding::new(
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: basis,
+    })?;
+    Finding::new(&crate::evidence::fact::FindingInput {
         rule_id,
         rule_version,
-        subject.as_bytes(),
-        source,
+        subject_key: subject.as_bytes(),
+        evidence_source: source,
         evidence_reference,
         period,
         envelope,
-    )
+    })
 }
 
 pub(crate) fn safe_report_with_consent<'view, 'data>(

@@ -63,13 +63,13 @@ fn fill(cap: usize, pages: &Vec<usize>) -> (held: usize)
 {
     let mut held: usize = 0;
     let mut index: usize = 0;
-    while index < pages.len()
+    while let Some(page) = pages.get(index)
         invariant
             held <= cap,
             index <= pages.len(),
         decreases pages.len() - index,
     {
-        let granted = admit(held, pages[index], cap);
+        let granted = admit(held, *page, cap);
         held = held + granted;
         index += 1;
     }

@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 
 verus! {
@@ -18,15 +19,21 @@ fn step(used: usize, bytes: usize) -> (out: (usize, u8))
     }
 }
 
-#[verifier::external_body]
+}
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
 fn main() {
     let table = [0, 1, CAP - 1, CAP, CAP + 1, usize::MAX];
     for (a, first_bytes) in table.into_iter().enumerate() {
         for (b, second_bytes) in table.into_iter().enumerate() {
             let (u1, r1) = step(0, first_bytes);
             let (u2, r2) = step(u1, second_bytes);
-            println!("{a},{b},{u1},{r1},{u2},{r2}");
+            emit(format_args!("{a},{b},{u1},{r1},{u2},{r2}"));
         }
     }
-}
 }

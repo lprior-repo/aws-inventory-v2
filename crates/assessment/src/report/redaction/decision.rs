@@ -179,6 +179,8 @@ impl RedactionCategory {
     }
 }
 
+const CATEGORY_BITS: [u8; 3] = [ACCOUNT_BIT, RESOURCE_BIT, CONTACT_BIT];
+
 #[derive(Clone, Copy, Debug)]
 pub struct AppliedCategoryIter {
     mask: u8,
@@ -189,23 +191,26 @@ impl Iterator for AppliedCategoryIter {
     type Item = RedactionCategory;
 
     fn next(&mut self) -> Option<Self::Item> {
-        while self.next <= CONTACT_BIT {
-            let bit = self.next;
-            self.next = if bit < CONTACT_BIT {
-                bit.checked_mul(2)?
-            } else {
-                CONTACT_BIT.checked_add(1)?
-            };
-            if contains_category(self.mask, bit) {
-                return match bit {
-                    ACCOUNT_BIT => Some(RedactionCategory::AccountIdentifier),
-                    RESOURCE_BIT => Some(RedactionCategory::ResourceIdentifier),
-                    CONTACT_BIT => Some(RedactionCategory::ContactInformation),
-                    _ => None,
-                };
-            }
+        let start = self.next;
+        let selected = CATEGORY_BITS
+            .into_iter()
+            .filter(|candidate| *candidate >= start)
+            .find(|candidate| contains_category(self.mask, *candidate));
+        let Some(bit) = selected else {
+            self.next = CONTACT_BIT.checked_add(1)?;
+            return None;
+        };
+        self.next = if bit < CONTACT_BIT {
+            bit.checked_mul(2)?
+        } else {
+            CONTACT_BIT.checked_add(1)?
+        };
+        match bit {
+            ACCOUNT_BIT => Some(RedactionCategory::AccountIdentifier),
+            RESOURCE_BIT => Some(RedactionCategory::ResourceIdentifier),
+            CONTACT_BIT => Some(RedactionCategory::ContactInformation),
+            _ => None,
         }
-        None
     }
 }
 

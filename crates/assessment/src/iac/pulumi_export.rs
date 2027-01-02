@@ -237,8 +237,7 @@ impl PulumiExport {
                 ==> #[trigger] resources@[i].urn.source_key() != wanted@,
             decreases resources@.len() - index as int,
         ))]
-        while index < resources.len() {
-            let resource = resources.get(index)?;
+        while let Some(resource) = resources.get(index) {
             if resource.urn.key() == wanted {
                 return Some(resource);
             }
@@ -291,7 +290,7 @@ struct StackParts<'a> {
 }
 
 impl StackParts<'_> {
-    fn same_stack(self, other: Self) -> bool {
+    fn same_stack(&self, other: &StackParts<'_>) -> bool {
         self.stack == other.stack && self.project == other.project
     }
 }
@@ -307,6 +306,7 @@ struct ParsedResource<'a> {
     decoded_source: Ghost<(&'a Value, DecodedResourceFields<'a>)>,
 }
 
+#[derive(Clone, Copy)]
 #[cfg_attr(inventory_verus, verus_verify)]
 struct DecodedResourceFields<'a> {
     urn: Option<&'a Value>,
@@ -319,6 +319,13 @@ struct DecodedResourceFields<'a> {
     pending: Option<&'a Value>,
     init_errors: Option<&'a Value>,
     inputs: Option<&'a Value>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+struct DecodedRow<'a> {
+    entry: &'a Value,
+    object: &'a Map<String, Value>,
+    fields: DecodedResourceFields<'a>,
 }
 
 #[cfg(inventory_verus)]
@@ -719,98 +726,10 @@ pub(super) fn parse_pulumi_export_value(value: &Value) -> Result<PulumiExport, P
         .get("version")
         .and_then(Value::as_i64)
         .ok_or(PulumiError::MalformedExport)?;
-    let (
-        deployment_is_object,
-        deployment_is_null,
-        resources_is_array,
-        resources_are_omitted,
-        manifest_present,
-        manifest_valid,
-        metadata_is_valid,
-        has_pending_operations,
-        has_integrity_error,
-    ) = {
-        let deployment_value = root.get("deployment");
-        let deployment = deployment_value.and_then(Value::as_object);
-        let deployment_is_null = deployment_value.is_some_and(Value::is_null);
-        let resource_field = deployment.and_then(|object| object.get("resources"));
-        let manifest = deployment.and_then(|object| object.get("manifest"));
-        let manifest_present = manifest.is_some();
-        let manifest_is_valid = manifest
-            .and_then(Value::as_object)
-            .is_some_and(|inner_manifest| {
-                inner_manifest
-                    .get("time")
-                    .and_then(Value::as_str)
-                    .is_some_and(valid_manifest_time)
-                    && inner_manifest
-                        .get("magic")
-                        .and_then(Value::as_str)
-                        .is_some()
-                    && inner_manifest
-                        .get("version")
-                        .and_then(Value::as_str)
-                        .is_some_and(|item_version| !item_version.is_empty())
-            });
-        let metadata = deployment.and_then(|object| object.get("metadata"));
-        let metadata_is_valid = decision::metadata_admitted(
-            metadata.is_some(),
-            metadata.is_some_and(Value::is_object),
-            metadata.is_some_and(Value::is_null),
-        );
-        let has_pending_operations = deployment
-            .and_then(|object| object.get("pending_operations"))
-            .is_some_and(|operations| match operations.as_array() {
-                Some(present_operations) => !present_operations.is_empty(),
-                None => true,
-            });
-        let has_integrity_error = metadata
-            .and_then(Value::as_object)
-            .and_then(|item_metadata| item_metadata.get("integrity_error"))
-            .is_some_and(|error| !error.is_null());
-        (
-            deployment.is_some(),
-            deployment_is_null,
-            resource_field.and_then(Value::as_array).is_some(),
-            resource_field.is_none(),
-            manifest_present,
-            manifest_is_valid,
-            metadata_is_valid,
-            has_pending_operations,
-            has_integrity_error,
-        )
-    };
-    if !metadata_is_valid {
-        return Err(PulumiError::MalformedExport);
-    }
-    if has_pending_operations || has_integrity_error {
-        return Err(PulumiError::IncompleteExport);
-    }
-    let manifest_admitted = decision::manifest_admitted(manifest_present, manifest_valid);
-    if manifest_present && !manifest_admitted {
-        return Err(PulumiError::MalformedExport);
-    }
-    let version_ok = decision::version_supported(version);
-    let resources_admitted =
-        decision::resources_admitted(resources_is_array, manifest_admitted, resources_are_omitted);
-    let deployment_admitted = decision::deployment_admitted(
-        root.contains_key("deployment"),
-        deployment_is_object,
-        deployment_is_null,
-    );
-    if !version_ok {
-        return Err(PulumiError::UnsupportedVersion(version));
-    }
-    if !decision::export_schema_admitted(
-        version_ok,
-        deployment_admitted,
-        deployment_is_null,
-        resources_admitted,
-    ) {
-        return Err(PulumiError::MissingResources);
-    }
+    let facts = deployment_facts(root);
+    validate_export_header(root, version, &facts)?;
     validate_deployment_features(root, version)?;
-    if deployment_is_null {
+    if facts.deployment_is_null {
         return Ok(empty_export());
     }
     let resources_array = root
@@ -818,13 +737,117 @@ pub(super) fn parse_pulumi_export_value(value: &Value) -> Result<PulumiExport, P
         .and_then(Value::as_object)
         .and_then(|deployment| deployment.get("resources"));
     let Some(Value::Array(array_resources_array)) = resources_array else {
-        return if resources_are_omitted {
+        return if facts.resources_are_omitted {
             Ok(empty_export())
         } else {
             Err(PulumiError::MissingResources)
         };
     };
     parse_decoded_resources(array_resources_array)
+}
+
+#[derive(Clone, Copy)]
+struct DeploymentFacts {
+    deployment_is_object: bool,
+    deployment_is_null: bool,
+    resources_is_array: bool,
+    resources_are_omitted: bool,
+    manifest_present: bool,
+    manifest_valid: bool,
+    metadata_is_valid: bool,
+    has_pending_operations: bool,
+    has_integrity_error: bool,
+}
+
+fn deployment_facts(root: &Map<String, Value>) -> DeploymentFacts {
+    let deployment_value = root.get("deployment");
+    let deployment = deployment_value.and_then(Value::as_object);
+    let resource_field = deployment.and_then(|object| object.get("resources"));
+    let manifest = deployment.and_then(|object| object.get("manifest"));
+    let metadata = deployment.and_then(|object| object.get("metadata"));
+    DeploymentFacts {
+        deployment_is_object: deployment.is_some(),
+        deployment_is_null: deployment_value.is_some_and(Value::is_null),
+        resources_is_array: resource_field.and_then(Value::as_array).is_some(),
+        resources_are_omitted: resource_field.is_none(),
+        manifest_present: manifest.is_some(),
+        manifest_valid: manifest_admitted_shape(manifest),
+        metadata_is_valid: decision::metadata_admitted(
+            metadata.is_some(),
+            metadata.is_some_and(Value::is_object),
+            metadata.is_some_and(Value::is_null),
+        ),
+        has_pending_operations: deployment
+            .and_then(|object| object.get("pending_operations"))
+            .is_some_and(|operations| match operations.as_array() {
+                Some(present_operations) => !present_operations.is_empty(),
+                None => true,
+            }),
+        has_integrity_error: metadata
+            .and_then(Value::as_object)
+            .and_then(|item_metadata| item_metadata.get("integrity_error"))
+            .is_some_and(|error| !error.is_null()),
+    }
+}
+
+fn manifest_admitted_shape(manifest: Option<&Value>) -> bool {
+    manifest
+        .and_then(Value::as_object)
+        .is_some_and(|inner_manifest| {
+            inner_manifest
+                .get("time")
+                .and_then(Value::as_str)
+                .is_some_and(valid_manifest_time)
+                && inner_manifest
+                    .get("magic")
+                    .and_then(Value::as_str)
+                    .is_some()
+                && inner_manifest
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .is_some_and(|item_version| !item_version.is_empty())
+        })
+}
+
+fn validate_export_header(
+    root: &Map<String, Value>,
+    version: i64,
+    facts: &DeploymentFacts,
+) -> Result<(), PulumiError> {
+    if !facts.metadata_is_valid {
+        return Err(PulumiError::MalformedExport);
+    }
+    if facts.has_pending_operations || facts.has_integrity_error {
+        return Err(PulumiError::IncompleteExport);
+    }
+    let manifest_admitted =
+        decision::manifest_admitted(facts.manifest_present, facts.manifest_valid);
+    if facts.manifest_present && !manifest_admitted {
+        return Err(PulumiError::MalformedExport);
+    }
+    let version_ok = decision::version_supported(version);
+    let resources_admitted = decision::resources_admitted(
+        facts.resources_is_array,
+        manifest_admitted,
+        facts.resources_are_omitted,
+    );
+    let deployment_admitted = decision::deployment_admitted(
+        root.contains_key("deployment"),
+        facts.deployment_is_object,
+        facts.deployment_is_null,
+    );
+    if !version_ok {
+        return Err(PulumiError::UnsupportedVersion(version));
+    }
+    if !decision::export_schema_admitted(
+        version_ok,
+        deployment_admitted,
+        facts.deployment_is_null,
+        resources_admitted,
+    ) {
+        return Err(PulumiError::MissingResources);
+    }
+    Ok(())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1106,15 +1129,12 @@ fn parse_source_rows(resources_array: &[Value]) -> ParsedSourceRows<'_> {
             decoded_prefix(resources_array@, resources@),
         decreases resources_array@.len() - index as int,
     ))]
-    while index < resources_array.len() {
+    while let Some(entry) = resources_array.get(index) {
         #[cfg(inventory_verus)]
         proof! {
             assert(exists |prefix: Seq<ParsedResource>| prefix.len() == index
                 && #[trigger] decoded_prefix(resources_array@, prefix));
         }
-        let Some(entry) = resources_array.get(index) else {
-            return ParsedSourceRows::RowError(index, PulumiError::InvalidResource);
-        };
         #[cfg(inventory_verus)]
         proof! { assert(*entry == resources_array@[index as int]); }
         let parsed = parse_resource(
@@ -1188,7 +1208,7 @@ fn publish_source_rows(source: &ParsedSourceRows<'_>) -> Result<PulumiExport, Pu
         ParsedSourceRows::Decoded(_, _, Err(error)) => Err(*error),
         ParsedSourceRows::Decoded(rows, stack, Ok(graph)) => {
             graph.certify(rows)?;
-            let result = publish_resource_rows(rows, *stack);
+            let result = publish_resource_rows(rows, stack);
             #[cfg(inventory_verus)]
             proof! { publication_outcome_matches_validated_keys(rows@, *stack, result); }
             result
@@ -1199,11 +1219,11 @@ fn publish_source_rows(source: &ParsedSourceRows<'_>) -> Result<PulumiExport, Pu
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result =>
     requires rows@.len() <= 100_000,
-    ensures source_publication(rows@, stack_parts, result),
+    ensures source_publication(rows@, *stack_parts, result),
 ))]
 fn publish_resource_rows(
     rows: &[ParsedResource<'_>],
-    stack_parts: Option<StackParts<'_>>,
+    stack_parts: &Option<StackParts<'_>>,
 ) -> Result<PulumiExport, PulumiError> {
     if rows.is_empty() && stack_parts.is_none() {
         return Ok(empty_export());
@@ -1238,7 +1258,7 @@ fn publish_resource_rows(
     (result is Err) ==> result->Err_0 == PulumiError::ExportTooComplex,
     (result is Ok) ==> result->Ok_0.0@ == parts.stack@ + "::"@ + parts.project@,
 ))]
-fn stack_identity(parts: StackParts<'_>) -> Result<StackIdentity, PulumiError> {
+fn stack_identity(parts: &StackParts<'_>) -> Result<StackIdentity, PulumiError> {
     let size = parts
         .stack
         .len()
@@ -1267,10 +1287,7 @@ fn count_live_rows(rows: &[ParsedResource<'_>]) -> usize {
             count == live_indices(rows@, index as int).len(),
         decreases rows@.len() - index as int,
     ))]
-    while index < rows.len() {
-        let Some(row) = rows.get(index) else {
-            break;
-        };
+    while let Some(row) = rows.get(index) {
         #[cfg(inventory_verus)]
         proof! {
             assert(live_indices(rows@, index as int + 1) == if row.deleting {
@@ -1307,28 +1324,26 @@ fn project_live_rows(
             projects_live_prefix(rows@, index as int, declarations@),
         decreases rows@.len() - index as int,
     ))]
-    while index < rows.len() {
-        let Some(row) = rows.get(index) else {
-            break;
-        };
-        if !row.deleting {
-            let resource = match own_resource(row) {
-                Ok(resource) => resource,
-                Err(error) => {
-                    #[cfg(inventory_verus)]
-                    proof! { assert(rows@[index as int] == *row); }
-                    return Err(error);
-                }
-            };
-            #[cfg(inventory_verus)]
-            proof! {
-                extend_live_projection(rows@, index as int, declarations@, declarations@.push(resource));
-            }
-            declarations.push(resource);
-        } else {
+    while let Some(row) = rows.get(index) {
+        if row.deleting {
             #[cfg(inventory_verus)]
             proof! { extend_live_projection(rows@, index as int, declarations@, declarations@); }
+            index = index.saturating_add(1);
+            continue;
         }
+        let resource = match own_resource(row) {
+            Ok(resource) => resource,
+            Err(error) => {
+                #[cfg(inventory_verus)]
+                proof! { assert(rows@[index as int] == *row); }
+                return Err(error);
+            }
+        };
+        #[cfg(inventory_verus)]
+        proof! {
+            extend_live_projection(rows@, index as int, declarations@, declarations@.push(resource));
+        }
+        declarations.push(resource);
         index = index.saturating_add(1);
     }
     Ok(declarations)
@@ -1458,9 +1473,7 @@ fn valid_manifest_fraction_and_zone(bytes: &[u8], mut position: usize) -> bool {
     if bytes.get(position) == Some(&b'.') {
         position = position.saturating_add(1);
         let fraction_start = position;
-        while bytes.get(position).is_some_and(u8::is_ascii_digit) {
-            position = position.saturating_add(1);
-        }
+        position = manifest_fraction_end(bytes, position);
         if position == fraction_start {
             return false;
         }
@@ -1481,6 +1494,19 @@ fn valid_manifest_fraction_and_zone(bytes: &[u8], mut position: usize) -> bool {
         }
         _ => false,
     }
+}
+
+fn manifest_fraction_end(bytes: &[u8], mut position: usize) -> usize {
+    let Some(remaining) = bytes.get(position..) else {
+        return position;
+    };
+    for &byte in remaining {
+        if !byte.is_ascii_digit() {
+            break;
+        }
+        position = position.saturating_add(1);
+    }
+    position
 }
 
 #[derive(Clone, Copy)]
@@ -1610,7 +1636,7 @@ impl<'a> RowEvidence<'a> {
             .and_then(Value::as_str)
             .and_then(urn_head)
             .ok_or(PulumiError::InvalidUrn)?;
-        if !identity.same_stack(parent_stack) {
+        if !identity.same_stack(&parent_stack) {
             return Err(PulumiError::InconsistentStack);
         }
         require_live_parent(self.find_row(parent)?)
@@ -1621,13 +1647,17 @@ impl<'a> RowEvidence<'a> {
         rows: &'a [Value],
         mut position: usize,
     ) -> Result<ResolvedParent<'a>, PulumiError> {
-        let mut parent_type = loop {
+        let mut parent_type = None;
+        for _ in 0..=rows.len() {
             let state = self
                 .types
                 .get_mut(position)
                 .ok_or(PulumiError::InvalidUrn)?;
             match *state {
-                ParentType::Resolved(parent) => break Some(parent),
+                ParentType::Resolved(parent) => {
+                    parent_type = Some(parent);
+                    break;
+                }
                 ParentType::Visiting => return Err(PulumiError::InvalidUrn),
                 ParentType::Unresolved => *state = ParentType::Visiting,
             }
@@ -1637,10 +1667,10 @@ impl<'a> RowEvidence<'a> {
             self.path.push(position);
             let row = rows.get(position).ok_or(PulumiError::InvalidUrn)?;
             let Some(parent) = parse_parent_field(row.get("parent"))? else {
-                break None;
+                break;
             };
             position = self.required_parent_index(parent, row.get("urn"))?;
-        };
+        }
         while let Some(present_position) = self.path.pop() {
             let object = rows
                 .get(present_position)
@@ -1648,7 +1678,7 @@ impl<'a> RowEvidence<'a> {
                 .ok_or(PulumiError::InvalidResource)?;
             let custom = object.get("custom");
             let (_, _, _, qualified) =
-                parse_row_identity(object.get("urn"), object.get("type"), custom, parent_type)?;
+                parse_row_identity(object.get("urn"), object.get("type"), custom, &parent_type)?;
             let resolved = if parent_type.is_none()
                 && qualified == STACK_ROOT_TYPE
                 && !matches!(custom, Some(Value::Bool(true)))
@@ -1725,23 +1755,25 @@ impl<'a> RowEvidence<'a> {
             .retired_providers
             .partition_point(|entry| entry.key < key);
         let mut offset = start;
-        let matched = loop {
+        let mut matched = None;
+        for _ in start..self.retired_providers.len() {
             let Some(entry) = self
                 .retired_providers
                 .get(offset)
                 .filter(|entry| entry.key == key)
             else {
-                break None;
+                break;
             };
             let Some(position) = entry.position else {
-                break None;
+                break;
             };
             let row = rows.get(position).ok_or(PulumiError::InvalidResource)?;
             if self.provider_type_matches(rows, row, position, reference)? {
-                break Some(position);
+                matched = Some(position);
+                break;
             }
             offset = offset.saturating_add(1);
-        };
+        }
         if offset != start {
             let first = self
                 .retired_providers
@@ -1896,32 +1928,43 @@ fn parse_resource<'a>(
         init_errors: object.get("initErrors"),
         inputs: object.get("inputs"),
     };
-    admit_decoded_row(entry, object, fields, position, stack_parts, rows, evidence)
+    admit_decoded_row(
+        &DecodedRow {
+            entry,
+            object,
+            fields,
+        },
+        position,
+        stack_parts,
+        rows,
+        evidence,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result is Ok ==> result->Ok_0.decoded_source@ == (_entry, fields)
+    result is Ok ==> result->Ok_0.decoded_source@ == (row.entry, row.fields)
         && result->Ok_0.retains_decoded_fields(),
-    !decoded_field_shape_admitted(fields) ==> result is Err,
-    match row_status(fields.delete, fields.pending, fields.init_errors) {
+    !decoded_field_shape_admitted(row.fields) ==> result is Err,
+    match row_status(row.fields.delete, row.fields.pending, row.fields.init_errors) {
         Err(error) => result == Err(error),
-        Ok(_) => if !input_map_shape(fields.inputs) {
+        Ok(_) => if !input_map_shape(row.fields.inputs) {
             result == Err(PulumiError::InvalidResource)
         } else {
-            decoded_parent(fields.parent) is Err ==> result == Err(PulumiError::InvalidUrn)
+            decoded_parent(row.fields.parent) is Err ==> result == Err(PulumiError::InvalidUrn)
         },
     },
 ))]
 fn admit_decoded_row<'a>(
-    _entry: &'a Value,
-    object: &'a Map<String, Value>,
-    fields: DecodedResourceFields<'a>,
+    row: &DecodedRow<'a>,
     position: usize,
     stack_parts: &mut Option<StackParts<'a>>,
     rows: &'a [Value],
     evidence: &mut RowEvidence<'a>,
 ) -> Result<ParsedResource<'a>, PulumiError> {
+    let _entry = row.entry;
+    let object = row.object;
+    let fields = row.fields;
     let deleting = parse_row_status(fields.delete, fields.pending, fields.init_errors)?;
     validate_input_map(fields.inputs)?;
     let parent = match parse_parent_field(fields.parent)? {
@@ -1932,16 +1975,20 @@ fn admit_decoded_row<'a>(
         Some(present_position) => Some(evidence.resolve(rows, present_position)?),
         None => None,
     };
-    let (urn, resource_type, identity, _) =
-        parse_row_identity(fields.urn, fields.resource_type, fields.custom, parent_type)?;
-    let same_stack = stack_parts.is_some_and(|expected| expected.same_stack(identity));
+    let (urn, resource_type, identity, _) = parse_row_identity(
+        fields.urn,
+        fields.resource_type,
+        fields.custom,
+        &parent_type,
+    )?;
+    let same_stack = stack_parts.is_some_and(|expected| expected.same_stack(&identity));
     if !decision::stack_identity_admitted(stack_parts.is_some(), same_stack) {
         return Err(PulumiError::InconsistentStack);
     }
     let dependency_start = evidence.graph.dependency_count();
-    validate_dependencies(object, identity, rows, evidence, !deleting)?;
+    validate_dependencies(object, &identity, rows, evidence, !deleting)?;
     let id = parse_optional_id(fields.id)?;
-    let reference = parse_optional_provider(fields.provider, identity, rows, evidence, !deleting)?;
+    let reference = parse_optional_provider(fields.provider, &identity, rows, evidence, !deleting)?;
     let (provider, provider_target) = match reference {
         Some((raw, target)) => (Some(raw), target),
         None => (None, None),
@@ -1950,9 +1997,11 @@ fn admit_decoded_row<'a>(
         evidence.graph.record(
             rows.len(),
             position,
-            parent,
-            provider_target,
-            dependency_start,
+            &graph::RecordedTargets {
+                parent,
+                provider: provider_target,
+                dependency_start,
+            },
         )?;
     }
     *stack_parts = Some(identity);
@@ -1986,19 +2035,32 @@ enum DependencyTarget {
     MustBeLive,
 }
 
+struct DependencyValidation<'a, 'data> {
+    identity: &'a StackParts<'data>,
+    rows: &'data [Value],
+    evidence: &'a mut RowEvidence<'data>,
+    source_is_live: bool,
+}
+
 fn validate_dependencies<'a>(
     object: &Map<String, Value>,
-    identity: StackParts<'_>,
+    identity: &StackParts<'a>,
     rows: &'a [Value],
     evidence: &mut RowEvidence<'a>,
     source_is_live: bool,
 ) -> Result<(), PulumiError> {
+    let mut validation = DependencyValidation {
+        identity,
+        rows,
+        evidence,
+        source_is_live,
+    };
     for (field, target) in [
         ("dependencies", DependencyTarget::MayBeUnlisted),
         ("replaceWith", DependencyTarget::MustBeLive),
     ] {
         if let Some(list) = object.get(field) {
-            validate_dependency_list(list, identity, rows, evidence, source_is_live, target)?;
+            validate_dependency_list(list, &mut validation, target)?;
         }
     }
     if let Some(properties) = object.get("propertyDependencies") {
@@ -2007,36 +2069,26 @@ fn validate_dependencies<'a>(
             .ok_or(PulumiError::InvalidResource)?
             .values()
             .try_for_each(|list| {
-                validate_dependency_list(
-                    list,
-                    identity,
-                    rows,
-                    evidence,
-                    source_is_live,
-                    DependencyTarget::MayBeUnlisted,
-                )
+                validate_dependency_list(list, &mut validation, DependencyTarget::MayBeUnlisted)
             })?;
     }
     Ok(())
 }
 
-fn validate_dependency_list<'a>(
+fn validate_dependency_list(
     value: &Value,
-    identity: StackParts<'_>,
-    rows: &'a [Value],
-    evidence: &mut RowEvidence<'a>,
-    source_is_live: bool,
+    validation: &mut DependencyValidation<'_, '_>,
     target_policy: DependencyTarget,
 ) -> Result<(), PulumiError> {
     let dependencies = value.as_array().ok_or(PulumiError::InvalidResource)?;
     dependencies.iter().try_for_each(|entry| {
         let raw = entry.as_str().ok_or(PulumiError::InvalidResource)?;
         let (target, tail) = urn_head(raw).ok_or(PulumiError::InvalidUrn)?;
-        let same_stack = identity.same_stack(target);
-        if same_stack && let RowMatch::Live(position) = evidence.find_row(raw)? {
-            evidence.resolve(rows, position)?;
-            if source_is_live {
-                evidence.graph.record_dependency(position)?;
+        let same_stack = validation.identity.same_stack(&target);
+        if same_stack && let RowMatch::Live(position) = validation.evidence.find_row(raw)? {
+            validation.evidence.resolve(validation.rows, position)?;
+            if validation.source_is_live {
+                validation.evidence.graph.record_dependency(position)?;
             }
             return Ok(());
         }
@@ -2074,7 +2126,7 @@ fn parse_row_identity<'a>(
     urn_field: Option<&'a Value>,
     type_field: Option<&'a Value>,
     custom: Option<&Value>,
-    parent_type: Option<ResolvedParent<'_>>,
+    parent_type: &Option<ResolvedParent<'_>>,
 ) -> Result<(&'a str, &'a str, StackParts<'a>, &'a str), PulumiError> {
     let urn = decoded_field_text(urn_field).ok_or(PulumiError::InvalidUrn)?;
     let declared = decoded_field_text(type_field);
@@ -2084,9 +2136,11 @@ fn parse_row_identity<'a>(
     };
     let (identity, type_and_name) = urn_head(urn).ok_or(PulumiError::InvalidUrn)?;
     let qualified = match parent_type {
-        Some(parent) => parent.child_type(type_and_name, declared.ok_or(PulumiError::InvalidType)?),
+        Some(parent) => {
+            (*parent).child_type(type_and_name, declared.ok_or(PulumiError::InvalidType)?)
+        }
         None => {
-            tokens::split_type_and_name(type_and_name, mode, None).map(|(qualified, _)| qualified)
+            tokens::split_type_and_name(type_and_name, &mode, None).map(|(qualified, _)| qualified)
         }
     }
     .ok_or(PulumiError::InvalidUrn)?;
@@ -2101,7 +2155,7 @@ fn parse_row_identity<'a>(
         Some(_) => return Err(PulumiError::InvalidResource),
     };
     if !valid || leaf != resource_type {
-        if !matches!(mode, tokens::TypeBoundary::Component(_))
+        if !matches!(&mode, tokens::TypeBoundary::Component(_))
             && leaf.contains(':')
             && !valid_custom_type(leaf)
         {
@@ -2146,7 +2200,7 @@ fn parse_optional_id(value: Option<&Value>) -> Result<Option<&str>, PulumiError>
 ))]
 fn parse_optional_provider<'a>(
     value: Option<&'a Value>,
-    identity: StackParts<'_>,
+    identity: &StackParts<'_>,
     rows: &'a [Value],
     evidence: &mut RowEvidence<'a>,
     source_is_live: bool,
@@ -2366,10 +2420,7 @@ fn index_resource_rows<'a>(
             forall |i:int| 0 <= i < index as int ==> (#[trigger] keys@[i]) == (resources@[i].urn, i as usize),
         decreases resources@.len() - index as int,
     ))]
-    while index < resources.len() {
-        let Some(resource) = resources.get(index) else {
-            break;
-        };
+    while let Some(resource) = resources.get(index) {
         keys.push((decision::source_urn_key(resource.urn), index));
         index = index.saturating_add(1);
     }
@@ -2400,10 +2451,7 @@ fn validate_key_runs(
             accepted_key_prefix(resources@, keys@, start as int),
         decreases keys@.len() - start as int,
     ))]
-    while start < keys.len() {
-        let Some((key, _)) = keys.get(start) else {
-            return Err(PulumiError::DuplicateUrn);
-        };
+    while let Some((key, _)) = keys.get(start) {
         let end = key_run_end(keys, start, key);
         let group = keys.get(start..end).ok_or(PulumiError::DuplicateUrn)?;
         #[cfg(inventory_verus)]
@@ -2441,10 +2489,7 @@ fn key_run_end(keys: &[(&str, usize)], start: usize, key: &str) -> usize {
             forall |i:int| start <= i < end ==> (#[trigger] keys@[i]).0@ == key@,
         decreases keys@.len() - end as int,
     ))]
-    while end < keys.len() {
-        let Some((next_key, _)) = keys.get(end) else {
-            break;
-        };
+    while let Some((next_key, _)) = keys.get(end) {
         if *next_key != key {
             return end;
         }
@@ -2552,27 +2597,26 @@ fn validate_urn_group(
             },
         decreases group@.len() - position as int,
     ))]
-    while position < group.len() {
-        let Some((_, source)) = group.get(position) else {
-            return Err(PulumiError::DuplicateUrn);
-        };
+    while let Some((_, source)) = group.get(position) {
         let Some(row) = rows.get(*source) else {
             #[cfg(inventory_verus)]
             proof! { assert(group@[position as int].1 >= rows@.len()); }
             return Err(PulumiError::DuplicateUrn);
         };
-        if !row.deleting {
-            if let Some(_found) = live {
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(group_live(rows@, group@, _found as int));
-                    assert(group_live(rows@, group@, position as int));
-                    assert(group_has_duplicate_live(rows@, group@));
-                }
-                return Err(PulumiError::DuplicateUrn);
-            }
-            live = Some(position);
+        if row.deleting {
+            position = position.saturating_add(1);
+            continue;
         }
+        if let Some(_found) = live {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(group_live(rows@, group@, _found as int));
+                assert(group_live(rows@, group@, position as int));
+                assert(group_has_duplicate_live(rows@, group@));
+            }
+            return Err(PulumiError::DuplicateUrn);
+        }
+        live = Some(position);
         position = position.saturating_add(1);
     }
     if live.is_some() {

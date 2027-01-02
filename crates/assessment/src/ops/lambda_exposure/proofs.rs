@@ -17,27 +17,47 @@ fn function_key(id: &str) -> ResourceKey {
 }
 
 fn function_key_with_kind(kind: &str, id: &str) -> ResourceKey {
+    let account = match AccountId::parse("123456789012") {
+        Ok(account) => account,
+        Err(_) => panic!("invalid account fixture"),
+    };
+    let region = match Region::parse("us-west-2") {
+        Ok(region) => region,
+        Err(_) => panic!("invalid region fixture"),
+    };
+    let kind = match Kind::parse(kind) {
+        Ok(kind) => kind,
+        Err(_) => panic!("invalid kind fixture"),
+    };
+    let id = match ResourceId::parse(id) {
+        Ok(id) => id,
+        Err(_) => panic!("invalid resource fixture"),
+    };
     ResourceKey {
-        account: AccountId::parse("123456789012")
-            .unwrap_or_else(|_| panic!("invalid account fixture")),
-        region: Region::parse("us-west-2").unwrap_or_else(|_| panic!("invalid region fixture")),
-        kind: Kind::parse(kind).unwrap_or_else(|_| panic!("invalid kind fixture")),
-        id: ResourceId::parse(id).unwrap_or_else(|_| panic!("invalid resource fixture")),
+        account,
+        region,
+        kind,
+        id,
     }
 }
 
 fn runtime(text: &str) -> RuntimeId {
-    RuntimeId::parse(text).unwrap_or_else(|_| panic!("invalid runtime fixture"))
+    match RuntimeId::parse(text) {
+        Ok(runtime) => runtime,
+        Err(_) => panic!("invalid runtime fixture"),
+    }
 }
 
 fn milestone(runtime: &str, kind: MilestoneKind, date: &str, source_id: &str) -> LambdaMilestone {
-    parse_lambda_milestone(&LambdaCalendarRow {
+    match parse_lambda_milestone(&LambdaCalendarRow {
         runtime,
         kind,
         date,
         source_id,
-    })
-    .unwrap_or_else(|_| panic!("invalid lifecycle fixture"))
+    }) {
+        Ok(milestone) => milestone,
+        Err(_) => panic!("invalid lifecycle fixture"),
+    }
 }
 
 #[kani::proof]
@@ -85,14 +105,16 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
     let selector: u8 = kani::any();
     match selector {
         0 => {
-            let report = assess_lambda_exposure(
+            let report = match assess_lambda_exposure(
                 &[function],
                 &calendar,
                 date("2031-04-04"),
                 1,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(report.status, LambdaExposureStatus::Complete);
             assert_eq!(report.exposures.len(), 1);
             let exposure = &report.exposures[0];
@@ -108,14 +130,16 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
             kani::cover!(selector == 0, "dated exposure and source retained");
         }
         1 => {
-            let report = assess_lambda_exposure(
+            let report = match assess_lambda_exposure(
                 &[function],
                 &calendar,
                 date("2031-04-05"),
                 1,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(report.exposures.len(), 1);
             assert_eq!(report.exposures[0].milestone_date, date("2031-04-05"));
             assert!(!report.absence_asserted);
@@ -125,38 +149,44 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
             );
         }
         2 => {
-            let report = assess_lambda_exposure(
+            let report = match assess_lambda_exposure(
                 &[function],
                 &calendar,
                 date("2032-02-28"),
                 1,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(report.exposures.len(), 1);
             assert_eq!(report.exposures[0].milestone_date, date("2032-03-01"));
             kani::cover!(selector == 2, "inclusive horizon-end block retained");
         }
         3 => {
-            let accepted = assess_lambda_exposure(
+            let accepted = match assess_lambda_exposure(
                 &[function],
                 &calendar,
                 date("2031-04-04"),
                 1,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(accepted.exposures.len(), 1);
             assert_eq!(accepted.exposures[0].milestone_date, date("2031-04-05"));
 
-            let rejected = assess_lambda_exposure(
+            let rejected = match assess_lambda_exposure(
                 &[function, unmatched],
                 &calendar,
                 date("2031-04-04"),
                 1,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(rejected.status, LambdaExposureStatus::Unknown);
             assert!(rejected.exposures.is_empty());
             assert!(!rejected.absence_asserted);
@@ -170,23 +200,32 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
             );
         }
         4 => {
-            let report = assess_lambda_exposure(
+            let report = match assess_lambda_exposure(
                 &[function],
                 &calendar,
                 date("2031-04-04"),
                 1,
                 ScopeOutcome::Partial,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(report.status, LambdaExposureStatus::Incomplete);
             assert!(report.exposures.len() == 1);
             assert!(!report.absence_asserted);
             kani::cover!(selector == 4, "partial inventory does not assert absence");
         }
         5 => {
-            let report =
-                assess_lambda_exposure(&[], &[], date("2031-04-04"), 1, ScopeOutcome::Unobserved)
-                    .unwrap_or_else(|_| panic!("empty assessment allocation failed"));
+            let report = match assess_lambda_exposure(
+                &[],
+                &[],
+                date("2031-04-04"),
+                1,
+                ScopeOutcome::Unobserved,
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("empty assessment allocation failed"),
+            };
             assert_eq!(report.status, LambdaExposureStatus::Incomplete);
             assert!(!report.absence_asserted);
             kani::cover!(
@@ -195,14 +234,16 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
             );
         }
         6 => {
-            let report = assess_lambda_exposure(
+            let report = match assess_lambda_exposure(
                 &[function],
                 &calendar,
                 date("9999-12-31"),
                 1,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(report.status, LambdaExposureStatus::Complete);
             assert!(report.exposures.is_empty());
             assert!(report.absence_asserted);
@@ -217,14 +258,16 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
                 function_name: "worker",
                 runtime: &python,
             };
-            let report = assess_lambda_exposure(
+            let report = match assess_lambda_exposure(
                 &[function, other],
                 &calendar,
                 date("2031-04-04"),
                 1,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(report.exposures.len(), 2);
             assert_eq!(report.exposures[0].function.id, key.id);
             assert_eq!(report.exposures[1].function.id, other_key.id);
@@ -234,14 +277,16 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
             );
         }
         8 => {
-            let report = assess_lambda_exposure(
+            let report = match assess_lambda_exposure(
                 &[function],
                 &[latest],
                 date("9999-12-30"),
                 2,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(report.status, LambdaExposureStatus::Complete);
             assert_eq!(report.exposures.len(), 1);
             assert_eq!(report.exposures[0].function, &key);
@@ -267,14 +312,16 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
                 function_name: "payments",
                 runtime: &python,
             };
-            let accepted = assess_lambda_exposure(
+            let accepted = match assess_lambda_exposure(
                 &[function],
                 &calendar,
                 date("2031-04-04"),
                 1,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(accepted.exposures.len(), 1);
             assert_eq!(
                 assess_lambda_exposure(
@@ -286,14 +333,16 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
                 ),
                 Err(LambdaExposureError::InvalidFunctionIdentity),
             );
-            let recovered = assess_lambda_exposure(
+            let recovered = match assess_lambda_exposure(
                 &[function],
                 &calendar,
                 date("2031-04-04"),
                 1,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(recovered, accepted);
             kani::cover!(
                 selector == 11,
@@ -301,14 +350,16 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
             );
         }
         10 => {
-            let report = assess_lambda_exposure(
+            let report = match assess_lambda_exposure(
                 &[function],
                 &[outside],
                 date("2031-04-04"),
                 1,
                 ScopeOutcome::Complete,
-            )
-            .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+            ) {
+                Ok(value) => value,
+                Err(_) => panic!("bounded assessment allocation failed"),
+            };
             assert_eq!(report.status, LambdaExposureStatus::Complete);
             assert!(report.exposures.is_empty());
             assert!(report.absence_asserted);
@@ -325,8 +376,11 @@ fn public_assessment_retains_exposure_unknowns_and_coverage_boundary() {
                 ScopeOutcome::Failed,
                 ScopeOutcome::Unobserved,
             ] {
-                let report = assess_lambda_exposure(&[], &[], date("2031-04-04"), 1, coverage)
-                    .unwrap_or_else(|_| panic!("empty assessment allocation failed"));
+                let report = match assess_lambda_exposure(&[], &[], date("2031-04-04"), 1, coverage)
+                {
+                    Ok(value) => value,
+                    Err(_) => panic!("empty assessment allocation failed"),
+                };
                 assert_ne!(report.status, LambdaExposureStatus::Complete);
                 assert!(!report.absence_asserted);
             }
@@ -411,14 +465,16 @@ fn bounded_public_projection_preserves_each_selected_input_pair() {
     let selected_functions = &functions[..function_count];
     let selected_calendar = &calendar[..calendar_count];
 
-    let report = assess_lambda_exposure(
+    let report = match assess_lambda_exposure(
         selected_functions,
         selected_calendar,
         date("2031-04-04"),
         2,
         ScopeOutcome::Complete,
-    )
-    .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+    ) {
+        Ok(value) => value,
+        Err(_) => panic!("bounded assessment allocation failed"),
+    };
 
     assert_eq!(report.coverage, ScopeOutcome::Complete);
     if !selected_functions.is_empty() && selected_calendar.is_empty() {
@@ -502,14 +558,16 @@ fn every_u16_horizon_preserves_adjacent_milestone_decision() {
         "lambda:python3.13:deprecation",
     );
     let horizon_days: u16 = kani::any();
-    let report = assess_lambda_exposure(
+    let report = match assess_lambda_exposure(
         &[function],
         &[deprecation],
         date("2031-04-04"),
         horizon_days,
         ScopeOutcome::Complete,
-    )
-    .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+    ) {
+        Ok(value) => value,
+        Err(_) => panic!("bounded assessment allocation failed"),
+    };
 
     assert_eq!(report.status, LambdaExposureStatus::Complete);
     if horizon_days == 0 {
@@ -570,14 +628,16 @@ fn every_incomplete_inventory_outcome_refuses_absence_at_horizon_boundaries() {
         "lambda:python3.13:deprecation",
     );
     let horizon_days: u16 = kani::any();
-    let report = assess_lambda_exposure(
+    let report = match assess_lambda_exposure(
         &[function],
         &[deprecation],
         date("2031-04-04"),
         horizon_days,
         coverage,
-    )
-    .unwrap_or_else(|_| panic!("bounded assessment allocation failed"));
+    ) {
+        Ok(value) => value,
+        Err(_) => panic!("bounded assessment allocation failed"),
+    };
 
     assert_eq!(report.status, LambdaExposureStatus::Incomplete);
     assert!(!report.absence_asserted);

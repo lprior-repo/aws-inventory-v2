@@ -235,6 +235,63 @@ pub(crate) async fn trace(
     Ok(no_path(limited, scope.restricted()))
 }
 
+struct FrontierSearch<'a, 'b> {
+    target: &'a ResourceKey,
+    scope: &'a TraceScope<'b>,
+    discovered: &'a mut HashMap<ResourceKey, Option<GraphEdge>>,
+    limited: bool,
+}
+
+impl FrontierSearch<'_, '_> {
+    async fn expand(
+        &mut self,
+        snapshot: &mut DatabaseSnapshot,
+        frontier: &[GraphNode],
+        next: &mut Vec<GraphNode>,
+    ) -> Result<bool, String> {
+        for group in frontier.chunks(FRONTIER_BATCH) {
+            let pages = snapshot
+                .edge_frontier(group, MAX_BRANCH, EdgeDirection::Outgoing)
+                .await
+                .map_err(|error| error.to_string())?;
+            if self.visit_pages(pages, next)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn visit_pages(
+        &mut self,
+        pages: Vec<(Vec<GraphEdge>, bool)>,
+        next: &mut Vec<GraphNode>,
+    ) -> Result<bool, String> {
+        for (edges, more) in pages {
+            if self.visit_edges(edges, more, next)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn visit_edges(
+        &mut self,
+        edges: Vec<GraphEdge>,
+        more: bool,
+        next: &mut Vec<GraphNode>,
+    ) -> Result<bool, String> {
+        self.limited |= more;
+        let permitted = edges.into_iter().filter(|edge| self.scope.permits(edge));
+        visit_page(
+            permitted,
+            self.target,
+            self.discovered,
+            next,
+            &mut self.limited,
+        )
+    }
+}
+
 async fn search_path(
     snapshot: &mut DatabaseSnapshot,
     from: &GraphNode,
@@ -242,29 +299,24 @@ async fn search_path(
     scope: &TraceScope<'_>,
     discovered: &mut HashMap<ResourceKey, Option<GraphEdge>>,
 ) -> Result<bool, String> {
+    let mut search = FrontierSearch {
+        target,
+        scope,
+        discovered,
+        limited: false,
+    };
     let mut frontier = vec![from.clone()];
-    let mut limited = false;
     for _ in 0..MAX_HOPS {
-        if frontier.is_empty() || discovered.contains_key(target) {
+        if frontier.is_empty() || search.discovered.contains_key(target) {
             break;
         }
         let mut next = Vec::new();
-        for group in frontier.chunks(FRONTIER_BATCH) {
-            let pages = snapshot
-                .edge_frontier(group, MAX_BRANCH, EdgeDirection::Outgoing)
-                .await
-                .map_err(|error| error.to_string())?;
-            for (edges, more) in pages {
-                limited |= more;
-                let permitted = edges.into_iter().filter(|edge| scope.permits(edge));
-                if visit_page(permitted, target, discovered, &mut next, &mut limited)? {
-                    return Ok(limited);
-                }
-            }
+        if search.expand(snapshot, &frontier, &mut next).await? {
+            return Ok(search.limited);
         }
         frontier = next;
     }
-    Ok(limited || (!frontier.is_empty() && !discovered.contains_key(target)))
+    Ok(search.limited || (!frontier.is_empty() && !search.discovered.contains_key(target)))
 }
 
 fn visit_page(

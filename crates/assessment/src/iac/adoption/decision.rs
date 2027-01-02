@@ -113,13 +113,10 @@ pub fn reduce_declaration_flags(
     ambiguous: bool,
     unverified: bool,
 ) -> DeclarationMatch {
-    if ambiguous {
-        DeclarationMatch::Ambiguous
-    } else if unverified {
-        DeclarationMatch::Unverified
-    } else if exact {
-        DeclarationMatch::Exact
-    } else {
-        DeclarationMatch::None
+    match (ambiguous, unverified, exact) {
+        (true, ..) => DeclarationMatch::Ambiguous,
+        (false, true, ..) => DeclarationMatch::Unverified,
+        (false, false, true) => DeclarationMatch::Exact,
+        (false, false, false) => DeclarationMatch::None,
     }
 }

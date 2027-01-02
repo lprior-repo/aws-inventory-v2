@@ -24,7 +24,7 @@ pub(in crate::inventory) fn decode(
     StoreError,
 > {
     list(record, 2)?
-        .iter()?
+        .try_iter()?
         .map(|entry| {
             let values = values(&entry?)?;
             let authority = match values.get(7) {
@@ -84,7 +84,7 @@ fn target_path(value: Option<&ValueRef<'_>>) -> Result<Vec<u8>, StoreError> {
         Some(ValueRef::Bytes(bytes)) => Ok(bytes.to_vec()),
         Some(ValueRef::List(path)) => {
             let fields = path
-                .iter()?
+                .try_iter()?
                 .map(|entry| target_field(&entry?))
                 .collect::<Result<Vec<_>, StoreError>>()?;
             Ok(super::super::commit::reference_path(&fields))
@@ -114,7 +114,7 @@ fn candidate_kinds(
             ));
         }
     };
-    list.iter()?
+    list.try_iter()?
         .map(|candidate| {
             let ValueRef::Text(kind) = candidate? else {
                 return Err(StoreError::Invalid("facet reference candidate is invalid"));
@@ -167,7 +167,7 @@ fn owns_dependencies(
             Ok(paths.iter().any(|path| owns_path(path, facet, owners)))
         }
         Some(ValueRef::List(groups)) if (1..=64).contains(&groups.count()?) => {
-            groups.iter()?.try_fold(false, |owned, group| {
+            groups.try_iter()?.try_fold(false, |owned, group| {
                 let ValueRef::Bytes(bytes) = group? else {
                     return Err(StoreError::Invalid("checked dependency group is invalid"));
                 };
@@ -215,7 +215,7 @@ fn values<'a>(value: &ValueRef<'a>) -> Result<Vec<ValueRef<'a>>, StoreError> {
     let ValueRef::List(list) = value else {
         return Err(StoreError::Invalid("facet relation is not a list"));
     };
-    Ok(list.iter()?.collect::<Result<Vec<_>, _>>()?)
+    Ok(list.try_iter()?.collect::<Result<Vec<_>, _>>()?)
 }
 fn key(values: &[ValueRef<'_>]) -> Result<ResourceKey, StoreError> {
     match values.first() {

@@ -4,10 +4,12 @@ use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_read::{
     model::{MAX_PAGE_LIMIT, PageRequest, ResourceFilter},
-    pg::{Database, RecordRef, ScopeOutcomeFilter, Snapshot},
+    pg::{Database, RecordRef, RecordVisitBounds, ScopeOutcomeFilter, Snapshot},
 };
 use plan::{Read, Refusal};
-use std::{cell::Cell, convert::Infallible, path::Path, process::ExitCode, time::Duration};
+use std::{
+    cell::Cell, convert::Infallible, io::Write, path::Path, process::ExitCode, time::Duration,
+};
 use tokio_util::sync::CancellationToken;
 
 mod assemble;
@@ -16,7 +18,8 @@ pub(crate) mod plan;
 const STATEMENT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(super) async fn run(options: SnapshotArgs) -> Result<(String, ExitCode)> {
-    crate::signal_watcher::interruptible(&CancellationToken::new(), publish(options)).await
+    crate::signal_watcher::interruptible(&CancellationToken::new(), Box::pin(publish(options)))
+        .await
 }
 
 async fn publish(options: SnapshotArgs) -> Result<(String, ExitCode)> {
@@ -61,7 +64,7 @@ async fn publish(options: SnapshotArgs) -> Result<(String, ExitCode)> {
     let resolution = assemble::publish_outcome(result, admitted.get(), name)
         .context("publishing the snapshot")?;
     if let Some(warning) = resolution.warning {
-        eprintln!("{warning}");
+        writeln!(&mut std::io::stderr().lock(), "{warning}")?;
     }
     Ok(plan::report(resolution.outcome))
 }
@@ -126,11 +129,13 @@ async fn read_snapshot(snapshot: &mut Snapshot) -> Result<Result<Read, Refusal>>
     let visited = snapshot
         .visit_records_bounded(
             MAX_PAGE_LIMIT,
-            max_resources,
-            usize::try_from(plan::MAX_SECTION_BYTES)?,
-            inventory_core::record::MAX_RECORD_BYTES,
+            &RecordVisitBounds {
+                max_rows: max_resources,
+                max_bytes: usize::try_from(plan::MAX_SECTION_BYTES)?,
+                max_record_bytes: inventory_core::record::MAX_RECORD_BYTES,
+            },
             |record: RecordRef<'_>| -> Result<(), Infallible> {
-                records.push(assemble::stored_record(record));
+                records.push(assemble::stored_record(&record));
                 Ok(())
             },
         )

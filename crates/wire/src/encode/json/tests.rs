@@ -10,16 +10,16 @@ use crate::Services;
 use crate::encode::{self, EncodeError};
 use crate::ir::{MemberIr, ServiceIr, ShapeKind};
 
-static CATALOG: std::sync::LazyLock<Result<Vec<u8>, String>> = std::sync::LazyLock::new(|| {
+static CATALOG: std::sync::LazyLock<std::io::Result<Vec<u8>>> = std::sync::LazyLock::new(|| {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
-    std::fs::read(path).map_err(|error| error.to_string())
+    std::fs::read(path)
 });
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn services() -> TestResult<Services<'static>> {
-    let bytes = CATALOG.as_ref().map_err(String::as_str)?;
+    let bytes = CATALOG.as_ref().map_err(std::io::Error::to_string)?;
     Ok(Services::new(Catalog::open(bytes)?)?)
 }
 
@@ -94,7 +94,14 @@ fn aws_json_scalars_match_smithy_wire_forms() -> TestResult<()> {
             .find(|shape| shape.name.as_ref() == name)
             .ok_or("prelude shape missing")?;
         let mut out = Vec::new();
-        super::write_value(service, shape, None, &value, &mut out, 0)?;
+        super::write_value(super::ValueContext {
+            service,
+            target: shape,
+            near: None,
+            value: &value,
+            out: &mut out,
+            depth: 0,
+        })?;
         if out != expected.as_bytes() {
             return Err(format!(
                 "unexpected {name} encoding: {}",
@@ -119,14 +126,14 @@ fn sparse_lists_emit_null_and_dense_lists_reject_it() -> TestResult<()> {
         })
         .ok_or("sparse list shape missing")?;
     let mut out = Vec::new();
-    super::write_value(
+    super::write_value(super::ValueContext {
         service,
-        sparse,
-        None,
-        &Value::List(vec![Value::Null]),
-        &mut out,
-        0,
-    )?;
+        target: sparse,
+        near: None,
+        value: &Value::List(vec![Value::Null]),
+        out: &mut out,
+        depth: 0,
+    })?;
     if out != b"[null]" {
         return Err(format!(
             "unexpected sparse list encoding: {}",
@@ -144,14 +151,14 @@ fn sparse_lists_emit_null_and_dense_lists_reject_it() -> TestResult<()> {
         })
         .ok_or("dense list shape missing")?;
     let element = dense_service.shape(dense.1)?;
-    match super::write_value(
-        dense_service,
-        dense.0,
-        None,
-        &Value::List(vec![Value::Null]),
-        &mut Vec::new(),
-        0,
-    ) {
+    match super::write_value(super::ValueContext {
+        service: dense_service,
+        target: dense.0,
+        near: None,
+        value: &Value::List(vec![Value::Null]),
+        out: &mut Vec::new(),
+        depth: 0,
+    }) {
         Err(EncodeError::Invalid(message)) if message == element.name.as_ref() => {}
         Err(error) => return Err(format!("unexpected dense list error: {error}").into()),
         Ok(()) => return Err("dense list accepted null".into()),

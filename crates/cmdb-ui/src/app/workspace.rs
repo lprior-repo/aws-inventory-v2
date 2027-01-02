@@ -5,7 +5,9 @@ use crate::dag::estate::scope::{
     CHIP_SLOTS, clamp_page, page_count, page_label, page_services, scope_line, service_chips,
     swatch, toggle,
 };
-use crate::dag::estate::{EstateMap, EstateMapAction, EstateState, EstateTipAction};
+use crate::dag::estate::{
+    EstateDisplayOptions, EstateMap, EstateMapAction, EstateState, EstateTipAction,
+};
 use crate::data::Row;
 use crate::investigate::InvestigationPanel;
 use crate::operations::{OperationsAction, OperationsPanel};
@@ -409,13 +411,15 @@ impl App {
     fn handle_hover_tips(&mut self, cx: &mut Cx, actions: &Actions) {
         for (row_id, chip_id) in RAIL_TIPS {
             let row = self.ui.view(cx, row_id);
-            let request = if row.finger_hover_in(actions).is_some() {
-                let chip = self.ui.button(cx, chip_id);
-                let cut = crate::tips::chip_is_cut_short(cx, &chip);
-                tip_for(cx, &row, &chip.text(), cut, TooltipPosition::Right)
-            } else if row.finger_hover_out(actions).is_some() {
-                TipRequest::Hide
-            } else {
+            let Some(request) = hover_action(&row, actions).map(|hovered| {
+                if hovered {
+                    let chip = self.ui.button(cx, chip_id);
+                    let cut = crate::tips::chip_is_cut_short(cx, &chip);
+                    tip_for(cx, &row, &chip.text(), cut, TooltipPosition::Right)
+                } else {
+                    TipRequest::Hide
+                }
+            }) else {
                 continue;
             };
             self.apply_tip(cx, request);
@@ -434,13 +438,15 @@ impl App {
     ) {
         for &(row_id, label_id) in pairs {
             let row = self.ui.view(cx, row_id);
-            let request = if row.finger_hover_in(actions).is_some() {
-                let label = self.ui.label(cx, label_id);
-                let cut = crate::tips::label_is_cut_short(cx, &label);
-                tip_for(cx, &row, &label.text(), cut, side)
-            } else if row.finger_hover_out(actions).is_some() {
-                TipRequest::Hide
-            } else {
+            let Some(request) = hover_action(&row, actions).map(|hovered| {
+                if hovered {
+                    let label = self.ui.label(cx, label_id);
+                    let cut = crate::tips::label_is_cut_short(cx, &label);
+                    tip_for(cx, &row, &label.text(), cut, side)
+                } else {
+                    TipRequest::Hide
+                }
+            }) else {
                 continue;
             };
             self.apply_tip(cx, request);
@@ -449,22 +455,27 @@ impl App {
 
     fn handle_operations_tips(&mut self, cx: &mut Cx, actions: &Actions) {
         let list = self.ui.portal_list(cx, ids!(queue));
-        let mut requests = Vec::new();
-        for (_, item) in list.items_with_actions(actions) {
-            let card = item.view(cx, ids!(scope_card));
-            if card.finger_hover_in(actions).is_some() {
-                requests.push(match operations_row_tip(cx, &item) {
-                    Some(text) => TipRequest::Show {
-                        rect: card.area().rect(cx),
-                        text,
-                        side: TooltipPosition::Bottom,
-                    },
-                    None => TipRequest::Hide,
-                });
-            } else if card.finger_hover_out(actions).is_some() {
-                requests.push(TipRequest::Hide);
-            }
-        }
+        let requests = list
+            .items_with_actions(actions)
+            .into_iter()
+            .filter_map(|(_, item)| {
+                let card = item.view(cx, ids!(scope_card));
+                hover_action(&card, actions).map(|hovered| {
+                    if hovered {
+                        match operations_row_tip(cx, &item) {
+                            Some(text) => TipRequest::Show {
+                                rect: card.area().rect(cx),
+                                text,
+                                side: TooltipPosition::Bottom,
+                            },
+                            None => TipRequest::Hide,
+                        }
+                    } else {
+                        TipRequest::Hide
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
         for request in requests {
             self.apply_tip(cx, request);
         }
@@ -621,54 +632,20 @@ impl App {
         if (path_completed || impact_completed) && self.view_mode == ViewMode::Graph {
             self.sync_view(cx);
         }
-        if self.view_mode == ViewMode::Investigation
-            && let Some(mut panel) = self
-                .ui
-                .widget(cx, ids!(investigation_panel))
-                .borrow_mut::<InvestigationPanel>()
-        {
-            panel.poll(cx);
-            let delta = match (self.investigation_override.as_ref(), panel.current_record()) {
-                (None, _) => String::new(),
-                (Some(_), None) => "Bookmark baseline · waiting for the current record".to_owned(),
-                (Some(bookmark), Some(current)) => {
-                    if bookmark.identity()
-                        != (
-                            current.account.as_str(),
-                            current.region.as_str(),
-                            current.kind.as_str(),
-                            current.id.as_str(),
-                        )
-                    {
-                        String::new()
-                    } else {
-                        let hash = match bookmark.content_hash.as_deref() {
-                            Some(hash) if hash == current.content_hash => {
-                                "configuration hash matches"
-                            }
-                            Some(_) => "configuration hash changed",
-                            None => "bookmark has no configuration hash",
-                        };
-                        let mut differences = vec![hash.to_owned()];
-                        if let Some(bytes) = bookmark.record_bytes
-                            && bytes != current.record_bytes
-                        {
-                            differences.push(format!(
-                                "record size {bytes} → {} bytes",
-                                current.record_bytes
-                            ));
-                        }
-                        if let Some(changed) = bookmark.last_changed_ms
-                            && changed != current.last_changed_ms
-                        {
-                            differences.push("last changed time differs".to_owned());
-                        }
-                        format!("Compared with bookmark · {}", differences.join(" · "))
-                    }
-                }
-            };
-            panel.set_baseline_delta(cx, &delta);
+        self.poll_investigation(cx);
+    }
+
+    fn poll_investigation(&mut self, cx: &mut Cx) {
+        if self.view_mode != ViewMode::Investigation {
+            return;
         }
+        let widget = self.ui.widget(cx, ids!(investigation_panel));
+        let Some(mut panel) = widget.borrow_mut::<InvestigationPanel>() else {
+            return;
+        };
+        panel.poll(cx);
+        let delta = investigation_delta(self.investigation_override.as_ref(), &panel);
+        panel.set_baseline_delta(cx, &delta);
     }
 
     pub(super) fn handle_workspace_actions(&mut self, cx: &mut Cx, actions: &Actions) {
@@ -868,9 +845,7 @@ impl App {
             cx,
             shown,
             display_state,
-            self.tag_mode || all || no_bench,
-            sample,
-            fingerprint,
+            EstateDisplayOptions::new(self.tag_mode || all || no_bench, sample, fingerprint),
         );
         map.reveal_scope();
         let selected = present_table.selected_key();
@@ -900,14 +875,7 @@ impl App {
             if no_bench {
                 status.push_str(" · awsi-bench- hidden");
             }
-            crate::data::append_additional_records(&mut status, present_table.estate().excluded);
-            if present_table.estate().unclassified > 0 || present_table.estate().unreadable > 0 {
-                status.push_str(&format!(
-                    " · {} unknown · {} unreadable",
-                    present_table.estate().unclassified,
-                    present_table.estate().unreadable,
-                ));
-            }
+            append_unverified_records(&mut status, present_table.estate());
             status
         } else if inventory_error.is_some() {
             String::from("Couldn't load estate")
@@ -935,6 +903,7 @@ impl App {
             if shown.edges_truncated {
                 status.push_str(" · incomplete");
             }
+            append_unverified_records(&mut status, present_table.estate());
         }
         if ready && inventory_error.is_some() {
             status.push_str(" · refresh failed; showing last loaded map");
@@ -1091,7 +1060,7 @@ impl App {
             .as_ref()
             .map_or(Ok(()), crate::worker::DataWorker::invalidate_graph);
         if let Err(error) = result {
-            self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
+            self.apply_graph_event(cx, crate::data::Graph::default(), Some(error.to_string()));
         }
         self.refresh(cx);
     }
@@ -1244,6 +1213,67 @@ impl App {
     }
 }
 
+fn hover_action(row: &ViewRef, actions: &Actions) -> Option<bool> {
+    if row.finger_hover_in(actions).is_some() {
+        return Some(true);
+    }
+    row.finger_hover_out(actions).is_some().then_some(false)
+}
+
+fn investigation_delta(
+    bookmark: Option<&crate::workflows::Bookmark>,
+    panel: &InvestigationPanel,
+) -> String {
+    let Some(bookmark) = bookmark else {
+        return String::new();
+    };
+    let Some(current) = panel.current_record() else {
+        return "Bookmark baseline · waiting for the current record".to_owned();
+    };
+    if bookmark.identity()
+        != (
+            current.account.as_str(),
+            current.region.as_str(),
+            current.kind.as_str(),
+            current.id.as_str(),
+        )
+    {
+        return String::new();
+    }
+    let hash = match bookmark.content_hash.as_deref() {
+        Some(hash) if hash == current.content_hash => "configuration hash matches",
+        Some(_) => "configuration hash changed",
+        None => "bookmark has no configuration hash",
+    };
+    let mut differences = vec![hash.to_owned()];
+    if let Some(bytes) = bookmark.record_bytes
+        && bytes != current.record_bytes
+    {
+        differences.push(format!(
+            "record size {bytes} → {} bytes",
+            current.record_bytes
+        ));
+    }
+    if let Some(changed) = bookmark.last_changed_ms
+        && changed != current.last_changed_ms
+    {
+        differences.push("last changed time differs".to_owned());
+    }
+    format!("Compared with bookmark · {}", differences.join(" · "))
+}
+
+fn investigation_endpoint(record: &crate::investigate::InvestigationRecord) -> Endpoint {
+    Endpoint {
+        title: record.name.as_deref().unwrap_or(&record.id).to_owned(),
+        node: GraphNode {
+            account: record.account.clone(),
+            region: record.region.clone(),
+            kind: record.kind.clone(),
+            id: record.id.clone(),
+        },
+    }
+}
+
 fn scoped_isolated(table: &ResourceTable) -> Option<u64> {
     let estate = table.estate();
     if !table.can_drill()
@@ -1266,6 +1296,16 @@ fn scoped_isolated(table: &ResourceTable) -> Option<u64> {
     .ok()
 }
 
+fn append_unverified_records(status: &mut String, estate: &crate::data::Estate) {
+    crate::data::append_additional_records(status, estate.excluded);
+    if estate.unclassified > 0 || estate.unreadable > 0 {
+        status.push_str(&format!(
+            " · {} unknown · {} unreadable",
+            estate.unclassified, estate.unreadable,
+        ));
+    }
+}
+
 fn estate_status(
     model: &crate::dag::estate::model::EstateModel,
     estate: &crate::data::Estate,
@@ -1278,12 +1318,6 @@ fn estate_status(
     } else {
         vec![plural(layout.node_count(), "resource", "resources")]
     };
-    if estate.nodes.is_empty() && (estate.unclassified > 0 || estate.unreadable > 0) {
-        parts = vec![format!(
-            "No deployed resources verified in this snapshot · {} unknown · {} unreadable",
-            estate.unclassified, estate.unreadable,
-        )];
-    }
     parts.extend([
         plural(estate.edges.len(), "connection", "connections"),
         plural(layout.connected_groups(), "group", "groups"),
@@ -1307,18 +1341,9 @@ impl App {
             .widget(cx, ids!(investigation_panel))
             .borrow::<InvestigationPanel>()
             .and_then(|panel| {
-                let endpoint = |record: &crate::investigate::InvestigationRecord| Endpoint {
-                    title: record.name.as_deref().unwrap_or(&record.id).to_owned(),
-                    node: GraphNode {
-                        account: record.account.clone(),
-                        region: record.region.clone(),
-                        kind: record.kind.clone(),
-                        id: record.id.clone(),
-                    },
-                };
                 Some((
-                    endpoint(panel.pinned_record()?),
-                    endpoint(panel.current_record()?),
+                    investigation_endpoint(panel.pinned_record()?),
+                    investigation_endpoint(panel.current_record()?),
                 ))
             });
         let Some((start, target)) = endpoints else {

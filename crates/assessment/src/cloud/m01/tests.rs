@@ -21,14 +21,14 @@ fn public_api_preserves_aws_digest_and_lookup() -> Result<(), CloudKeyError> {
     let mut index = CloudResourceIndex::default();
     index.insert(key.clone(), "fixture result");
     assert_eq!(
-        index.get_parts(
-            Some("aws"),
-            Partition::Aws,
-            "123456789012",
-            "us-east-1",
-            "AWS::EC2::VPC",
-            "vpc-0123456789abcdef0",
-        ),
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "us-east-1",
+            kind: "AWS::EC2::VPC",
+            id: "vpc-0123456789abcdef0",
+        }),
         Ok(Some(&"fixture result"))
     );
     Ok(())
@@ -70,25 +70,25 @@ fn missing_provider_after_success_keeps_the_published_entry_unchanged() -> Resul
     assert_eq!(unpublished, 9);
     assert_eq!(index.len(), 1);
     assert_eq!(
-        index.get_parts(
-            Some("aws"),
-            Partition::Aws,
-            "123456789012",
-            "us-east-1",
-            "AWS::EC2::VPC",
-            "vpc-0123456789abcdef0",
-        ),
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "us-east-1",
+            kind: "AWS::EC2::VPC",
+            id: "vpc-0123456789abcdef0",
+        }),
         Ok(Some(&7_u8))
     );
     assert_eq!(
-        index.get_parts(
-            Some("aws"),
-            Partition::Aws,
-            "123456789012",
-            "us-east-1",
-            "AWS::EC2::VPC",
-            "different-id",
-        ),
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "us-east-1",
+            kind: "AWS::EC2::VPC",
+            id: "different-id",
+        }),
         Ok(None)
     );
     assert_recovered_insert_keeps_previous_value(&mut index)?;
@@ -114,25 +114,25 @@ fn assert_recovered_insert_keeps_previous_value(
     );
     assert_eq!(index.len(), 2);
     assert_eq!(
-        index.get_parts(
-            Some("aws"),
-            Partition::Aws,
-            "123456789012",
-            "us-east-1",
-            "AWS::EC2::VPC",
-            "vpc-0123456789abcdef0",
-        ),
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "us-east-1",
+            kind: "AWS::EC2::VPC",
+            id: "vpc-0123456789abcdef0",
+        }),
         Ok(Some(&7_u8))
     );
     assert_eq!(
-        index.get_parts(
-            Some("aws"),
-            Partition::Aws,
-            "123456789012",
-            "us-east-1",
-            "AWS::EC2::VPC",
-            "different-id",
-        ),
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "us-east-1",
+            kind: "AWS::EC2::VPC",
+            id: "different-id",
+        }),
         Ok(Some(&11_u8))
     );
     Ok(())
@@ -374,25 +374,25 @@ fn id_byte_limits_and_adjacent_invalid_inputs_are_rejected() -> Result<(), Cloud
 fn aws_snapshot_consumer_migrates_partitioned_identity_and_keeps_global_rule()
 -> Result<(), CloudKeyError> {
     assert_eq!(
-        CloudResourceKey::from_parts_in_partition(
-            Some("aws"),
-            Partition::Aws,
-            "123456789012",
-            "cn-north-1",
-            "AWS::EC2::VPC",
-            "x",
-        ),
+        CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "cn-north-1",
+            kind: "AWS::EC2::VPC",
+            id: "x",
+        }),
         Err(CloudKeyError::Location)
     );
     assert_eq!(
-        CloudResourceKey::from_parts_in_partition(
-            Some("aws"),
-            Partition::AwsCn,
-            "123456789012",
-            "us-east-1",
-            "AWS::EC2::VPC",
-            "x",
-        ),
+        CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::AwsCn,
+            scope: "123456789012",
+            location: "us-east-1",
+            kind: "AWS::EC2::VPC",
+            id: "x",
+        }),
         Err(CloudKeyError::Location)
     );
     let identity = ResourceIdentity::new(
@@ -414,14 +414,14 @@ fn aws_snapshot_consumer_migrates_partitioned_identity_and_keeps_global_rule()
         Some(&"China inventory")
     );
     assert_eq!(
-        index.get_parts(
-            Some("aws"),
-            Partition::AwsCn,
-            "123456789012",
-            "cn-north-1",
-            "AWS::EC2::VPC",
-            "vpc-0123456789abcdef0",
-        )?,
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::AwsCn,
+            scope: "123456789012",
+            location: "cn-north-1",
+            kind: "AWS::EC2::VPC",
+            id: "vpc-0123456789abcdef0",
+        })?,
         Some(&"China inventory")
     );
     let global = ResourceIdentity::new(
@@ -465,14 +465,14 @@ fn assert_global_partition_snapshots(
             Some(&value)
         );
         assert_eq!(
-            index.get_parts(
-                Some("aws"),
+            index.get_parts(&CloudResourceParts {
+                provider: Some("aws"),
                 partition,
-                "123456789012",
-                "global",
-                "AWS::EC2::VPC",
-                "vpc-0123456789abcdef0",
-            )?,
+                scope: "123456789012",
+                location: "global",
+                kind: "AWS::EC2::VPC",
+                id: "vpc-0123456789abcdef0",
+            })?,
             Some(&value)
         );
     }
@@ -575,26 +575,26 @@ fn aws_global_parts_lookup_requires_and_uses_partition_evidence() -> Result<(), 
         (Partition::AwsUsGov, "aws-us-gov"),
     ] {
         assert_eq!(
-            index.get_parts(
-                Some("aws"),
+            index.get_parts(&CloudResourceParts {
+                provider: Some("aws"),
                 partition,
-                "123456789012",
-                "global",
-                "AWS::EC2::VPC",
-                "id",
-            )?,
+                scope: "123456789012",
+                location: "global",
+                kind: "AWS::EC2::VPC",
+                id: "id",
+            })?,
             Some(&expected)
         );
     }
     assert_eq!(
-        index.get_parts(
-            Some("aws"),
-            Partition::AwsCn,
-            "123456789012",
-            "us-east-1",
-            "AWS::EC2::VPC",
-            "id",
-        ),
+        index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::AwsCn,
+            scope: "123456789012",
+            location: "us-east-1",
+            kind: "AWS::EC2::VPC",
+            id: "id",
+        }),
         Err(CloudKeyError::Location)
     );
     assert_eq!(
@@ -631,14 +631,14 @@ fn aws_legacy_key_and_snapshot_key_have_stable_legacy_and_partitioned_digests()
     let mut legacy_index = CloudResourceIndex::default();
     legacy_index.insert_legacy_aws(global_key, "legacy global");
     assert_eq!(
-        legacy_index.get_parts(
-            Some("aws"),
-            Partition::Aws,
-            "123456789012",
-            "global",
-            "AWS::EC2::VPC",
-            "vpc-0123456789abcdef0",
-        )?,
+        legacy_index.get_parts(&CloudResourceParts {
+            provider: Some("aws"),
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "global",
+            kind: "AWS::EC2::VPC",
+            id: "vpc-0123456789abcdef0",
+        })?,
         Some(&"legacy global")
     );
     let snapshot_identity = ResourceIdentity::new(

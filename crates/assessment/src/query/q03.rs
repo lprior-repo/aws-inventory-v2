@@ -146,17 +146,38 @@ pub async fn execute_snapshot(
     budget: QueryBudget,
     cancel: &CancellationToken,
 ) -> QueryOutcome {
-    execute_snapshot_controlled(tables, plan, budget, cancel, &EVAL_PERMITS, None).await
+    execute_snapshot_controlled(
+        &SnapshotExecution {
+            tables,
+            plan,
+            cancel,
+            permits: &EVAL_PERMITS,
+        },
+        budget,
+        None,
+    )
+    .await
+}
+
+#[derive(Clone, Copy)]
+struct SnapshotExecution<'a> {
+    tables: &'a SnapshotTables,
+    plan: &'a CompiledReadPlan,
+    cancel: &'a CancellationToken,
+    permits: &'static Semaphore,
 }
 
 async fn execute_snapshot_controlled(
-    tables: &SnapshotTables,
-    plan: &CompiledReadPlan,
+    execution: &SnapshotExecution<'_>,
     budget: QueryBudget,
-    cancel: &CancellationToken,
-    permits: &'static Semaphore,
     checkpoint: Option<eval::EvaluationCheckpoint>,
 ) -> QueryOutcome {
+    let SnapshotExecution {
+        tables,
+        plan,
+        cancel,
+        permits,
+    } = *execution;
     if cancel.is_cancelled() {
         return QueryOutcome::Cancelled;
     }
@@ -338,11 +359,13 @@ mod admission_tests {
         let token = CancellationToken::new();
         let request = tokio::spawn(async move {
             execute_snapshot_controlled(
-                &worker_tables,
-                &worker_plan,
+                &SnapshotExecution {
+                    tables: &worker_tables,
+                    plan: &worker_plan,
+                    cancel: &token,
+                    permits: &TEST_PERMITS,
+                },
                 budget,
-                &token,
-                &TEST_PERMITS,
                 None,
             )
             .await

@@ -132,10 +132,13 @@ fn validate_override_bundle(
 }
 
 fn loopback(host: &str) -> bool {
-    let inner_host = host
+    let inner_host = match host
         .strip_prefix('[')
         .and_then(|value| value.strip_suffix(']'))
-        .unwrap_or(host);
+    {
+        Some(stripped) => stripped,
+        None => host,
+    };
     inner_host.eq_ignore_ascii_case("localhost")
         || inner_host
             .len()

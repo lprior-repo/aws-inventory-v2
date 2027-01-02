@@ -22,14 +22,7 @@ impl<T: Copy + Ord> Adjacency<T> {
         entries.try_reserve_exact(rows.len())?;
         ranges.resize(count, 0..0);
         for (key, entry) in rows {
-            let range = ranges
-                .get_mut(key)
-                .ok_or(ExecutionIndexError::Inconsistent)?;
-            if range.start == range.end {
-                range.start = entries.len();
-            }
-            entries.push(entry);
-            range.end = entries.len();
+            append_entry(&mut ranges, &mut entries, key, entry)?;
         }
         Ok(Self { ranges, entries })
     }
@@ -47,6 +40,23 @@ impl<T: Copy + Ord> Adjacency<T> {
     pub(super) const fn len(&self) -> usize {
         self.entries.len()
     }
+}
+
+fn append_entry<T>(
+    ranges: &mut [Range<usize>],
+    entries: &mut Vec<T>,
+    key: usize,
+    entry: T,
+) -> Result<(), ExecutionIndexError> {
+    let range = ranges
+        .get_mut(key)
+        .ok_or(ExecutionIndexError::Inconsistent)?;
+    if range.start == range.end {
+        range.start = entries.len();
+    }
+    entries.push(entry);
+    range.end = entries.len();
+    Ok(())
 }
 
 pub(super) fn push<T>(

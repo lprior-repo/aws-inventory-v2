@@ -162,7 +162,7 @@ fn resolution_error(
 
 fn billable_quantity<S: Copy>(
     observation: &Observation<S>,
-    interval: Interval,
+    interval: &Interval,
 ) -> Result<i128, ProvenPriceError> {
     let quantity_scaled = observation
         .signal
@@ -215,7 +215,7 @@ pub fn proven_price<S: Copy>(
     if rate.amount().currency() != Currency::USD {
         return Err(ProvenPriceError::CurrencyMismatch);
     }
-    let quantity_scaled = billable_quantity(observation, interval)?;
+    let quantity_scaled = billable_quantity(observation, &interval)?;
     let quantity = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(quantity_scaled))?;
     let priced = price_quantity(rate, quantity)?;
     if priced.amount().currency() != Currency::USD {
@@ -250,18 +250,17 @@ pub fn proven_price<S: Copy>(
 
 #[cfg(not(any(inventory_verus, flux)))]
 fn unique_offer<'a>(index: &'a PriceIndex, usage: &str) -> Option<&'a SkuOffer> {
-    let mut candidate = None;
-    for offer in index.products() {
-        if offer_matches(offer, usage, |value| {
-            RegionBinding::from_region(index.region()).is_some_and(|region| region.matches(value))
-        }) {
-            if candidate.is_some() {
-                return None;
-            }
-            candidate = Some(offer);
-        }
+    let region = RegionBinding::from_region(index.region());
+    let mut matches = index.products().iter().filter(|offer| {
+        offer_matches(offer, usage, |value| {
+            region.is_some_and(|region| region.matches(value))
+        })
+    });
+    let first = matches.next()?;
+    if matches.next().is_some() {
+        return None;
     }
-    candidate
+    Some(first)
 }
 
 #[cfg(not(any(inventory_verus, flux)))]

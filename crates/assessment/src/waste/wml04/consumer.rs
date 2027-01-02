@@ -1,5 +1,4 @@
-use crate::evidence::view::FindingView;
-use crate::waste::wec_wml_shared::{self, ProjectionPolicy};
+use crate::waste::wec_wml_shared::{self, ProjectionInput, ProjectionPolicy};
 
 use super::{CheckId, Classification, NotAssessedReason};
 
@@ -8,12 +7,10 @@ wec_wml_shared::ec2_projection_api!();
 impl ProjectionPolicy for Policy {
     wec_wml_shared::ec2_projection_methods!();
 
-    fn pre_classify(
-        _check: Self::Check,
-        finding: FindingView<'_>,
-        evidence: Self::Evidence,
-    ) -> Result<(), SavingsProjectionError> {
-        if evidence.deployed_resource_digest != Some(*finding.resource().digest().as_bytes()) {
+    fn pre_classify(input: &ProjectionInput<'_, Self>) -> Result<(), SavingsProjectionError> {
+        if input.evidence.deployed_resource_digest
+            != Some(*input.finding.resource().digest().as_bytes())
+        {
             return Err(SavingsProjectionError::NotPriced(
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
             ));
@@ -22,12 +19,10 @@ impl ProjectionPolicy for Policy {
     }
 
     fn priced_monthly_savings(
-        check: Self::Check,
+        input: &ProjectionInput<'_, Self>,
         classification: Self::Classification,
-        _finding: FindingView<'_>,
-        _evidence: Self::Evidence,
     ) -> Result<i128, SavingsProjectionError> {
-        if check == CheckId::IdleAsyncEndpoint {
+        if input.check == CheckId::IdleAsyncEndpoint {
             return Err(SavingsProjectionError::NotPriced(match classification {
                 Classification::NotAssessed(_) | Classification::NotEligible => classification,
                 Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
@@ -42,13 +37,12 @@ impl ProjectionPolicy for Policy {
     }
 
     fn required_quantity_hours(
-        _check: Self::Check,
-        evidence: Self::Evidence,
+        input: &ProjectionInput<'_, Self>,
     ) -> Result<Option<i128>, SavingsProjectionError> {
         match (
-            evidence.peak_gpu_utilization_percent,
-            evidence.min_gpu_utilization_percent,
-            evidence.lookback_hours,
+            input.evidence.peak_gpu_utilization_percent,
+            input.evidence.min_gpu_utilization_percent,
+            input.evidence.lookback_hours,
         ) {
             (Some(peak), Some(min), Some(lookback)) if min <= peak && peak >= 0 && min >= 0 => {
                 super::decision::checked_idle_hours(peak, min, lookback)

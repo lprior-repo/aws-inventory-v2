@@ -72,7 +72,7 @@ fn page_value_matches(
         Some("string" | "enum") => crate::overlay::fixed_input::matches(
             model,
             member,
-            *target,
+            target,
             &crate::overlay::FixedValue::String(value.to_string()),
         ),
         _ => false,

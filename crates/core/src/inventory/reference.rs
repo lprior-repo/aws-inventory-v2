@@ -23,6 +23,15 @@ const fn valid_path(mode: RelationTargetMode, path: &[FieldId]) -> bool {
     }
 }
 
+pub struct ReferenceTargetInput {
+    pub account: AccountId,
+    pub region: Region,
+    pub kind: Kind,
+    pub path: Vec<FieldId>,
+    pub value: ResourceId,
+    pub mode: RelationTargetMode,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReferenceTarget {
     account: AccountId,
@@ -43,35 +52,28 @@ impl ReferenceTarget {
         path: Vec<FieldId>,
         value: ResourceId,
     ) -> Result<Self, InventoryError> {
-        Self::typed(
+        Self::typed(ReferenceTargetInput {
             account,
             region,
             kind,
             path,
             value,
-            RelationTargetMode::SelectedFields,
-        )
+            mode: RelationTargetMode::SelectedFields,
+        })
     }
 
-    pub fn typed(
-        account: AccountId,
-        region: Region,
-        kind: Kind,
-        path: Vec<FieldId>,
-        value: ResourceId,
-        mode: RelationTargetMode,
-    ) -> Result<Self, InventoryError> {
-        if !valid_path(mode, &path) {
+    pub fn typed(input: ReferenceTargetInput) -> Result<Self, InventoryError> {
+        if !valid_path(input.mode, &input.path) {
             return Err(InventoryError::Path);
         }
         Ok(Self {
-            account,
-            region,
-            kind,
+            account: input.account,
+            region: input.region,
+            kind: input.kind,
             candidate_kinds: Box::new([]),
-            path: path.into_boxed_slice(),
-            value,
-            mode,
+            path: input.path.into_boxed_slice(),
+            value: input.value,
+            mode: input.mode,
             components: Box::new([]),
         })
     }
@@ -112,14 +114,14 @@ impl ReferenceTarget {
         {
             return Err(InventoryError::Path);
         }
-        Self::typed(
+        Self::typed(ReferenceTargetInput {
             account,
             region,
-            schema.kind().clone(),
-            Vec::new(),
+            kind: schema.kind().clone(),
+            path: Vec::new(),
             value,
-            RelationTargetMode::SelectedRootText,
-        )
+            mode: RelationTargetMode::SelectedRootText,
+        })
     }
 
     #[must_use]
@@ -344,14 +346,14 @@ mod tests {
         ] {
             for length in [0, 1, 8, 9] {
                 let path = vec![FieldId::new(1)?; length];
-                let result = ReferenceTarget::typed(
-                    AccountId::parse("123456789012")?,
-                    Region::Global,
-                    Kind::parse("AWS::Fixture::Object")?,
+                let result = ReferenceTarget::typed(ReferenceTargetInput {
+                    account: AccountId::parse("123456789012")?,
+                    region: Region::Global,
+                    kind: Kind::parse("AWS::Fixture::Object")?,
                     path,
-                    ResourceId::parse("value")?,
+                    value: ResourceId::parse("value")?,
                     mode,
-                );
+                });
                 let expected = match mode {
                     SelectedFields | BoundContextFields => (1..=8).contains(&length),
                     _ => length == 0,

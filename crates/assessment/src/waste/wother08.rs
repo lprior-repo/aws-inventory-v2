@@ -281,35 +281,32 @@ pub open spec fn classify_spec(evidence: StackEvidence, grace: i128) -> Classifi
 #[must_use]
 pub fn classify(evidence: StackEvidence, policy: PolicyRow) -> Classification {
     match evidence.environment {
-        None => Classification::NotAssessed(NotAssessedReason::MissingEnvironmentTag),
-        Some(Environment::Production) => Classification::NotEligible,
-        Some(Environment::Sandbox) => match evidence.status {
-            None => Classification::NotAssessed(NotAssessedReason::MissingStatus),
-            Some(status) if !status.is_terminal() => Classification::NotEligible,
-            Some(_) => match evidence.expires_at_unix_seconds {
-                None => Classification::NotAssessed(NotAssessedReason::MissingExpiry),
-                Some(expiry) => match evidence.assessed_at_unix_seconds {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingAssessmentTime),
-                    Some(assessed_at) => match assessed_at.checked_sub(policy.grace_seconds) {
-                        None => {
-                            Classification::NotAssessed(NotAssessedReason::InvalidAssessmentTime)
-                        }
-                        Some(cutoff) if !flux_core::expiry_passed(expiry, cutoff) => {
-                            Classification::NotEligible
-                        }
-                        Some(_) => match evidence.retention_protected {
-                            None => {
-                                Classification::NotAssessed(NotAssessedReason::MissingProtection)
-                            }
-                            Some(protected) if flux_core::cleanup_is_allowed(protected) => {
-                                Classification::Finding
-                            }
-                            Some(_) => Classification::Retained,
-                        },
-                    },
-                },
-            },
-        },
+        None => return Classification::NotAssessed(NotAssessedReason::MissingEnvironmentTag),
+        Some(Environment::Production) => return Classification::NotEligible,
+        Some(Environment::Sandbox) => {}
+    }
+    match evidence.status {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingStatus),
+        Some(status) if !status.is_terminal() => return Classification::NotEligible,
+        Some(_) => {}
+    }
+    let Some(expiry) = evidence.expires_at_unix_seconds else {
+        return Classification::NotAssessed(NotAssessedReason::MissingExpiry);
+    };
+    let Some(assessed_at) = evidence.assessed_at_unix_seconds else {
+        return Classification::NotAssessed(NotAssessedReason::MissingAssessmentTime);
+    };
+    match assessed_at.checked_sub(policy.grace_seconds) {
+        None => return Classification::NotAssessed(NotAssessedReason::InvalidAssessmentTime),
+        Some(cutoff) if !flux_core::expiry_passed(expiry, cutoff) => {
+            return Classification::NotEligible;
+        }
+        Some(_) => {}
+    }
+    match evidence.retention_protected {
+        None => Classification::NotAssessed(NotAssessedReason::MissingProtection),
+        Some(protected) if flux_core::cleanup_is_allowed(protected) => Classification::Finding,
+        Some(_) => Classification::Retained,
     }
 }
 
@@ -350,8 +347,8 @@ pub fn overlay(
     }
 }
 
-fn is_actionable(evidence: StackEvidence) -> bool {
-    classify(evidence, PolicyRow::EXPIRED_SANDBOX_STACK) != Classification::NotEligible
+fn is_actionable(evidence: &StackEvidence) -> bool {
+    classify(*evidence, PolicyRow::EXPIRED_SANDBOX_STACK) != Classification::NotEligible
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -398,7 +395,7 @@ pub fn inventory_outcome(
     }
 }
 
-fn inventory_failure(record: Record<'_>) -> Option<NotAssessedReason> {
+fn inventory_failure(record: &Record<'_>) -> Option<NotAssessedReason> {
     let inventory = record.inventory;
     let scope_ok = inventory.stack_id == record.stack_id
         && inventory.resource_ids.contains(&record.resource_id);
@@ -417,19 +414,19 @@ struct Group<'a> {
 }
 
 impl<'a> Group<'a> {
-    fn new(record: Record<'a>) -> Self {
+    fn new(record: &Record<'a>) -> Self {
         Self {
-            first: record,
+            first: *record,
             conflicting: false,
-            actionable: is_actionable(record.evidence),
+            actionable: is_actionable(&record.evidence),
             inventory_failure: inventory_failure(record),
         }
     }
 
-    fn absorb(&mut self, record: Record<'a>) {
+    fn absorb(&mut self, record: &Record<'a>) {
         self.conflicting |=
             record.evidence != self.first.evidence || record.inventory != self.first.inventory;
-        self.actionable |= is_actionable(record.evidence);
+        self.actionable |= is_actionable(&record.evidence);
         self.inventory_failure = self.inventory_failure.or_else(|| inventory_failure(record));
     }
 
@@ -461,10 +458,10 @@ pub fn try_assess<'a>(
         .map_err(|_| super::batch::BatchError::Allocation)?;
     for record in records {
         match groups.entry(record.stack_id) {
-            Entry::Occupied(mut entry) => entry.get_mut().absorb(*record),
+            Entry::Occupied(mut entry) => entry.get_mut().absorb(record),
             Entry::Vacant(entry) => {
                 order.push(record.stack_id);
-                entry.insert(Group::new(*record));
+                entry.insert(Group::new(record));
             }
         }
     }

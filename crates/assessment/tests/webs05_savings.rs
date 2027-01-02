@@ -230,22 +230,24 @@ fn finding_for_identity(
     let mut scope = Vec::new();
     scope.try_reserve_exact(16usize)?;
     scope.extend_from_slice(b"aws/123456789012");
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross { usd_micros },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros },
+    })?;
     Ok(Finding::new(
-        check.as_str().as_bytes(),
-        RULE_VERSION,
-        subject_key,
-        source,
-        EvidenceReference::from_bytes([5; 32]),
-        PERIOD,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.as_str().as_bytes(),
+            rule_version: RULE_VERSION,
+            subject_key,
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes([5; 32]),
+            period: PERIOD,
+            envelope,
+        },
     )?)
 }
 
@@ -1148,24 +1150,19 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
     ensure_eq!(
         savings::current_finding(
             sections,
-            "webs05-savings",
-            RULE_VERSION,
-            SUBJECT_KEY,
-            &key,
-            PERIOD,
-            UNCLAIMED,
+            &finding_identity(&key, UNCLAIMED),
+            &projection_context("USD", BillingPeriod::Monthly),
         ),
         Err(ProjectionError::IdentityNotBound)
     );
     ensure_eq!(
         savings::current_finding(
             sections,
-            "webs05-savings",
-            RULE_VERSION,
-            SUBJECT_KEY,
-            &key,
-            PERIOD + 1,
-            STOPPED,
+            &finding_identity(&key, STOPPED),
+            &savings::ProjectionContext {
+                period: PERIOD + 1,
+                ..projection_context("USD", BillingPeriod::Monthly)
+            },
         ),
         Err(ProjectionError::IdentityNotBound)
     );
@@ -1178,60 +1175,49 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
     ensure_eq!(
         savings::current_finding(
             sections,
-            "webs05-savings",
-            RULE_VERSION,
-            SUBJECT_KEY,
-            &other_region,
-            PERIOD,
-            STOPPED,
+            &finding_identity(&other_region, STOPPED),
+            &projection_context("USD", BillingPeriod::Monthly),
         ),
         Err(ProjectionError::IdentityNotBound)
     );
     ensure!(matches!(
         savings::current_finding(
             sections,
-            "webs05-savings",
-            RULE_VERSION,
-            SUBJECT_KEY,
-            &key,
-            PERIOD,
-            UNCLAIMED,
+            &finding_identity(&key, UNCLAIMED),
+            &projection_context("USD", BillingPeriod::Monthly),
         ),
         Err(ProjectionError::IdentityNotBound)
     ));
     ensure_eq!(
         savings::current_finding(
             sections,
-            "webs05-savings",
-            b"2",
-            SUBJECT_KEY,
-            &key,
-            PERIOD,
-            STOPPED,
+            &finding_identity(&key, STOPPED),
+            &savings::ProjectionContext {
+                rule_version: b"2",
+                ..projection_context("USD", BillingPeriod::Monthly)
+            },
         ),
         Err(ProjectionError::IdentityNotBound)
     );
     ensure_eq!(
         savings::current_finding(
             sections,
-            "webs05-savings",
-            RULE_VERSION,
-            b"vol-other",
-            &key,
-            PERIOD,
-            STOPPED,
+            &savings::FindingIdentity {
+                subject_key: b"vol-other",
+                ..finding_identity(&key, STOPPED)
+            },
+            &projection_context("USD", BillingPeriod::Monthly),
         ),
         Err(ProjectionError::IdentityNotBound)
     );
     ensure_eq!(
         savings::current_finding(
             sections,
-            "webs05-absent-section",
-            RULE_VERSION,
-            SUBJECT_KEY,
-            &key,
-            PERIOD,
-            STOPPED,
+            &finding_identity(&key, STOPPED),
+            &savings::ProjectionContext {
+                section_id: "webs05-absent-section",
+                ..projection_context("USD", BillingPeriod::Monthly)
+            },
         ),
         Err(ProjectionError::IdentityNotBound)
     );

@@ -25,7 +25,7 @@ impl Grid {
         (PADDING * 2.0 + width, PADDING * 2.0 + height)
     }
 
-    fn best(nodes: usize, rect: Rect, height: f32, gap: f32) -> Option<(Self, f32)> {
+    fn best(nodes: usize, rect: &Rect, height: f32, gap: f32) -> Option<(Self, f32)> {
         (1..=nodes)
             .filter_map(|columns| {
                 let rows = nodes.div_ceil(columns);
@@ -39,36 +39,41 @@ impl Grid {
                     gap,
                 };
                 let (width, next_height) = grid.size();
-                Some((grid, ViewTransform::fit_scale(rect, width, next_height)?))
+                Some((grid, ViewTransform::fit_scale(*rect, width, next_height)?))
             })
             .max_by(|(_, a), (_, b)| a.total_cmp(b))
     }
 }
 
 impl DagLayout {
-    pub(in crate::dag) fn grid_for_canvas(graph: &DagGraph, rect: Rect) -> Self {
+    pub(in crate::dag) fn grid_for_canvas(graph: &DagGraph, rect: &Rect) -> Self {
         let nodes = graph.nodes().len().min(MAX_LAYOUT_NODES);
         if let Some(center) = graph.kind_center().filter(|&index| index < nodes) {
-            return Self::centered_kinds(graph, nodes, center, &rect);
+            return Self::centered_kinds(graph, nodes, center, rect);
         }
         let Some((normal, fit)) = Grid::best(nodes, rect, GRID_NODE_H, GRID_V_GAP) else {
             return Self::grid(graph);
         };
-        let grid = if fit < 0.78 {
-            Grid::best(nodes, rect, 26.0, 7.0).map_or(normal, |(compact, _)| compact)
-        } else {
-            normal
-        };
-        Self::place_grid(graph, grid)
+        let grid = best_compact_grid(nodes, rect, &normal, fit);
+        Self::place_grid(graph, &grid)
     }
+}
 
+fn best_compact_grid(nodes: usize, rect: &Rect, normal: &Grid, fit: f32) -> Grid {
+    if fit >= 0.78 {
+        return *normal;
+    }
+    Grid::best(nodes, rect, 26.0, 7.0).map_or(*normal, |(compact, _)| compact)
+}
+
+impl DagLayout {
     #[must_use]
     pub fn grid(graph: &DagGraph) -> Self {
         let nodes = graph.nodes().len().min(MAX_LAYOUT_NODES);
         let columns = nodes.div_ceil(GRID_MAX_ROWS).max(1);
         Self::place_grid(
             graph,
-            Grid {
+            &Grid {
                 columns,
                 rows: nodes.div_ceil(columns),
                 height: GRID_NODE_H,
@@ -90,11 +95,7 @@ impl DagLayout {
         }
         let mut layers = vec![0; nodes];
         for (level, group) in groups.iter().enumerate() {
-            for &index in group {
-                if let Some(layer) = layers.get_mut(index) {
-                    *layer = level;
-                }
-            }
+            assign_group_layer(group, level, &mut layers);
         }
         let gap = if rect.size.x < 840.0 { 110.0 } else { 172.0 };
         let mut placed = super::place::place_with_spacing(&groups, nodes, gap, 40.0);
@@ -118,7 +119,7 @@ impl DagLayout {
         }
     }
 
-    fn place_grid(graph: &DagGraph, grid: Grid) -> Self {
+    fn place_grid(graph: &DagGraph, grid: &Grid) -> Self {
         let node_count = graph.nodes().len().min(MAX_LAYOUT_NODES);
         let dropped_nodes = graph.nodes().len().saturating_sub(node_count);
         if node_count == 0 {
@@ -132,7 +133,7 @@ impl DagLayout {
             rows,
             height,
             gap,
-        } = grid;
+        } = *grid;
         let mut rects = Vec::with_capacity(node_count);
         let mut layers = Vec::with_capacity(node_count);
         let mut grid_columns = Vec::with_capacity(columns);
@@ -168,6 +169,14 @@ impl DagLayout {
             dropped_edges,
             width,
             height: next_height,
+        }
+    }
+}
+
+fn assign_group_layer(group: &[usize], level: usize, layers: &mut [usize]) {
+    for &index in group {
+        if let Some(layer) = layers.get_mut(index) {
+            *layer = level;
         }
     }
 }

@@ -3,6 +3,17 @@ use inventory_core::record::FieldId;
 use std::borrow::Cow;
 use std::sync::Arc;
 
+#[derive(Debug)]
+pub struct FieldCatalogError(String);
+
+impl std::fmt::Display for FieldCatalogError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for FieldCatalogError {}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct FieldNames {
     text: String,
@@ -10,12 +21,14 @@ pub struct FieldNames {
 }
 
 impl FieldNames {
-    pub fn from_catalog(bytes: &[u8]) -> Result<Self, String> {
-        let catalog = Catalog::borrow(bytes).map_err(|error| error.to_string())?;
+    pub fn from_catalog(bytes: &[u8]) -> Result<Self, FieldCatalogError> {
+        let catalog =
+            Catalog::borrow(bytes).map_err(|error| FieldCatalogError(error.to_string()))?;
         let names = (1..=u32::MAX)
             .map_while(|id| FieldId::new(id).ok())
             .map_while(|id| catalog.field_name(id).ok());
-        Self::from_names(names).ok_or_else(|| "field registry exceeds 4 GiB".to_owned())
+        Self::from_names(names)
+            .ok_or_else(|| FieldCatalogError("field registry exceeds 4 GiB".to_owned()))
     }
 
     pub fn from_names<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<Self> {

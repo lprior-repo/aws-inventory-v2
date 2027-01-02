@@ -328,7 +328,7 @@ impl Evidence {
                 return;
             }
         };
-        let Ok(resolved_associations) = associations.iter() else {
+        let Ok(resolved_associations) = associations.try_iter() else {
             result.incomplete_resource = true;
             return;
         };
@@ -364,7 +364,7 @@ impl Evidence {
                 return;
             }
         };
-        let Ok(resolved_attachments) = attachments.iter() else {
+        let Ok(resolved_attachments) = attachments.try_iter() else {
             result.incomplete_resource = true;
             return;
         };
@@ -495,10 +495,14 @@ impl Evidence {
     }
 
     pub(crate) fn scope(&self, stored: &Stored<'_>) -> &Scope {
-        self.scopes
+        match self
+            .scopes
             .get(stored.account)
             .and_then(|regions| regions.get(stored.region))
-            .unwrap_or(&self.empty)
+        {
+            Some(scope) => scope,
+            None => &self.empty,
+        }
     }
 
     fn scope_mut(&mut self, stored: &Stored<'_>) -> &mut Scope {

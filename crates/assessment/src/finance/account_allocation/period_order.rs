@@ -14,16 +14,12 @@ use vstd::prelude::*;
     (result == 0) == (ly == ry && lm == rm),
 ))]
 fn period_sign(ly: u16, lm: u8, ry: u16, rm: u8) -> i8 {
-    if ly < ry {
-        -1
-    } else if ly > ry {
-        1
-    } else if lm < rm {
-        -1
-    } else if lm > rm {
-        1
-    } else {
-        0
+    match (ly.cmp(&ry), lm.cmp(&rm)) {
+        (Ordering::Less, _) => -1,
+        (Ordering::Greater, _) => 1,
+        (Ordering::Equal, Ordering::Less) => -1,
+        (Ordering::Equal, Ordering::Greater) => 1,
+        (Ordering::Equal, Ordering::Equal) => 0,
     }
 }
 

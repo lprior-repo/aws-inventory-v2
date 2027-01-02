@@ -6,7 +6,7 @@ use crate::{
         report::{CoverageAsset, OwnershipReport},
     },
     report::{
-        filter::{FilteredReport, ResourceMetadata},
+        filter::{FilteredReport, FilteredSection, ResourceMetadata},
         sections::ReportSections,
     },
 };
@@ -79,7 +79,23 @@ pub(super) fn ownership_coverage_report(
     if bindings.len() > MAX_OWNERSHIP_COVERAGE_BINDINGS {
         return Err(OwnershipCoverageError::TooManyBindings);
     }
-    let mut ordered: Vec<&OwnershipCoverageBinding<'_>> =
+    let ordered = ordered_bindings(bindings)?;
+    let inventory_resources = inventory_resources(view)?;
+    if ordered.iter().any(|binding| {
+        inventory_resources
+            .binary_search(&binding.resource)
+            .is_err()
+    }) {
+        return Err(OwnershipCoverageError::BindingOutsideInventory);
+    }
+    let assets = coverage_assets(selected, filtered, &ordered, metadata)?;
+    Ok(OwnershipReport::from_assets(&assets))
+}
+
+fn ordered_bindings<'a, 'data>(
+    bindings: &'a [OwnershipCoverageBinding<'data>],
+) -> Result<Vec<&'a OwnershipCoverageBinding<'data>>, OwnershipCoverageError> {
+    let mut ordered: Vec<&'a OwnershipCoverageBinding<'data>> =
         crate::try_vec_exact(bindings.len(), OwnershipCoverageError::Allocation)?;
     ordered.extend(bindings.iter());
     ordered.sort_unstable_by(|left, right| left.resource.cmp(right.resource));
@@ -89,6 +105,12 @@ pub(super) fn ownership_coverage_report(
     {
         return Err(OwnershipCoverageError::DuplicateBinding);
     }
+    Ok(ordered)
+}
+
+fn inventory_resources<'data>(
+    view: &AssessmentView<'data>,
+) -> Result<Vec<&'data ResourceKey>, OwnershipCoverageError> {
     let inventory_count = view
         .sections()
         .iter()
@@ -98,40 +120,38 @@ pub(super) fn ownership_coverage_report(
         })
         .filter(|count| *count <= MAX_OWNERSHIP_COVERAGE_BINDINGS)
         .ok_or(OwnershipCoverageError::TooManyBindings)?;
-    let mut inventory_resources =
-        crate::try_vec_exact(inventory_count, OwnershipCoverageError::Allocation)?;
-    inventory_resources.extend(
+    let mut resources = crate::try_vec_exact(inventory_count, OwnershipCoverageError::Allocation)?;
+    resources.extend(
         view.sections()
             .iter()
             .filter(|section| section.id() == "inventory")
             .flat_map(|section| section.resource_coverage().iter().map(|row| row.resource())),
     );
-    inventory_resources.sort_unstable();
-    if inventory_resources
+    resources.sort_unstable();
+    if resources
         .windows(2)
         .any(|pair| matches!(pair, [left, right] if left == right))
     {
         return Err(OwnershipCoverageError::DuplicateInventoryResource);
     }
-    if ordered.iter().any(|binding| {
-        inventory_resources
-            .binary_search(&binding.resource)
-            .is_err()
-    }) {
-        return Err(OwnershipCoverageError::BindingOutsideInventory);
-    }
-    let selected_inventory_count = selected
+    Ok(resources)
+}
+
+fn coverage_assets<'a>(
+    selected: &ReportSections<'_, '_>,
+    filtered: &FilteredReport<'_, '_>,
+    ordered: &[&OwnershipCoverageBinding<'a>],
+    metadata: &[ResourceMetadata<'_>],
+) -> Result<Vec<CoverageAsset<'a>>, OwnershipCoverageError> {
+    let inventory = selected
         .sections()
         .iter()
-        .filter(|section| section.id() == "inventory")
-        .count();
-    if selected_inventory_count > 1 {
+        .filter(|section| section.id() == "inventory");
+    if inventory.clone().count() > 1 {
         return Err(OwnershipCoverageError::DuplicateInventorySection);
     }
-    let selected_count = selected
-        .sections()
-        .iter()
-        .filter(|section| section.id() == "inventory")
+    let selected_count = inventory
+        .clone()
         .filter_map(|section| {
             filtered
                 .sections()
@@ -144,40 +164,46 @@ pub(super) fn ownership_coverage_report(
         .filter(|count| *count <= MAX_OWNERSHIP_COVERAGE_BINDINGS)
         .ok_or(OwnershipCoverageError::TooManyBindings)?;
     let mut assets = crate::try_vec_exact(selected_count, OwnershipCoverageError::Allocation)?;
-    for section in selected
-        .sections()
-        .iter()
-        .filter(|section| section.id() == "inventory")
-    {
+    for section in inventory {
         let projected = filtered
             .sections()
             .iter()
             .find(|candidate| candidate.id() == section.id())
             .ok_or(OwnershipCoverageError::BindingOutsideInventory)?;
-        for row in projected.resource_coverage() {
-            let index = ordered
-                .binary_search_by(|binding| binding.resource.cmp(row.resource()))
-                .map_err(|_| OwnershipCoverageError::MissingBinding)?;
-            let binding = ordered
-                .get(index)
-                .ok_or(OwnershipCoverageError::MissingBinding)?;
-            if let Some(service) = metadata
-                .iter()
-                .find(|entry| entry.resource() == row.resource())
-                .and_then(ResourceMetadata::service)
-                && binding.service.as_str() != service.as_str()
-            {
-                return Err(OwnershipCoverageError::ServiceMetadataMismatch);
-            }
-            if binding.deployed && row.eligibility() == Eligibility::Eligible {
-                assets.push(CoverageAsset {
-                    service: binding.service,
-                    deployed: true,
-                    eligible: true,
-                    ownership: row.observed().then_some(binding.ownership).flatten(),
-                });
-            }
+        append_section_assets(&mut assets, projected, ordered, metadata)?;
+    }
+    Ok(assets)
+}
+
+fn append_section_assets<'a>(
+    assets: &mut Vec<CoverageAsset<'a>>,
+    section: &FilteredSection<'_, '_>,
+    ordered: &[&OwnershipCoverageBinding<'a>],
+    metadata: &[ResourceMetadata<'_>],
+) -> Result<(), OwnershipCoverageError> {
+    for row in section.resource_coverage() {
+        let index = ordered
+            .binary_search_by(|binding| binding.resource.cmp(row.resource()))
+            .map_err(|_| OwnershipCoverageError::MissingBinding)?;
+        let binding = ordered
+            .get(index)
+            .ok_or(OwnershipCoverageError::MissingBinding)?;
+        if let Some(service) = metadata
+            .iter()
+            .find(|entry| entry.resource() == row.resource())
+            .and_then(ResourceMetadata::service)
+            && binding.service.as_str() != service.as_str()
+        {
+            return Err(OwnershipCoverageError::ServiceMetadataMismatch);
+        }
+        if binding.deployed && row.eligibility() == Eligibility::Eligible {
+            assets.push(CoverageAsset {
+                service: binding.service,
+                deployed: true,
+                eligible: true,
+                ownership: row.observed().then_some(binding.ownership).flatten(),
+            });
         }
     }
-    Ok(OwnershipReport::from_assets(&assets))
+    Ok(())
 }

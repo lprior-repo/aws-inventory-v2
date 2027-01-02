@@ -29,7 +29,11 @@ impl Drop for Temp {
         if self.1
             && let Err(error) = fs::remove_dir_all(&self.0)
         {
-            eprintln!("cannot remove {}: {error}", self.0.display());
+            let _diagnostic = writeln!(
+                io::stderr().lock(),
+                "cannot remove {}: {error}",
+                self.0.display()
+            );
         }
     }
 }
@@ -98,49 +102,56 @@ fn env_path(key: &str) -> Result<PathBuf> {
 
 type LockIdentity = (String, String, String, String);
 
+fn lock_identity(section: &str) -> Result<Option<LockIdentity>> {
+    let mut values = BTreeMap::new();
+    for line in section.lines() {
+        if line.starts_with('[') {
+            break;
+        }
+        let Some((key, value)) = line.split_once(" = ") else {
+            continue;
+        };
+        if !["name", "version", "source", "checksum"].contains(&key) {
+            continue;
+        }
+        let literal = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .ok_or("invalid lock string")?;
+        require(
+            !literal.contains(['"', '\\']),
+            "unsupported canonical Cargo.lock string",
+        )?;
+        require(
+            values.insert(key, literal).is_none(),
+            "duplicate lock identity field",
+        )?;
+    }
+    if !values.contains_key("source") {
+        return Ok(None);
+    }
+    let checksum = values.get("checksum").copied().unwrap_or_default();
+    let get = |key| {
+        values
+            .get(key)
+            .map(|x| (*x).to_owned())
+            .ok_or("missing lock identity field")
+    };
+    Ok(Some((
+        get("name")?,
+        get("version")?,
+        get("source")?,
+        checksum.to_owned(),
+    )))
+}
+
 fn checkout_lock(path: &Path) -> Result<BTreeSet<LockIdentity>> {
     let text = fs::read_to_string(path)?;
     let mut selected = BTreeSet::new();
     for section in text.split("[[package]]").skip(1) {
-        let mut values = BTreeMap::new();
-        for line in section.lines() {
-            if line.starts_with('[') {
-                break;
-            }
-            let Some((key, value)) = line.split_once(" = ") else {
-                continue;
-            };
-            if !["name", "version", "source", "checksum"].contains(&key) {
-                continue;
-            }
-            let literal = value
-                .strip_prefix('"')
-                .and_then(|v| v.strip_suffix('"'))
-                .ok_or("invalid lock string")?;
+        if let Some(identity) = lock_identity(section)? {
             require(
-                !literal.contains(['"', '\\']),
-                "unsupported canonical Cargo.lock string",
-            )?;
-            require(
-                values.insert(key, literal).is_none(),
-                "duplicate lock identity field",
-            )?;
-        }
-        if values.contains_key("source") {
-            let checksum = values.get("checksum").copied().unwrap_or_default();
-            let get = |key| {
-                values
-                    .get(key)
-                    .map(|x| (*x).to_owned())
-                    .ok_or("missing lock identity field")
-            };
-            require(
-                selected.insert((
-                    get("name")?,
-                    get("version")?,
-                    get("source")?,
-                    checksum.to_owned(),
-                )),
+                selected.insert(identity),
                 "duplicate registry lock identity",
             )?;
         }
@@ -273,11 +284,12 @@ fn harness_runtime(repo: &Path, work: &Path) -> Result<Rows> {
         negative.contains("expected Deadline for TimeoutRelease, observed Ok"),
         negative,
     )?;
-    println!(
+    writeln!(
+        io::stdout().lock(),
         "{} real native child result receipts, {} exact locked dependencies; false timeout success rejected",
         observed.len(),
         selected.len()
-    );
+    )?;
     Ok(observed)
 }
 
@@ -412,6 +424,9 @@ fn main() -> Result {
         }),
         format!("TLC and native projections differ: {model:?} != {native:?}"),
     )?;
-    println!("6 TLC/Verus receipts, 4 native result projections, three negative controls passed");
+    writeln!(
+        io::stdout().lock(),
+        "6 TLC/Verus receipts, 4 native result projections, three negative controls passed"
+    )?;
     Ok(())
 }

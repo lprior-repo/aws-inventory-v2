@@ -405,7 +405,7 @@ fn price_input(evaluation: &Evaluation, request: &Request) -> PriceInput {
     let Some(rate) = request.rate else {
         return PriceInput::Unpriced(UnpricedReason::RateUnavailable);
     };
-    if !quantity_proven(rule, evidence, quantity, request) {
+    if !quantity_proven(&rule, &evidence, &quantity, request) {
         return PriceInput::Unpriced(UnpricedReason::QuantityNotProven);
     }
     if rate.amount_scaled < 0
@@ -461,12 +461,12 @@ fn price_input(evaluation: &Evaluation, request: &Request) -> PriceInput {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == quantity_proven_spec(rule, evidence, quantity, *request),
+    result == quantity_proven_spec(*rule, *evidence, *quantity, *request),
 ))]
 fn quantity_proven(
-    rule: Rule,
-    evidence: Evidence,
-    quantity: ProvenQuantity,
+    rule: &Rule,
+    evidence: &Evidence,
+    quantity: &ProvenQuantity,
     request: &Request,
 ) -> bool {
     #[cfg(inventory_verus)]
@@ -477,7 +477,7 @@ fn quantity_proven(
         && unit_eq(quantity.unit, rule.price_unit)
         && source_eq(quantity.source, rule.price_source)
         && provenance_eq(quantity.provenance, rule.price_provenance)
-        && opt_scope_eq(evidence.scope, Some(quantity.scope))
+        && opt_scope_eq(&evidence.scope, &Some(quantity.scope))
         && policy_eq(quantity.partition.policy, request.observation.policy)
         && opt_u64_eq(
             request.observation.subject,
@@ -488,8 +488,8 @@ fn quantity_proven(
             Some(quantity.partition.interval),
         )
         && opt_scope_eq(
-            request.observation.dependency_scope,
-            Some(quantity.partition.scope),
+            &request.observation.dependency_scope,
+            &Some(quantity.partition.scope),
         )
 }
 
@@ -725,13 +725,13 @@ impl Consumer {
         let mut batch = BTreeMap::new();
         for (request, routed_subject) in requests {
             let key = (request.observation.policy, routed_subject);
-            if let Some(previous) = batch.get(&key) {
-                if previous != &request {
-                    return Err(Conflict {
-                        policy: key.0,
-                        subject: key.1,
-                    });
-                }
+            if batch.get(&key).is_some_and(|previous| previous != &request) {
+                return Err(Conflict {
+                    policy: key.0,
+                    subject: key.1,
+                });
+            }
+            if batch.contains_key(&key) {
                 continue;
             }
             batch.insert(key, request);

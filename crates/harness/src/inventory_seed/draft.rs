@@ -197,23 +197,35 @@ fn rejects_shared_seed_inode(destination: &Path, seeds: &Path) -> Result<(), See
     let mut scanned = 0_usize;
     let mut pending = vec![seeds.to_owned()];
     while let Some(directory) = pending.pop() {
-        for entry_result in std::fs::read_dir(directory)? {
-            let entry = entry_result?;
-            let other = entry.metadata()?;
-            if other.is_dir() {
-                pending.push(entry.path());
-            }
-            if (other.dev(), other.ino()) == identity {
-                return Err(SeedError::Invalid(
-                    "draft output shares an inode with a checked-in seed",
-                ));
-            }
-            scanned = scanned.saturating_add(1);
-            if scanned > SEED_SCAN_BOUND {
-                return Err(SeedError::Invalid(
-                    "seeds directory exceeds the shared-inode scan bound",
-                ));
-            }
+        scan_directory(&directory, identity, &mut pending, &mut scanned)?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn scan_directory(
+    directory: &Path,
+    identity: (u64, u64),
+    pending: &mut Vec<std::path::PathBuf>,
+    scanned: &mut usize,
+) -> Result<(), SeedError> {
+    use std::os::unix::fs::MetadataExt;
+    for entry_result in std::fs::read_dir(directory)? {
+        let entry = entry_result?;
+        let other = entry.metadata()?;
+        if other.is_dir() {
+            pending.push(entry.path());
+        }
+        if (other.dev(), other.ino()) == identity {
+            return Err(SeedError::Invalid(
+                "draft output shares an inode with a checked-in seed",
+            ));
+        }
+        *scanned = scanned.saturating_add(1);
+        if *scanned > SEED_SCAN_BOUND {
+            return Err(SeedError::Invalid(
+                "seeds directory exceeds the shared-inode scan bound",
+            ));
         }
     }
     Ok(())
@@ -538,55 +550,106 @@ fn leaves(
     target: Target,
     required_only: bool,
 ) -> Result<Vec<Leaf>, SeedError> {
-    let mut pending = vec![IdentityTask::Visit(target, String::new(), String::new())];
-    let mut active = BTreeSet::new();
-    let mut leaves = Vec::new();
-    let mut visited = 0usize;
-    while let Some(task) = pending.pop() {
-        let (next_target, name, path) = match task {
-            IdentityTask::Visit(visit_target, name, path) => (visit_target, name, path),
-            IdentityTask::Exit(index) => {
-                active.remove(&index);
-                continue;
-            }
+    let mut state = LeafSearch::new(target);
+    while let Some(task) = state.pending.pop() {
+        let Some((next_target, name, path)) = state.next_visit(task) else {
+            continue;
         };
-        visited = visited.saturating_add(1);
-        if visited > 4096 {
-            return Err(SeedError::Invalid(IDENTITY_BUDGET_REASON));
+        state.charge_visit()?;
+        let present = values::shape(service, next_target)?;
+        if !state.reserve_shape(next_target) {
+            continue;
         }
-        let shape = values::shape(service, next_target)?;
-        if let Target::Shape(index) = next_target {
-            if !active.insert(index) {
-                continue;
-            }
-            pending.push(IdentityTask::Exit(index));
-        }
-        match shape {
-            Some(present_shape) if present_shape.kind()? == "structure" => {
-                identity_members(&present_shape, &path, required_only, &mut pending)?
-            }
-            Some(present_shape) if present_shape.kind()? == "list" => {
-                pending.push(IdentityTask::Visit(
-                    present_shape
-                        .element()?
-                        .ok_or(SeedError::Invalid("draft list element is missing"))?,
-                    name,
-                    format!("{path}.0"),
-                ))
-            }
-            Some(present_shape) if matches!(present_shape.kind()?, "string" | "enum") => {
-                leaves.push(Leaf { name, path })
-            }
-            None if matches!(next_target, Target::Prelude("string" | "enum")) => {
-                leaves.push(Leaf { name, path })
-            }
-            _ => {}
-        }
-        if pending.len().saturating_add(visited) > 8192 {
-            return Err(SeedError::Invalid(IDENTITY_BUDGET_REASON));
+        state.visit_shape(present, next_target, Leaf { name, path }, required_only)?;
+        state.check_pending()?;
+    }
+    Ok(state.leaves)
+}
+
+struct LeafSearch {
+    pending: Vec<IdentityTask>,
+    active: BTreeSet<usize>,
+    leaves: Vec<Leaf>,
+    visited: usize,
+}
+
+impl LeafSearch {
+    fn new(target: Target) -> Self {
+        Self {
+            pending: vec![IdentityTask::Visit(target, String::new(), String::new())],
+            active: BTreeSet::new(),
+            leaves: Vec::new(),
+            visited: 0,
         }
     }
-    Ok(leaves)
+
+    fn next_visit(&mut self, task: IdentityTask) -> Option<(Target, String, String)> {
+        match task {
+            IdentityTask::Visit(target, name, path) => Some((target, name, path)),
+            IdentityTask::Exit(index) => {
+                self.active.remove(&index);
+                None
+            }
+        }
+    }
+
+    fn charge_visit(&mut self) -> Result<(), SeedError> {
+        self.visited = self.visited.saturating_add(1);
+        if self.visited > 4096 {
+            return Err(SeedError::Invalid(IDENTITY_BUDGET_REASON));
+        }
+        Ok(())
+    }
+
+    fn reserve_shape(&mut self, target: Target) -> bool {
+        if let Target::Shape(index) = target {
+            if !self.active.insert(index) {
+                return false;
+            }
+            self.pending.push(IdentityTask::Exit(index));
+        }
+        true
+    }
+
+    fn check_pending(&self) -> Result<(), SeedError> {
+        if self.pending.len().saturating_add(self.visited) > 8192 {
+            return Err(SeedError::Invalid(IDENTITY_BUDGET_REASON));
+        }
+        Ok(())
+    }
+
+    fn record_prelude_leaf(&mut self, target: Target, name: String, path: String) {
+        if matches!(target, Target::Prelude("string" | "enum")) {
+            self.leaves.push(Leaf { name, path });
+        }
+    }
+
+    fn visit_shape(
+        &mut self,
+        present: Option<inventory_core::catalog::Shape<'_>>,
+        target: Target,
+        leaf: Leaf,
+        required_only: bool,
+    ) -> Result<(), SeedError> {
+        let Leaf { name, path } = leaf;
+        let Some(shape) = present else {
+            self.record_prelude_leaf(target, name, path);
+            return Ok(());
+        };
+        match shape.kind()? {
+            "structure" => identity_members(&shape, &path, required_only, &mut self.pending)?,
+            "list" => self.pending.push(IdentityTask::Visit(
+                shape
+                    .element()?
+                    .ok_or(SeedError::Invalid("draft list element is missing"))?,
+                name,
+                format!("{path}.0"),
+            )),
+            "string" | "enum" => self.leaves.push(Leaf { name, path }),
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
 fn identity_members(

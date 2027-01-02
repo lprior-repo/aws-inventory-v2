@@ -1,5 +1,7 @@
+use crate::error::{BenchResult, text};
+
 pub(super) type Sample = (u64, u64, u64);
-fn validate(samples: &[Sample]) -> Result<(), String> {
+fn validate(samples: &[Sample]) -> BenchResult {
     if samples
         .first()
         .is_some_and(|sample| sample.0 != 0 || sample.2 > sample.1)
@@ -21,14 +23,14 @@ fn validate(samples: &[Sample]) -> Result<(), String> {
         Ok(())
     })
 }
-fn scale(value: u64, multiplier: u64, divisor: u64) -> Result<u64, String> {
+fn scale(value: u64, multiplier: u64, divisor: u64) -> BenchResult<u64> {
     let converted_value = u128::from(value)
         .checked_mul(u128::from(multiplier))
         .and_then(|item_value| item_value.checked_div(u128::from(divisor)))
         .ok_or("undefined proxy ratio")?;
-    u64::try_from(converted_value).map_err(|error| error.to_string())
+    u64::try_from(converted_value).map_err(text)
 }
-fn at(samples: &[Sample], elapsed: u64) -> Result<Sample, String> {
+fn at(samples: &[Sample], elapsed: u64) -> BenchResult<Sample> {
     let index = samples.partition_point(|sample| sample.0 <= elapsed);
     let left = index
         .checked_sub(1)
@@ -51,7 +53,7 @@ fn at(samples: &[Sample], elapsed: u64) -> Result<Sample, String> {
 pub(super) fn measurements(
     samples: &[Sample],
     rps: u32,
-) -> Result<Vec<(&'static str, Option<u64>)>, String> {
+) -> BenchResult<Vec<(&'static str, Option<u64>)>> {
     validate(samples)?;
     if rps == 0 {
         return Err("proxy quota is zero".into());
@@ -84,7 +86,7 @@ pub(super) fn measurements(
             .filter(|sample| sample.0 >= 1000)
             .try_fold(None, |found, item_end| {
                 if found.is_some() {
-                    return Ok::<_, String>(found);
+                    return Ok::<_, crate::error::BenchError>(found);
                 }
                 let start = at(samples, item_end.0.saturating_sub(1000))?;
                 Ok((u128::from(admitted(item_end, &start)).saturating_mul(10)
@@ -139,7 +141,7 @@ mod tests {
         );
     }
     #[test]
-    fn recorded_log_excludes_early_traffic_and_uses_trailing_windows() -> Result<(), String> {
+    fn recorded_log_excludes_early_traffic_and_uses_trailing_windows() -> BenchResult {
         let rows = measurements(&[(0, 0, 0), (30_000, 100, 90), (40_000, 103, 91)], 20)?;
         assert_eq!(
             rows.get(2),
@@ -164,7 +166,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn throttled_replies_are_not_admitted_throughput_or_ramp() -> Result<(), String> {
+    fn throttled_replies_are_not_admitted_throughput_or_ramp() -> BenchResult {
         let rows = measurements(&[(0, 0, 0), (1000, 100, 100), (2000, 200, 200)], 20)?;
         assert_eq!(
             rows.get(1),
@@ -177,7 +179,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn boundaries_and_interpolation_are_explicit() -> Result<(), String> {
+    fn boundaries_and_interpolation_are_explicit() -> BenchResult {
         assert_eq!(at(&[(0, 0, 0), (2000, 20, 4)], 500)?, (500, 5, 1));
         assert_eq!(
             measurements(&[(0, 0, 0), (30_000, 20, 1)], 20)?.get(2),

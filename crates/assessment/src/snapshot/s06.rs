@@ -211,21 +211,24 @@ impl<'a> AuthoritySnapshot<'a> {
             size = checked_size_add(size, cbor_bytes_size(scope.key.len())?)?;
             size = checked_size_add(size, cbor_array_size(scope.sweeps.len())?)?;
             for sweep in &scope.sweeps {
-                size = checked_size_add(size, cbor_array_size(7)?)?;
-                size = checked_size_add(size, cbor_uint_size(sweep.sequence))?;
-                size = checked_size_add(size, cbor_text_size(sweep.sweep_id.len())?)?;
-                size =
-                    checked_size_add(size, cbor_uint_size(u64::from(outcome_code(sweep.outcome))))?;
-                size = checked_size_add(size, 1)?;
-                size = checked_size_add(size, cbor_array_size(sweep.selected_prefixes.len())?)?;
-                for prefix in &sweep.selected_prefixes {
-                    size = checked_size_add(size, cbor_text_size(prefix.len())?)?;
-                }
-                size = checked_size_add(size, cbor_uint_size(sweep.generation))?;
-                size = checked_size_add(size, cbor_uint_size(sweep.authority_generation))?;
+                size = checked_size_add(size, Self::sweep_wire_size(sweep)?)?;
             }
         }
         Ok(size)
+    }
+
+    fn sweep_wire_size(sweep: &SweepOutcome<'_>) -> Result<usize, AuthorityCodecError> {
+        let mut size = cbor_array_size(7)?;
+        size = checked_size_add(size, cbor_uint_size(sweep.sequence))?;
+        size = checked_size_add(size, cbor_text_size(sweep.sweep_id.len())?)?;
+        size = checked_size_add(size, cbor_uint_size(u64::from(outcome_code(sweep.outcome))))?;
+        size = checked_size_add(size, 1)?;
+        size = checked_size_add(size, cbor_array_size(sweep.selected_prefixes.len())?)?;
+        for prefix in &sweep.selected_prefixes {
+            size = checked_size_add(size, cbor_text_size(prefix.len())?)?;
+        }
+        size = checked_size_add(size, cbor_uint_size(sweep.generation))?;
+        checked_size_add(size, cbor_uint_size(sweep.authority_generation))
     }
 
     fn preflight_remaining_size(&self, mut size: usize) -> Result<(), AuthorityCodecError> {

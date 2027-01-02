@@ -118,7 +118,7 @@ impl TrustRule {
             ));
         }
         let mut principals = 0usize;
-        for statement in statements.iter()? {
+        for statement in statements.try_iter()? {
             if statement_matches(&statement?, expected, &mut principals)? {
                 return Ok(true);
             }
@@ -183,7 +183,7 @@ fn statement_matches(
     let Some(ValueRef::Map(values)) = map_statement.get_name("principals")? else {
         return Ok(false);
     };
-    for entry in values.iter()? {
+    for entry in values.try_iter()? {
         let (kind, resolved_values) = entry?;
         if !matches!(kind, KeyRef::Name("AWS" | "Federated")) {
             continue;
@@ -199,7 +199,7 @@ fn statement_matches(
                 "reviewed trust principal bound exceeded",
             ));
         }
-        for value in list_values.iter()? {
+        for value in list_values.try_iter()? {
             if matches!(value?, ValueRef::Text(text_value) if text_value == expected) {
                 return Ok(true);
             }
@@ -212,7 +212,7 @@ fn statement_matches(
 mod tests {
     use super::*;
     use inventory_core::catalog::runtime::RelationTargetMode;
-    use inventory_core::inventory::{ReferenceTarget, Relation, ResourceId};
+    use inventory_core::inventory::{ReferenceTarget, ReferenceTargetInput, Relation, ResourceId};
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -245,14 +245,14 @@ mod tests {
                 from: role.clone(),
                 relation: Relation::parse("DECLARES_TRUST")?,
                 source,
-                target: ReferenceTarget::typed(
-                    account.clone(),
-                    Region::Global,
-                    user.kind.clone(),
-                    vec![field],
-                    user.id.clone(),
-                    RelationTargetMode::SelectedFields,
-                )?,
+                target: ReferenceTarget::typed(ReferenceTargetInput {
+                    account: account.clone(),
+                    region: Region::Global,
+                    kind: user.kind.clone(),
+                    path: vec![field],
+                    value: user.id.clone(),
+                    mode: RelationTargetMode::SelectedFields,
+                })?,
             })
         };
         let edge = |source| -> TestResult<Edge> {

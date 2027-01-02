@@ -569,14 +569,11 @@ fn classify_mismatch(
 }
 
 fn mismatch_reason(both: bool, account_only: bool, region_only: bool) -> DeclarationIdentity {
-    let reason = if both || (account_only && region_only) {
-        UnresolvedReason::AccountAndRegionMismatch
-    } else if account_only {
-        UnresolvedReason::AccountMismatch
-    } else if region_only {
-        UnresolvedReason::RegionMismatch
-    } else {
-        UnresolvedReason::NoExactIdentity
+    let reason = match (both, account_only, region_only) {
+        (true, ..) | (false, true, true) => UnresolvedReason::AccountAndRegionMismatch,
+        (false, true, false) => UnresolvedReason::AccountMismatch,
+        (false, false, true) => UnresolvedReason::RegionMismatch,
+        (false, false, false) => UnresolvedReason::NoExactIdentity,
     };
     unresolved(reason)
 }

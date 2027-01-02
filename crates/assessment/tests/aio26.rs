@@ -21,7 +21,7 @@ use inventory_assessment::ops::o26::{
     QuotaForecastWindow, QuotaPressure, QuotaPressureInput, QuotaRankingError, rank_quota_pressure,
 };
 use inventory_assessment::ops::quota_forecast::{
-    QuotaForecastPairingError, QuotaPeriod, QuotaUsageObservation,
+    QuotaForecastPairingError, QuotaPeriod, QuotaUsageObservation, QuotaUsageObservationInput,
 };
 use inventory_assessment::ops::quota_pressure_report::{
     QuotaPressureReportInput, build_quota_pressure_report,
@@ -55,15 +55,15 @@ fn observation(
     timestamp: OffsetDateTime,
     usage: &str,
 ) -> Result<QuotaUsageObservation, Box<dyn std::error::Error>> {
-    Ok(QuotaUsageObservation::new(
-        quota.account.clone(),
-        quota.region.clone(),
-        QuotaCode::parse(quota.code.as_str())?,
-        QuotaUnit::parse(quota.unit.as_str())?,
-        service.clone(),
+    Ok(QuotaUsageObservation::new(QuotaUsageObservationInput {
+        account: quota.account.clone(),
+        region: quota.region.clone(),
+        code: QuotaCode::parse(quota.code.as_str())?,
+        unit: QuotaUnit::parse(quota.unit.as_str())?,
+        service: service.clone(),
         period,
-        QuotaUsagePoint::new(timestamp, Some(QuotaQuantity::parse(usage)?)),
-    ))
+        point: QuotaUsagePoint::new(timestamp, Some(QuotaQuantity::parse(usage)?)),
+    }))
 }
 
 #[test]

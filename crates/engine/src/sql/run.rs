@@ -47,7 +47,7 @@ pub async fn run_until_cancelled(
     let result = tokio::select! {
         biased;
         () = &mut cancelled => Err(SqlError::Cancelled),
-        result = execute(&mut connection, sql, bounds, server_millis, reader.namespace.schema()) => result,
+        result = execute(&mut connection, sql, &bounds, server_millis, reader.namespace.schema()) => result,
     };
     if matches!(result, Err(SqlError::Cancelled | SqlError::Timeout)) {
         reader.terminate(&backend).await?;
@@ -79,7 +79,7 @@ impl Drop for TerminateOnDrop<'_> {
 async fn execute(
     connection: &mut PgConnection,
     sql: &str,
-    bounds: Bounds,
+    bounds: &Bounds,
     server_millis: u64,
     schema: &str,
 ) -> Result<SqlResult, SqlError> {
@@ -90,12 +90,9 @@ async fn execute(
     )
     .await
     .map_err(|_| SqlError::Timeout)??;
-    let result = tokio::time::timeout(
-        plan.watchdog,
-        query_transaction(&mut tx, sql, &bounds, plan),
-    )
-    .await
-    .map_err(|_| SqlError::Timeout)??;
+    let result = tokio::time::timeout(plan.watchdog, query_transaction(&mut tx, sql, bounds, plan))
+        .await
+        .map_err(|_| SqlError::Timeout)??;
     tokio::time::timeout(Duration::from_secs(1), tx.rollback())
         .await
         .map_err(|_| SqlError::Timeout)??;
@@ -131,7 +128,7 @@ async fn fetch(
         .prepare(sqlx::AssertSqlSafe(Arc::clone(&converted_sql)).into_sql_str())
         .await
         .map_err(query_error)?;
-    let accumulator = Accumulator::new(*bounds, statement.columns().iter().map(Column::name))?;
+    let accumulator = Accumulator::new(bounds, statement.columns().iter().map(Column::name))?;
     sqlx::query(sqlx::AssertSqlSafe(converted_sql))
         .fetch(connection)
         .map_err(query_error)
@@ -171,7 +168,7 @@ mod tests {
             let result = execute(
                 &mut connection,
                 "SELECT 1 AS n",
-                Bounds::default(),
+                &Bounds::default(),
                 Bounds::default().millis,
                 "inventory",
             )

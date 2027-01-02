@@ -249,21 +249,31 @@ fn add_parents(
         return Ok(());
     }
     for (service, operation) in super::context::producers(inner_source) {
-        let mut found = false;
-        for ((candidate_service, candidate_operation, _), index) in
-            keys.range((service, operation, None)..)
-        {
-            if *candidate_service != service || *candidate_operation != operation {
-                break;
-            }
-            found = true;
-            parents.insert(*index);
-        }
-        if !found {
-            return Err(RuntimeCatalogError::Capability);
-        }
+        add_producers(keys, parents, service, operation)?;
     }
     Ok(())
+}
+
+fn add_producers(
+    keys: &BTreeMap<StageKey<'_>, usize>,
+    parents: &mut BTreeSet<usize>,
+    service: &str,
+    operation: &str,
+) -> Result<(), RuntimeCatalogError> {
+    let mut found = false;
+    for ((candidate_service, candidate_operation, _), index) in
+        keys.range((service, operation, None)..)
+    {
+        if *candidate_service != service || *candidate_operation != operation {
+            break;
+        }
+        found = true;
+        parents.insert(*index);
+    }
+    if found {
+        return Ok(());
+    }
+    Err(RuntimeCatalogError::Capability)
 }
 
 #[cfg(test)]

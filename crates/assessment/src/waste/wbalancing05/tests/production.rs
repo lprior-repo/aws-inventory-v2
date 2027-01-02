@@ -59,19 +59,24 @@ fn adapt_in_region_query(
     )
 }
 
+#[derive(Clone, Copy)]
+struct AdapterOptions<'a> {
+    service: &'a str,
+    usage: &'a str,
+    currency: Currency,
+    at: PriceInstant,
+}
+
 fn adapt_with(
     evidence: &Observation<u64>,
     index: &crate::prices::p02::PriceIndex,
-    service: &str,
-    usage: &str,
-    currency: Currency,
-    at: PriceInstant,
+    options: AdapterOptions<'_>,
 ) -> Result<Price<u64>, ProvenPriceError> {
     let region = Region::parse("us-east-1").required();
     let dimensions = [
         ("regionCode", region.as_str()),
-        ("servicecode", service),
-        ("usagetype", usage),
+        ("servicecode", options.service),
+        ("usagetype", options.usage),
     ];
     proven_price(
         evidence,
@@ -82,11 +87,20 @@ fn adapt_with(
             dimensions: &dimensions,
             term_type: "OnDemand",
             dimension_code: HOURLY_RATE_CODE,
-            currency,
-            at,
+            currency: options.currency,
+            at: options.at,
             tier: 0,
         },
     )
+}
+
+fn adapter_options(service: &str, currency: Currency, date: PriceDate) -> AdapterOptions<'_> {
+    AdapterOptions {
+        service,
+        usage: "LoadBalancerUsage",
+        currency,
+        at: PriceInstant::midnight(date),
+    }
 }
 
 fn adapt(
@@ -96,10 +110,11 @@ fn adapt(
     adapt_with(
         evidence,
         index,
-        "AWSELB",
-        "LoadBalancerUsage",
-        Currency::USD,
-        PriceInstant::midnight(PriceDate::new(2026, 12, 19).required()),
+        adapter_options(
+            "AWSELB",
+            Currency::USD,
+            PriceDate::new(2026, 12, 19).required(),
+        ),
     )
 }
 
@@ -220,10 +235,15 @@ fn real_consumer_rejects_forged_rate_then_preserves_unpriced_policy_outcome() {
 
 #[test]
 fn stale_unverified_and_wrong_product_rates_are_typed_and_unpublishable() {
-    let index = offer_index("0.0000000025");
+    assert_stale_unverified_and_wrong_product();
+    assert_adapter_rejects_wrong_product_currency_and_stale_date();
+    assert_adapter_rejects_unverified_and_future_rates();
+    assert_missing_rate_code_is_unverified();
+}
+
+fn assert_stale_unverified_and_wrong_product() {
     let evidence = observation(Duplicate, 7);
     let valid = price(Duplicate, 7);
-
     let mut stale = valid;
     stale.rate_provenance.as_mut().required().effective_end = Some(RATE_DATE);
     assert_eq!(
@@ -256,15 +276,20 @@ fn stale_unverified_and_wrong_product_rates_are_typed_and_unpublishable() {
         fixture_failure("wrong currency should match as unpriced");
     };
     assert_eq!(currency_verdict.pricing, U::CurrencyMismatch);
+}
 
+fn assert_adapter_rejects_wrong_product_currency_and_stale_date() {
+    let index = offer_index("0.0000000025");
+    let evidence = observation(Duplicate, 7);
     assert_eq!(
         adapt_with(
             &evidence,
             &index,
-            "Other",
-            "LoadBalancerUsage",
-            Currency::USD,
-            PriceInstant::midnight(PriceDate::new(2026, 12, 19).required())
+            adapter_options(
+                "Other",
+                Currency::USD,
+                PriceDate::new(2026, 12, 19).required(),
+            ),
         ),
         Err(ProvenPriceError::ProductMismatch)
     );
@@ -272,10 +297,11 @@ fn stale_unverified_and_wrong_product_rates_are_typed_and_unpublishable() {
         adapt_with(
             &evidence,
             &index,
-            "AWSELB",
-            "LoadBalancerUsage",
-            Currency::EUR,
-            PriceInstant::midnight(PriceDate::new(2026, 12, 19).required())
+            adapter_options(
+                "AWSELB",
+                Currency::EUR,
+                PriceDate::new(2026, 12, 19).required(),
+            ),
         ),
         Err(ProvenPriceError::CurrencyMismatch)
     );
@@ -283,13 +309,18 @@ fn stale_unverified_and_wrong_product_rates_are_typed_and_unpublishable() {
         adapt_with(
             &evidence,
             &index,
-            "AWSELB",
-            "LoadBalancerUsage",
-            Currency::USD,
-            PriceInstant::midnight(PriceDate::new(2026, 12, 20).required())
+            adapter_options(
+                "AWSELB",
+                Currency::USD,
+                PriceDate::new(2026, 12, 20).required(),
+            ),
         ),
         Err(ProvenPriceError::StaleRate)
     );
+}
+
+fn assert_adapter_rejects_unverified_and_future_rates() {
+    let evidence = observation(Duplicate, 7);
     let wrong_offer = OFFER_TEMPLATE.replace("AWSELB", "Other");
     let wrong_index = ingest_offer_file(
         Partition::Aws,
@@ -313,7 +344,11 @@ fn stale_unverified_and_wrong_product_rates_are_typed_and_unpublishable() {
         adapt(&evidence, &future_index),
         Err(ProvenPriceError::StaleRate)
     );
+}
 
+fn assert_missing_rate_code_is_unverified() {
+    let index = offer_index("0.0000000025");
+    let evidence = observation(Duplicate, 7);
     let region = Region::parse("us-east-1").required();
     let dimensions = [
         ("regionCode", region.as_str()),
@@ -540,9 +575,13 @@ fn region_price_catalog_rejects_mismatch_and_recovers_in_public_consumer() {
 
 #[test]
 fn exact_thresholds_duplicates_and_protection_hold_at_report_boundary() {
+    assert_exact_thresholds();
+    assert_protection_at_report_boundary();
+}
+
+fn assert_exact_thresholds() {
     let region = Region::parse("us-east-1").required();
     let index = offer_index_in_region("0.0000000025", &region);
-
     let mut below = observation_in_region(Duplicate, 94, &region);
     below.signal.as_mut().required().count = 0;
     let below_report = catalog_report(&[below], &index);
@@ -574,7 +613,11 @@ fn exact_thresholds_duplicates_and_protection_hold_at_report_boundary() {
     assert_eq!(report.items.len(), 1);
     assert_eq!(report.items.get(0).required().id(), Duplicate);
     assert_eq!(report.items.get(0).required().subject(), &95);
+}
 
+fn assert_protection_at_report_boundary() {
+    let region = Region::parse("us-east-1").required();
+    let index = offer_index_in_region("0.0000000025", &region);
     let mut protected = observation_in_region(Duplicate, 96, &region);
     protected.protection = Prot::Protected;
     let protected_report = catalog_report(&[protected], &index);

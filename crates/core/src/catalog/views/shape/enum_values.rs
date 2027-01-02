@@ -11,7 +11,7 @@ const _: () = assert!(MAX_VALUES < usize::MAX);
 pub(super) fn first<'a>(map: MapRef<'a>, kind: &str) -> Result<Option<ValueRef<'a>>, CatalogError> {
     validate(map, kind)?;
     match map.get_field(CatalogKey::EnumValues.field()?)? {
-        Some(ValueRef::List(values)) => Ok(values.iter()?.next().transpose()?),
+        Some(ValueRef::List(values)) => Ok(values.try_iter()?.next().transpose()?),
         _ => Ok(None),
     }
 }
@@ -34,7 +34,7 @@ pub(super) fn validate_value(values: Option<ValueRef<'_>>, kind: &str) -> Result
         return Err(CatalogError::Field(CatalogKey::EnumValues));
     }
     list_values
-        .iter()?
+        .try_iter()?
         .take(MAX_VALUES.saturating_add(1))
         .enumerate()
         .try_fold(0usize, |bytes, (index, value)| {
@@ -58,7 +58,7 @@ pub(super) fn accepts(
         return Err(CatalogError::Field(CatalogKey::EnumValues));
     };
     list_values
-        .iter()?
+        .try_iter()?
         .take(MAX_VALUES.saturating_add(1))
         .enumerate()
         .try_fold((false, 0usize), |(found, bytes), (index, value)| {

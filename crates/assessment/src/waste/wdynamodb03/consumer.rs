@@ -193,13 +193,10 @@ pub fn classify_batch(
 }
 
 #[cfg(not(inventory_verus))]
-#[must_use]
-pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> DynamoDbAssessment {
-    let mut items = classify_batch(view, &request.inputs, request.rates);
-    let mut priced_total_monthly_savings = 0i128;
-    let mut overflow = false;
-    for item in &items {
-        if let (
+fn priced_total_monthly_savings(items: &[DynamoDbResult]) -> Option<i128> {
+    let mut total = 0_i128;
+    for item in items {
+        let (
             Disposition::Finding(_),
             EconomicEffect::AvoidableSavings {
                 usd_micros,
@@ -207,24 +204,35 @@ pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> 
                 ..
             },
         ) = (item.disposition, item.economic_effect)
-        {
-            match priced_total_monthly_savings.checked_add(usd_micros) {
-                Some(total) => priced_total_monthly_savings = total,
-                None => {
-                    overflow = true;
-                    break;
-                }
-            }
+        else {
+            continue;
+        };
+        total = total.checked_add(usd_micros)?;
+    }
+    Some(total)
+}
+
+#[cfg(not(inventory_verus))]
+fn invalidate_finding_items(items: &mut [DynamoDbResult]) {
+    for item in items {
+        if matches!(item.disposition, Disposition::Finding(_)) {
+            item.invalidate(NotAssessedReason::ArithmeticOverflow);
         }
     }
-    if overflow {
-        for item in &mut items {
-            if matches!(item.disposition, Disposition::Finding(_)) {
-                item.invalidate(NotAssessedReason::ArithmeticOverflow);
-            }
-        }
-        priced_total_monthly_savings = 0;
-    }
+}
+
+#[cfg(not(inventory_verus))]
+#[must_use]
+pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> DynamoDbAssessment {
+    let mut items = classify_batch(view, &request.inputs, request.rates);
+    let Some(priced_total_monthly_savings) = priced_total_monthly_savings(&items) else {
+        invalidate_finding_items(&mut items);
+        return DynamoDbAssessment {
+            items,
+            priced_total_monthly_savings: 0,
+            publication: Vec::new(),
+        };
+    };
     let publication = items
         .iter()
         .filter(|item| {
@@ -374,6 +382,12 @@ where
     else {
         return Ok(None);
     };
+    if currency != "USD" {
+        return Err(SavingsInputError::InvalidCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(SavingsInputError::InvalidAmount);
+    }
     live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
 }
 

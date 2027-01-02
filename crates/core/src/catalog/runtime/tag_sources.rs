@@ -15,10 +15,7 @@ pub fn kinds_without_tag_source(catalog: &RuntimeCatalog<'_>) -> Vec<Kind> {
             .filter_map(|parent| catalog.lookup(plan.service_name(), &parent.operation))
             .flat_map(|parent| parent.resource_emissions().iter());
         for emission in own.chain(inherited) {
-            sourced.insert(emission.kind());
-            if let Some(classification) = emission.classification() {
-                sourced.extend(classification.variants.iter().map(|(_, kind)| kind));
-            }
+            source_emission(&mut sourced, emission);
         }
     }
     catalog
@@ -28,4 +25,14 @@ pub fn kinds_without_tag_source(catalog: &RuntimeCatalog<'_>) -> Vec<Kind> {
         .filter(|kind| !sourced.contains(*kind))
         .cloned()
         .collect()
+}
+
+fn source_emission<'a>(
+    sourced: &mut BTreeSet<&'a Kind>,
+    emission: &'a crate::catalog::runtime::ResourceEmissionPlan,
+) {
+    sourced.insert(emission.kind());
+    if let Some(classification) = emission.classification() {
+        sourced.extend(classification.variants.iter().map(|(_, kind)| kind));
+    }
 }

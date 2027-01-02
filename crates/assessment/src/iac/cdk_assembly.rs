@@ -184,20 +184,25 @@ pub(super) fn resolve_references<'a, 'm, T>(
     let mut artifacts = Vec::new();
     let mut index = None;
     for (id, kind, path) in references {
-        match kind {
-            Some("aws:cloudformation:stack") => {
-                if artifacts.len() >= MAX_STACKS {
-                    return Err(AssemblyError::LimitExceeded);
-                }
-                let lookup = index.get_or_insert_with(|| TemplateIndex::new(files));
-                let resolved = resolve_stack(id, path, lookup);
-                artifacts.push(project(id, resolved)?);
-            }
-            Some(present_kind) if !present_kind.is_empty() => {}
-            _ => return Err(AssemblyError::MalformedManifest),
+        if kind == Some("aws:cloudformation:stack") {
+            ensure_stack_capacity(artifacts.len())?;
+            let lookup = index.get_or_insert_with(|| TemplateIndex::new(files));
+            let resolved = resolve_stack(id, path, lookup);
+            artifacts.push(project(id, resolved)?);
+            continue;
+        }
+        if !matches!(kind, Some(present_kind) if !present_kind.is_empty()) {
+            return Err(AssemblyError::MalformedManifest);
         }
     }
     Ok(artifacts)
+}
+
+fn ensure_stack_capacity(stack_count: usize) -> Result<(), AssemblyError> {
+    if stack_count >= MAX_STACKS {
+        return Err(AssemblyError::LimitExceeded);
+    }
+    Ok(())
 }
 
 enum TemplateIndex<'files, 'a> {

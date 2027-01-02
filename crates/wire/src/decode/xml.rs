@@ -96,7 +96,7 @@ pub fn decode_payload(
         .xml_name
         .as_deref()
         .or(target.xml_name.as_deref())
-        .unwrap_or(&target.name);
+        .map_or(&*target.name, |name| name);
     if !xml.lenient && !root.start_el().matches(name) {
         return Err(custom(format!(
             "invalid root, expected {name} got {:?}",
@@ -254,26 +254,26 @@ impl<'c, 'a> Xml<'c, 'a> {
         let target = self.context.shape(member.target)?;
         self.context.enter_member(target, depth)?;
         let key = Key::Field(member.field);
-        if member.xml_flattened
-            && let ShapeKind::List(list) = &target.kind
-        {
-            let item = self.element(&list.element, tag, self.context.deeper(depth)?)?;
-            let slot = fields.entry(key).or_insert_with(|| Value::List(Vec::new()));
-            if let Value::List(items) = slot {
-                items.push(item);
+        match (&target.kind, member.xml_flattened) {
+            (ShapeKind::List(list), true) => {
+                let item = self.element(&list.element, tag, self.context.deeper(depth)?)?;
+                let slot = fields.entry(key).or_insert_with(|| Value::List(Vec::new()));
+                if let Value::List(items) = slot {
+                    items.push(item);
+                }
             }
-        } else if member.xml_flattened
-            && let ShapeKind::Map(map) = &target.kind
-        {
-            let slot = fields
-                .entry(key)
-                .or_insert_with(|| Value::Map(BTreeMap::new()));
-            if let Value::Map(entries) = slot {
-                self.entry(map, tag, depth, entries)?;
+            (ShapeKind::Map(map), true) => {
+                let slot = fields
+                    .entry(key)
+                    .or_insert_with(|| Value::Map(BTreeMap::new()));
+                if let Value::Map(entries) = slot {
+                    self.entry(map, tag, depth, entries)?;
+                }
             }
-        } else {
-            let value = self.value(target, member.timestamp_format, tag, depth)?;
-            fields.insert(key, value);
+            _ => {
+                let value = self.value(target, member.timestamp_format, tag, depth)?;
+                fields.insert(key, value);
+            }
         }
         Ok(())
     }
@@ -414,7 +414,9 @@ impl<'c, 'a> Xml<'c, 'a> {
         while let Some(mut field) = tag.next_tag() {
             if field.start_el().matches(key_name) {
                 key = Some(try_data(&mut field).map_err(library)?.into_owned());
-            } else if field.start_el().matches(value_name) {
+                continue;
+            }
+            if field.start_el().matches(value_name) {
                 value = Some(self.element(&map.value, &mut field, child)?);
             }
         }

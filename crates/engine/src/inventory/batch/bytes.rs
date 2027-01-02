@@ -7,13 +7,13 @@ use inventory_core::inventory::{ResourceKey, ScopeKey};
 struct Size(usize);
 
 impl Size {
-    fn add(&mut self, bytes: usize) -> Result<(), StoreError> {
+    fn add_bytes(&mut self, bytes: usize) -> Result<(), StoreError> {
         self.0 = add(self.0, bytes)?;
         Ok(())
     }
 
     fn text(&mut self, value: &str) -> Result<(), StoreError> {
-        self.add(value.len())
+        self.add_bytes(value.len())
     }
 
     fn resource(&mut self, key: &ResourceKey) -> Result<(), StoreError> {
@@ -44,7 +44,7 @@ impl Size {
             self.text(branch)?;
         }
         if scope.context().is_some() {
-            self.add(32)?;
+            self.add_bytes(32)?;
         }
         Ok(())
     }
@@ -52,9 +52,9 @@ impl Size {
     fn lease(&mut self, lease: &WorkLease) -> Result<(), StoreError> {
         self.text(lease.sweep().as_str())?;
         self.scope(lease.scope())?;
-        self.add(lease.bindings().len())?;
-        self.add(lease.context().len())?;
-        self.add(lease.token().map_or(0, <[u8]>::len))
+        self.add_bytes(lease.bindings().len())?;
+        self.add_bytes(lease.context().len())?;
+        self.add_bytes(lease.token().map_or(0, <[u8]>::len))
     }
 }
 
@@ -88,6 +88,6 @@ pub(super) fn page(page: &PageCommit, expected_children: &[ScopeKey]) -> Result<
 pub(super) fn finish(finish: &ScopeFinish) -> Result<usize, StoreError> {
     let mut size = Size::default();
     size.lease(&finish.lease)?;
-    size.add(finish.detail.as_ref().map_or(0, String::len))?;
+    size.add_bytes(finish.detail.as_ref().map_or(0, String::len))?;
     Ok(size.0)
 }

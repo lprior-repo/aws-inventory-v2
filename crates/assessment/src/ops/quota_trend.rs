@@ -157,14 +157,7 @@ pub fn summarize_quota_trend(samples: &[Option<QuotaQuantity>]) -> Option<QuotaT
     let mut known_count = 0_usize;
 
     let mut index = 0_usize;
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            valid_samples(samples@),
-            index <= samples@.len(),
-            known_count <= index,
-            accumulated(known(samples@, index as nat), known_count, endpoints, minimum, maximum),
-        decreases samples@.len() - index,
-    ))]
+    #[cfg_attr(inventory_verus, verus_spec(invariant valid_samples(samples@), index <= samples@.len(), known_count <= index, accumulated(known(samples@, index as nat), known_count, endpoints, minimum, maximum), decreases samples@.len() - index))]
     while index < samples.len() {
         let row = samples.get(index)?;
         #[cfg(inventory_verus)]
@@ -176,17 +169,14 @@ pub fn summarize_quota_trend(samples: &[Option<QuotaQuantity>]) -> Option<QuotaT
             continue;
         };
         #[cfg(inventory_verus)]
-        proof! {
-            assert(samples@[index - 1] == Some(*sample));
-            assert(known(samples@, index as nat) == prior.push(*sample));
-        }
+        proof! { assert(samples@[index - 1] == Some(*sample)); assert(known(samples@, index as nat) == prior.push(*sample)); }
         #[cfg(inventory_verus)]
         proof_decl! { let ghost previous = (minimum, maximum); }
         let parts = decision::decimal_parts(sample.coefficient(), sample.scale())?;
         #[cfg(inventory_verus)]
         proof! { assert(matches_parts(*sample, parts)); }
         known_count = known_count.checked_add(1)?;
-        endpoints = Some(decision::update_endpoints(endpoints, parts));
+        endpoints = Some(decision::update_endpoints(&endpoints, &parts));
         if minimum.is_none() {
             minimum = Some((*sample, parts));
             maximum = Some((*sample, parts));
@@ -201,31 +191,7 @@ pub fn summarize_quota_trend(samples: &[Option<QuotaQuantity>]) -> Option<QuotaT
             }
         }
         #[cfg(inventory_verus)]
-        proof! {
-            let rows = prior.push(*sample);
-            let low = minimum->Some_0.0;
-            let high = maximum->Some_0.0;
-            let old_low = previous.0->Some_0.0;
-            let old_high = previous.1->Some_0.0;
-            if prior.len() > 0 {
-                assert(extrema(prior, old_low, old_high));
-                assert(value(low) <= value(old_low));
-                assert(value(old_high) <= value(high));
-            }
-            retain_member(prior, low, *sample);
-            retain_member(prior, high, *sample);
-            assert(value(low) <= value(*sample) <= value(high));
-            assert forall|j: int| 0 <= j < rows.len() implies
-                value(low) <= value(#[trigger] rows[j]) <= value(high) by {
-                if j < prior.len() {
-                    assert(rows[j] == prior[j]);
-                    assert(value(old_low) <= value(prior[j]) <= value(old_high));
-                } else {
-                    assert(rows[j] == *sample);
-                }
-            }
-            assert(accumulated(rows, known_count, endpoints, minimum, maximum));
-        }
+        proof! { let rows = prior.push(*sample); let low = minimum->Some_0.0; let high = maximum->Some_0.0; let old_low = previous.0->Some_0.0; let old_high = previous.1->Some_0.0; if prior.len() > 0 { assert(extrema(prior, old_low, old_high)); assert(value(low) <= value(old_low)); assert(value(old_high) <= value(high)); } retain_member(prior, low, *sample); retain_member(prior, high, *sample); assert(value(low) <= value(*sample) <= value(high)); assert forall|j: int| 0 <= j < rows.len() implies value(low) <= value(#[trigger] rows[j]) <= value(high) by { if j < prior.len() { assert(rows[j] == prior[j]); assert(value(old_low) <= value(prior[j]) <= value(old_high)); } else { assert(rows[j] == *sample); } } assert(accumulated(rows, known_count, endpoints, minimum, maximum)); }
     }
 
     if !decision::has_observation(known_count) {
@@ -234,7 +200,7 @@ pub fn summarize_quota_trend(samples: &[Option<QuotaQuantity>]) -> Option<QuotaT
 
     let net_change = if decision::has_net_change(known_count) {
         let (first, last) = endpoints?;
-        let (direction, magnitude) = decision::net_change(first, last)?;
+        let (direction, magnitude) = decision::net_change(&first, &last)?;
         let inner_direction = match direction {
             core::cmp::Ordering::Less => QuotaTrendDirection::Increase,
             core::cmp::Ordering::Equal => QuotaTrendDirection::Unchanged,

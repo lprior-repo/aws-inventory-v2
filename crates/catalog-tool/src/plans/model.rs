@@ -115,7 +115,7 @@ impl<'a> Model<'a> {
     ) -> Result<ShapeRef<'a>, &'static str> {
         for segment in path.split('.') {
             current = self.unwrap_aggregates(current)?;
-            (_, current) = resolve_member_segment(self, current, segment)?;
+            (_, current) = resolve_member_segment(self, &current, segment)?;
         }
         Ok(current)
     }
@@ -224,7 +224,7 @@ fn resolve_member_path<'a>(
     let mut segments = path.split('.').peekable();
     while let Some(segment) = segments.next() {
         current = model.unwrap_aggregates(current)?;
-        let (member, shape) = resolve_member_segment(model, current, segment)?;
+        let (member, shape) = resolve_member_segment(model, &current, segment)?;
         if segments.peek().is_none() {
             return Ok((member, shape));
         }
@@ -235,7 +235,7 @@ fn resolve_member_path<'a>(
 
 fn resolve_member_segment<'a>(
     model: &Model<'a>,
-    current: ShapeRef<'a>,
+    current: &ShapeRef<'a>,
     segment: &str,
 ) -> Result<(&'a Value, ShapeRef<'a>), &'static str> {
     if !matches!(shape_type(current.value), Some("structure" | "union")) {

@@ -29,7 +29,7 @@ struct Upstream {
     ca: PathBuf,
     count: Arc<AtomicU64>,
     cancel: CancellationToken,
-    owner: Option<JoinHandle<Result<(), String>>>,
+    owner: Option<JoinHandle<crate::error::BenchResult>>,
 }
 impl Upstream {
     async fn start(work: &Path) -> TestResult<Self> {
@@ -78,7 +78,7 @@ async fn upstream(
     response: &'static [u8],
     count: Arc<AtomicU64>,
     cancel: CancellationToken,
-) -> Result<(), String> {
+) -> crate::error::BenchResult {
     let incoming = stream::try_unfold(
         (listener, cancel),
         |(inner_listener, inner_cancel)| async move {
@@ -86,7 +86,7 @@ async fn upstream(
                 () = inner_cancel.cancelled() => Ok(None),
                 accepted = inner_listener.accept() => {
                     let (socket, _) = accepted.map_err(text)?;
-                    Ok::<_, String>(Some((socket, (inner_listener, inner_cancel))))
+                    Ok::<_, crate::error::BenchError>(Some((socket, (inner_listener, inner_cancel))))
                 }
             }
         },
@@ -103,7 +103,7 @@ async fn respond(
     acceptor: tokio_rustls::TlsAcceptor,
     response: &'static [u8],
     count: Arc<AtomicU64>,
-) -> Result<(), String> {
+) -> crate::error::BenchResult {
     let mut resolved_socket = acceptor.accept(socket).await.map_err(text)?;
     let mut bytes = vec![0; REQUEST.len()];
     resolved_socket.read_exact(&mut bytes).await.map_err(text)?;
@@ -127,7 +127,7 @@ async fn validate_regional_route_file(
     fronts: &[Front],
     upstreams: &[RegionUpstream],
     path: &Path,
-) -> Result<(), String> {
+) -> crate::error::BenchResult {
     let contents = tokio::fs::read_to_string(path).await.map_err(text)?;
     let mut lines = contents.lines();
     if lines.next() != Some("home\tus-east-1") || fronts.len() != upstreams.len() {
@@ -159,7 +159,9 @@ async fn validate_regional_route_file(
     Ok(())
 }
 
-async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sample>, String> {
+async fn regional_collection_traffic(
+    fronts: &[Front],
+) -> crate::error::BenchResult<Vec<series::Sample>> {
     if fronts.len() != 2 {
         return Err("regional collection must expose both routes".into());
     }
@@ -186,7 +188,7 @@ async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sam
         }
         tokio::time::advance(Duration::from_secs(1)).await;
         assert_eq!(within(exchange(west)).await.map_err(text)?, WEST_RESPONSE);
-        Ok::<_, String>(())
+        Ok::<_, crate::error::BenchError>(())
     };
     let collect = async {
         let result = traffic.await;
@@ -560,7 +562,7 @@ async fn consecutive_collections_each_start_with_a_full_bucket() -> TestResult {
                 .map_err(text)?
                 .contains("ThrottlingException")
         );
-        Ok::<_, String>(())
+        Ok::<_, crate::error::BenchError>(())
     };
     let first = within(super::collect(
         &upstream.endpoint,

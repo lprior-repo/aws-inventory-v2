@@ -1,14 +1,14 @@
 service_policy! { "cloudwatch-events";
     calls plans [
         ("DescribeApiDestination", arn_expanded("$", "ApiDestinationArn", &None, &["ApiDestinationArn"], ("Name", "ListApiDestinations", "Name"))?),
-        ("DescribeArchive", key_query_cursor("$", &["ArchiveName"], Paginator::None, &["ArchiveName", "ArchiveArn"], None, &Some(("ArchiveName", "ListArchives", "ArchiveName")))?),
+        ("DescribeArchive", key_query_cursor("$", &["ArchiveName"], Paginator::None, &["ArchiveName", "ArchiveArn"], key_query_options(None, &Some(("ArchiveName", "ListArchives", "ArchiveName"))))?),
         ("DescribeConnection", project!(
                 super::regional_arn("$", "ConnectionArn", &None)?, ["Name"],
                 exclude: paths(&["AuthParameters.InvocationHttpParameters.BodyParameters.Value", "AuthParameters.InvocationHttpParameters.HeaderParameters.Value", "AuthParameters.InvocationHttpParameters.QueryStringParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.BodyParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.HeaderParameters.Value", "AuthParameters.OAuthParameters.OAuthHttpParameters.QueryStringParameters.Value"])?,
                 expand: from_binding("Name", "ListConnections", "Name")?)),
         ("DescribeEventBus", arn_expanded("$", "Arn", &None, &["Arn"], ("Name", "ListEventBuses", "Name"))?),
         arn_listing("ListApiDestinations", "ApiDestinations", "ApiDestinationArn", "NextToken")?,
-        ("ListArchives", key_query_cursor("Archives", &["ArchiveName"], same_token("NextToken")?, &["ArchiveName", "EventSourceArn"], None, &None)?),
+        ("ListArchives", key_query_cursor("Archives", &["ArchiveName"], same_token("NextToken")?, &["ArchiveName", "EventSourceArn"], key_query_options(None, &None))?),
         arn_listing("ListConnections", "Connections", "ConnectionArn", "NextToken")?,
         arn_listing("ListEventBuses", "EventBuses", "Arn", "NextToken")?,
         arn_listing("ListEventSources", "EventSources", "Arn", "NextToken")?,

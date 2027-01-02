@@ -87,7 +87,7 @@ fn tokens(value: &Value) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
     let record = inventory_core::record::Record::encode(value)?;
     match record.root().get_field(FieldId::new(2)?)? {
         Some(ValueRef::List(values)) => values
-            .iter()?
+            .try_iter()?
             .map(|item_value| item_value?.to_value())
             .collect::<Result<_, _>>()
             .map_err(Into::into),
@@ -157,7 +157,7 @@ fn last_item_cursor_encodes_scalar_selection_and_truncation() -> TestResult {
         return Err("missing truncation flag".into());
     };
     assert_eq!(
-        flag.iter()?
+        flag.try_iter()?
             .map(|item_value| item_value?.to_value())
             .collect::<Result<Vec<_>, _>>()?,
         vec![Value::Int(i64::from(expected.value()))]

@@ -137,20 +137,42 @@ fn disagreeing_duplicates_conflict_identically_in_every_order() {
             assert_eq!(assess_both(&repeated, case), forward, "{case}");
         }
         for (third_case, third) in &rows {
-            if third == other {
-                continue;
-            }
-            let inner_case = format!("{case} + {third_case}");
-            let results = permutations([&valid, other, third])
-                .map(|item_rows| assess_both(&item_rows, &inner_case));
-            assert!(
-                results
-                    .array_windows::<2>()
-                    .all(|[left, right]| left == right),
-                "{inner_case}"
-            );
+            let situation = ThirdDuplicate {
+                valid: &valid,
+                other,
+                third,
+                case,
+                third_case,
+            };
+            assert_third_duplicate_order_independence(&assess_both, &situation);
         }
     }
+}
+
+struct ThirdDuplicate<'a> {
+    valid: &'a LambdaInput,
+    other: &'a LambdaInput,
+    third: &'a LambdaInput,
+    case: &'a str,
+    third_case: &'a str,
+}
+
+fn assert_third_duplicate_order_independence(
+    assess_both: &impl Fn(&[LambdaInput], &str) -> (LambdaAssessment, LambdaAssessment),
+    situation: &ThirdDuplicate<'_>,
+) {
+    if situation.third == situation.other {
+        return;
+    }
+    let inner_case = format!("{} + {}", situation.case, situation.third_case);
+    let results = permutations([situation.valid, situation.other, situation.third])
+        .map(|item_rows| assess_both(&item_rows, &inner_case));
+    assert!(
+        results
+            .array_windows::<2>()
+            .all(|[left, right]| left == right),
+        "{inner_case}"
+    );
 }
 
 #[test]

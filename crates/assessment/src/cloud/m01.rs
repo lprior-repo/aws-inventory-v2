@@ -323,24 +323,23 @@ impl CloudResourceKey {
         Self(CloudResourceKeyKind::AwsPartitioned { partition, key })
     }
 
-    pub fn from_parts_in_partition(
-        provider: Option<&str>,
-        partition: Partition,
-        scope: &str,
-        location: &str,
-        kind: &str,
-        id: &str,
-    ) -> Result<Self, CloudKeyError> {
-        let resolved_provider = decide_provider(provider)?;
+    pub fn from_parts_in_partition(parts: &CloudResourceParts<'_>) -> Result<Self, CloudKeyError> {
+        let resolved_provider = decide_provider(parts.provider)?;
         let key = match resolved_provider {
             CloudProvider::Aws => {
-                if !decision::aws_partition_region_valid(partition.as_str(), location) {
+                if !decision::aws_partition_region_valid(parts.partition.as_str(), parts.location) {
                     return Err(CloudKeyError::Location);
                 }
-                aws_key_in_partition(partition, scope, location, kind, id)
+                aws_key_in_partition(
+                    parts.partition,
+                    parts.scope,
+                    parts.location,
+                    parts.kind,
+                    parts.id,
+                )
             }
-            CloudProvider::Azure => azure_key(scope, location, kind, id),
-            CloudProvider::Gcp => gcp_key(scope, location, kind, id),
+            CloudProvider::Azure => azure_key(parts.scope, parts.location, parts.kind, parts.id),
+            CloudProvider::Gcp => gcp_key(parts.scope, parts.location, parts.kind, parts.id),
         };
         admit_typed_key(resolved_provider, key)
     }
@@ -363,14 +362,14 @@ impl CloudResourceKey {
         partition: Partition,
         identity: &ResourceIdentity<'_>,
     ) -> Result<Self, CloudKeyError> {
-        Self::from_parts_in_partition(
-            Some("aws"),
+        Self::from_parts_in_partition(&CloudResourceParts {
+            provider: Some("aws"),
             partition,
-            identity.account(),
-            identity.region(),
-            identity.kind(),
-            identity.id(),
-        )
+            scope: identity.account(),
+            location: identity.region(),
+            kind: identity.kind(),
+            id: identity.id(),
+        })
     }
 
     #[must_use]
@@ -488,7 +487,14 @@ pub fn key_from_parts(
     kind: &str,
     id: &str,
 ) -> Result<CloudResourceKey, CloudKeyError> {
-    CloudResourceKey::from_parts_in_partition(provider, Partition::Aws, scope, location, kind, id)
+    CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+        provider,
+        partition: Partition::Aws,
+        scope,
+        location,
+        kind,
+        id,
+    })
 }
 
 fn admit_typed_key(
@@ -645,18 +651,8 @@ impl<V> CloudResourceIndex<V> {
     pub fn get(&self, key: &CloudResourceKey) -> Option<&V> {
         self.entries.get(key)
     }
-    pub fn get_parts(
-        &self,
-        provider: Option<&str>,
-        partition: Partition,
-        scope: &str,
-        location: &str,
-        kind: &str,
-        id: &str,
-    ) -> Result<Option<&V>, CloudKeyError> {
-        let key = CloudResourceKey::from_parts_in_partition(
-            provider, partition, scope, location, kind, id,
-        )?;
+    pub fn get_parts(&self, parts: &CloudResourceParts<'_>) -> Result<Option<&V>, CloudKeyError> {
+        let key = CloudResourceKey::from_parts_in_partition(parts)?;
         Ok(self.entries.get(&key))
     }
 
@@ -669,14 +665,7 @@ impl<V> CloudResourceIndex<V> {
         parts: CloudResourceParts<'_>,
         value: V,
     ) -> Result<Option<V>, CloudIndexInsertError<V>> {
-        let key = match CloudResourceKey::from_parts_in_partition(
-            parts.provider,
-            parts.partition,
-            parts.scope,
-            parts.location,
-            parts.kind,
-            parts.id,
-        ) {
+        let key = match CloudResourceKey::from_parts_in_partition(&parts) {
             Ok(key) => key,
             Err(error) => return Err(CloudIndexInsertError { error, value }),
         };

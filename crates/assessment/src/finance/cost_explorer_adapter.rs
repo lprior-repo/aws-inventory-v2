@@ -741,36 +741,24 @@ fn scan_ce_mantissa(bytes: &[u8], mantissa_end: usize) -> Result<CeMantissa, Pri
     let mut after_decimal = false;
     let mut integer_digits = 0_usize;
     let mut fractional_digits = 0_usize;
-    let mut index = 0_usize;
     let negative = bytes.first() == Some(&b'-');
-    if negative || bytes.first() == Some(&b'+') {
-        index = 1;
-    }
-    while index < mantissa_end {
+    let start = usize::from(negative || bytes.first() == Some(&b'+'));
+    for index in start..mantissa_end {
         let byte = *bytes.get(index).ok_or(PriceError::InvalidDecimal)?;
-        if byte == b'.' && !after_decimal {
-            after_decimal = true;
-        } else if byte.is_ascii_digit() {
-            let digit = byte.checked_sub(b'0').ok_or(PriceError::InvalidDecimal)?;
-            *digits
-                .get_mut(digit_count)
-                .ok_or(PriceError::InvalidDecimal)? = digit;
-            digit_count = digit_count
-                .checked_add(1)
-                .ok_or(PriceError::InvalidDecimal)?;
-            if after_decimal {
-                fractional_digits = fractional_digits
+        match byte {
+            b'.' if !after_decimal => after_decimal = true,
+            _ if byte.is_ascii_digit() => {
+                let digit = byte.checked_sub(b'0').ok_or(PriceError::InvalidDecimal)?;
+                *digits
+                    .get_mut(digit_count)
+                    .ok_or(PriceError::InvalidDecimal)? = digit;
+                digit_count = digit_count
                     .checked_add(1)
                     .ok_or(PriceError::InvalidDecimal)?;
-            } else {
-                integer_digits = integer_digits
-                    .checked_add(1)
-                    .ok_or(PriceError::InvalidDecimal)?;
+                count_mantissa_digit(after_decimal, &mut integer_digits, &mut fractional_digits)?;
             }
-        } else {
-            return Err(PriceError::InvalidDecimal);
+            _ => return Err(PriceError::InvalidDecimal),
         }
-        index = index.checked_add(1).ok_or(PriceError::InvalidDecimal)?;
     }
     if integer_digits == 0 || after_decimal && fractional_digits == 0 {
         return Err(PriceError::InvalidDecimal);
@@ -781,6 +769,23 @@ fn scan_ce_mantissa(bytes: &[u8], mantissa_end: usize) -> Result<CeMantissa, Pri
         fractional_digits,
         negative,
     })
+}
+
+fn count_mantissa_digit(
+    after_decimal: bool,
+    integer_digits: &mut usize,
+    fractional_digits: &mut usize,
+) -> Result<(), PriceError> {
+    if after_decimal {
+        *fractional_digits = fractional_digits
+            .checked_add(1)
+            .ok_or(PriceError::InvalidDecimal)?;
+        return Ok(());
+    }
+    *integer_digits = integer_digits
+        .checked_add(1)
+        .ok_or(PriceError::InvalidDecimal)?;
+    Ok(())
 }
 
 fn assemble_ce_scaled(mantissa: CeMantissa, exponent: i32) -> Result<DecimalScaled, PriceError> {
@@ -852,7 +857,10 @@ fn trim_ce_digits(
     digit_count: usize,
 ) -> Result<CeTrimmedDigits, PriceError> {
     let mut start = 0_usize;
-    while start < digit_count && digits.get(start).copied() == Some(0) {
+    while let Some(0) = digits.get(start).copied() {
+        if start >= digit_count {
+            break;
+        }
         start = start.checked_add(1).ok_or(PriceError::InvalidDecimal)?;
     }
     if start == digit_count {
@@ -863,13 +871,14 @@ fn trim_ce_digits(
         });
     }
     let mut end = digit_count;
-    while end > start
-        && digits
-            .get(end.checked_sub(1).ok_or(PriceError::InvalidDecimal)?)
-            .copied()
-            == Some(0)
-    {
-        end = end.checked_sub(1).ok_or(PriceError::InvalidDecimal)?;
+    while let Some(previous) = end.checked_sub(1) {
+        if previous < start {
+            break;
+        }
+        if digits.get(previous).copied() != Some(0) {
+            break;
+        }
+        end = previous;
     }
     Ok(CeTrimmedDigits {
         start,
@@ -881,7 +890,10 @@ fn trim_ce_digits(
 fn parse_ce_decimal_parts(value: &str) -> Result<(CeMantissa, i32), PriceError> {
     let bytes = value.as_bytes();
     let exponent_index = bytes.iter().position(|byte| matches!(byte, b'e' | b'E'));
-    let mantissa_end = exponent_index.unwrap_or(bytes.len());
+    let mantissa_end = match exponent_index {
+        Some(position) => position,
+        None => bytes.len(),
+    };
     let exponent = match exponent_index {
         Some(position) => {
             let tail = bytes

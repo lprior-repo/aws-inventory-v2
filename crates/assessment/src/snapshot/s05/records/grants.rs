@@ -189,51 +189,73 @@ impl<'a> GrantIndex<'a> {
         if let (false, [entry]) = (whole_snapshot, entries) {
             return self.verify_single_entry(entry, evidence, budget);
         }
-        let mut claims = crate::try_vec_exact(entries.len(), CodecError::Bound)?;
-        for entry in entries {
-            let key = ReferenceGrantKey::for_reference(
-                &entry.from(),
-                &(entry.relation(), entry.provenance()),
-                entry.target(),
-            )?;
-            claims.push((key, verified_claim(entry, evidence), entry.target()));
-        }
-        claims.sort_unstable_by_key(|&(key, claim, _)| (key, claim));
+        let claims = collect_claims(entries, evidence)?;
         for grants in &self.0 {
-            let begin = claims.partition_point(|&(key, _, _)| key < grants.key);
-            let end = claims.partition_point(|&(key, _, _)| key <= grants.key);
-            let group = claims.get(begin..end).ok_or(CodecError::Resolution)?;
-            let Some(&(_, _, target)) = group.last() else {
-                if whole_snapshot {
-                    return Err(CodecError::Resolution);
-                }
-                continue;
-            };
-            grants.validate_kinds(target)?;
-            grants.verify_omissions(
-                target,
-                evidence,
-                budget,
-                || group.iter().any(|row| row.1.verifies_wildcard(grants)),
-                |id| {
-                    group
-                        .binary_search_by(|row| row.1.cmp(&Claim::Resolved(id)))
-                        .is_ok()
-                },
-                |id, item_budget| {
-                    for &(_, claim, _) in group {
-                        item_budget.debit(1)?;
-                        if claim.covers_ambiguity(grants, id, item_budget)? {
-                            return Ok(true);
-                        }
-                    }
-                    Ok(false)
-                },
-            )?;
+            verify_grant_group(grants, &claims, evidence, budget, whole_snapshot)?;
         }
         Ok(())
     }
+}
 
+type ClaimRow<'a, 'b> = (ReferenceGrantKey, Claim<'a>, &'a Reference<'b>);
+
+fn collect_claims<'a, 'b>(
+    entries: &'a [ReferenceOutcome<'b>],
+    evidence: &EndpointEvidenceSet<'_>,
+) -> Result<Vec<ClaimRow<'a, 'b>>, CodecError> {
+    let mut claims = crate::try_vec_exact(entries.len(), CodecError::Bound)?;
+    for entry in entries {
+        let key = ReferenceGrantKey::for_reference(
+            &entry.from(),
+            &(entry.relation(), entry.provenance()),
+            entry.target(),
+        )?;
+        claims.push((key, verified_claim(entry, evidence), entry.target()));
+    }
+    claims.sort_unstable_by_key(|&(key, claim, _)| (key, claim));
+    Ok(claims)
+}
+
+fn verify_grant_group(
+    grants: &GrantSet<'_>,
+    claims: &[ClaimRow<'_, '_>],
+    evidence: &EndpointEvidenceSet<'_>,
+    budget: &mut ScanBudget,
+    whole_snapshot: bool,
+) -> Result<(), CodecError> {
+    let begin = claims.partition_point(|&(key, _, _)| key < grants.key);
+    let end = claims.partition_point(|&(key, _, _)| key <= grants.key);
+    let group = claims.get(begin..end).ok_or(CodecError::Resolution)?;
+    let Some(&(_, _, target)) = group.last() else {
+        if whole_snapshot {
+            return Err(CodecError::Resolution);
+        }
+        return Ok(());
+    };
+    grants.validate_kinds(target)?;
+    grants.verify_omissions(
+        target,
+        evidence,
+        budget,
+        || group.iter().any(|row| row.1.verifies_wildcard(grants)),
+        |id| {
+            group
+                .binary_search_by(|row| row.1.cmp(&Claim::Resolved(id)))
+                .is_ok()
+        },
+        |id, item_budget| {
+            for &(_, claim, _) in group {
+                item_budget.debit(1)?;
+                if claim.covers_ambiguity(grants, id, item_budget)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        },
+    )
+}
+
+impl<'a> GrantIndex<'a> {
     fn verify_single_entry(
         &self,
         entry: &ReferenceOutcome<'_>,
@@ -310,14 +332,7 @@ impl<'a> GrantSet<'a> {
         ambiguous: impl Fn(&str, &mut ScanBudget) -> Result<bool, CodecError>,
     ) -> Result<(), CodecError> {
         if self.expected.first() == Some(&None) && !wildcard_verified() {
-            let rows = super::eligible(target, evidence, self.kinds, None, budget)?;
-            for index in rows.flatten() {
-                if let Some(found) = super::matching_row(target, evidence, index, budget)?
-                    && self.expected.binary_search(&Some(found.id())).is_err()
-                {
-                    return Err(CodecError::Resolution);
-                }
-            }
+            self.verify_wildcard_rows(target, evidence, budget)?;
         }
         for &id in self.expected.iter().flatten() {
             if resolved(id) {
@@ -329,6 +344,23 @@ impl<'a> GrantSet<'a> {
                 CensusScan::Unique(_) | CensusScan::Ambiguous | CensusScan::Indeterminate => {
                     return Err(CodecError::Resolution);
                 }
+            }
+        }
+        Ok(())
+    }
+
+    fn verify_wildcard_rows(
+        &self,
+        target: &Reference<'_>,
+        evidence: &EndpointEvidenceSet<'_>,
+        budget: &mut ScanBudget,
+    ) -> Result<(), CodecError> {
+        let rows = super::eligible(target, evidence, self.kinds, None, budget)?;
+        for index in rows.flatten() {
+            if let Some(found) = super::matching_row(target, evidence, index, budget)?
+                && self.expected.binary_search(&Some(found.id())).is_err()
+            {
+                return Err(CodecError::Resolution);
             }
         }
         Ok(())

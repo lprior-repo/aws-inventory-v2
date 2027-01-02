@@ -79,7 +79,7 @@ fn cooldown_rejects_early_start_without_changing_last_admission() -> Result<(), 
         Err(ApiError::Exhausted(_))
     ));
     assert_eq!(state.last_start, Some(base));
-    assert_eq!(state.due_at()?, Some(deadline));
+    assert_eq!(state.cooldown_until, Some(deadline));
     state.admit_start(deadline, None)?;
     assert_eq!(state.last_start, Some(deadline));
     Ok(())

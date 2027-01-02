@@ -68,17 +68,27 @@ fn append_hierarchy_cases(
     regions: &[u16],
 ) {
     for &current_accounts in accounts {
-        for &current_regions in regions {
-            let groups = u32::from(current_accounts)
-                .saturating_mul(u32::from(current_regions))
-                .saturating_mul(3);
-            if current_nodes >= groups {
-                cases.push(Case::Hierarchy {
-                    nodes: current_nodes,
-                    accounts: current_accounts,
-                    regions: current_regions,
-                });
-            }
+        append_hierarchy_region_cases(cases, current_nodes, current_accounts, regions);
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn append_hierarchy_region_cases(
+    cases: &mut Vec<Case>,
+    current_nodes: u32,
+    current_accounts: u16,
+    regions: &[u16],
+) {
+    for &current_regions in regions {
+        let groups = u32::from(current_accounts)
+            .saturating_mul(u32::from(current_regions))
+            .saturating_mul(3);
+        if current_nodes >= groups {
+            cases.push(Case::Hierarchy {
+                nodes: current_nodes,
+                accounts: current_accounts,
+                regions: current_regions,
+            });
         }
     }
 }
@@ -128,11 +138,7 @@ fn node(id_bytes: u16, name_chars: u16, escaping: bool, seed: u64) -> SuiteResul
         return Err("graph name fixture exceeds 1024 characters".into());
     }
     let name = if escaping {
-        "'\\\n\t"
-            .chars()
-            .cycle()
-            .take(usize::from(name_chars))
-            .collect::<String>()
+        escaping_name(name_chars)
     } else {
         fixtures::text(usize::from(name_chars), seed)?
     };
@@ -165,6 +171,16 @@ fn node(id_bytes: u16, name_chars: u16, escaping: bool, seed: u64) -> SuiteResul
             Ok(1)
         },
     )
+}
+
+fn escaping_name(name_chars: u16) -> String {
+    const PATTERN: &str = "'\\\n\t";
+
+    let name_chars = usize::from(name_chars);
+    std::iter::repeat_n(PATTERN, name_chars.div_ceil(PATTERN.len()))
+        .flat_map(str::chars)
+        .take(name_chars)
+        .collect()
 }
 
 fn node_oracle(row: &NodeRow) -> SuiteResult<String> {

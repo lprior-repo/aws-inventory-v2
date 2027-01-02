@@ -174,31 +174,31 @@ fn finding(case: &Case) -> TestResult<Finding> {
 }
 
 fn finding_with_evidence(case: &Case, evidence: DynamoDbEvidence) -> TestResult<Finding> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
             .map_err(|error| context_error("evidence context", error))?,
-        CoverageClass::NoCoverage,
-        ReasonCode::FieldAbsent,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Absent,
-    )
+        coverage_class: CoverageClass::NoCoverage,
+        reason_code: ReasonCode::FieldAbsent,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Absent,
+    })
     .map_err(|error| context_error("hygiene envelope", error))?;
-    Finding::new(
-        case.check.as_str().as_bytes(),
-        b"1",
-        case.subject.as_bytes(),
-        SOURCE,
-        dynamodb_evidence_reference(
+    Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: case.check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: case.subject.as_bytes(),
+        evidence_source: SOURCE,
+        evidence_reference: dynamodb_evidence_reference(
             case.check,
             &resource(case)?,
             evidence,
             case.period,
             OBSERVED_AT_MS,
         ),
-        case.period,
+        period: case.period,
         envelope,
-    )
+    })
     .map_err(|error| context_error("deployed finding", error))
 }
 

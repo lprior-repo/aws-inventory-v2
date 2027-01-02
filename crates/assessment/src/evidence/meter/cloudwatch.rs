@@ -77,8 +77,8 @@ fn is_cloudwatch(service: &str) -> bool {
 
 fn arn_period(remainder: &str) -> Result<Option<CloudWatchPeriod>, MeterError> {
     let mut fields = remainder.splitn(6, ':');
-    let partition = fields.next().unwrap_or_default();
-    let service = fields.next().unwrap_or_default();
+    let partition = fields.next().ok_or(MeterError::InvalidProvenance)?;
+    let service = fields.next().ok_or(MeterError::InvalidProvenance)?;
     let inner_partition = match partition {
         "aws" => Partition::Aws,
         "aws-cn" => Partition::AwsCn,

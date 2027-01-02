@@ -124,17 +124,18 @@ fn topology_for_decision(
     same_region: bool,
 ) -> EdgeTopology {
     if unresolved {
-        EdgeTopology::Unresolved
-    } else if ambiguous {
-        EdgeTopology::Ambiguous
-    } else if verified_resolved {
-        if same_region {
-            EdgeTopology::SameRegion
-        } else {
-            EdgeTopology::CrossRegion
-        }
+        return EdgeTopology::Unresolved;
+    }
+    if ambiguous {
+        return EdgeTopology::Ambiguous;
+    }
+    if !verified_resolved {
+        return EdgeTopology::UnverifiedClaim;
+    }
+    if same_region {
+        EdgeTopology::SameRegion
     } else {
-        EdgeTopology::UnverifiedClaim
+        EdgeTopology::CrossRegion
     }
 }
 

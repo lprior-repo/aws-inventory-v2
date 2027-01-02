@@ -310,40 +310,7 @@ fn prior_catalogue_can_only_change_unselected_cases() -> SuiteResult {
     compare(&before, &after, &flags)?;
     for variant in 0..9 {
         let mut changed: manifest::Manifest = report::read_json(&path)?;
-        let first = changed.cases.first_mut().ok_or("missing fixture case")?;
-        match variant {
-            0 => first.workload_sha256 = "forged".into(),
-            1 => {
-                let duplicate = first.clone();
-                *changed.cases.last_mut().ok_or("missing case")? = duplicate;
-            }
-            2 => {
-                first.metadata.description.push_str(" changed");
-                first.workload_sha256 = manifest::digest(&serde_json::to_vec(&(
-                    SCHEMA_VERSION,
-                    &first.metadata,
-                    &first.workload,
-                ))?);
-            }
-            3 => {
-                changed.cases.pop().ok_or("missing case")?;
-            }
-            4 => changed.family_counts.clear(),
-            5 => changed.selected = 1,
-            _ => {
-                let last = changed.cases.last_mut().ok_or("missing unselected case")?;
-                match variant {
-                    6 => last.metadata.unit.clear(),
-                    7 => last.metadata.timing_boundary.clear(),
-                    _ => last.metadata.id.push_str("-alias"),
-                }
-                last.workload_sha256 = manifest::digest(&serde_json::to_vec(&(
-                    SCHEMA_VERSION,
-                    &last.metadata,
-                    &last.workload,
-                ))?);
-            }
-        }
+        mutate_catalogue(&mut changed, variant)?;
         let bad = root.path().join(format!("bad-{variant}.json"));
         report::write_json(&bad, &changed)?;
         flags.baseline_manifest = Some(bad);
@@ -364,5 +331,47 @@ fn prior_catalogue_can_only_change_unselected_cases() -> SuiteResult {
         compare(&before, &after, &flags).is_err(),
         "incomplete samples passed with alternate catalogue",
     )?;
+    Ok(())
+}
+
+fn mutate_catalogue(catalogue: &mut manifest::Manifest, variant: usize) -> SuiteResult {
+    let Some(first) = catalogue.cases.first_mut() else {
+        return Err("missing fixture case".into());
+    };
+    match variant {
+        0 => first.workload_sha256 = "forged".into(),
+        1 => {
+            let duplicate = first.clone();
+            *catalogue.cases.last_mut().ok_or("missing case")? = duplicate;
+        }
+        2 => {
+            first.metadata.description.push_str(" changed");
+            first.workload_sha256 = manifest::digest(&serde_json::to_vec(&(
+                SCHEMA_VERSION,
+                &first.metadata,
+                &first.workload,
+            ))?);
+        }
+        3 => {
+            catalogue.cases.pop().ok_or("missing case")?;
+        }
+        4 => catalogue.family_counts.clear(),
+        5 => catalogue.selected = 1,
+        _ => {
+            let Some(last) = catalogue.cases.last_mut() else {
+                return Err("missing unselected case".into());
+            };
+            match variant {
+                6 => last.metadata.unit.clear(),
+                7 => last.metadata.timing_boundary.clear(),
+                _ => last.metadata.id.push_str("-alias"),
+            }
+            last.workload_sha256 = manifest::digest(&serde_json::to_vec(&(
+                SCHEMA_VERSION,
+                &last.metadata,
+                &last.workload,
+            ))?);
+        }
+    }
     Ok(())
 }

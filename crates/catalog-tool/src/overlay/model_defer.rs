@@ -105,7 +105,10 @@ fn tag_observation(required: &str, tags: &Regex, doc: Option<&str>) -> String {
 }
 
 fn purpose(tags: &Regex, doc: Option<&str>, limit: usize) -> String {
-    let plain = tags.replace_all(doc.unwrap_or_default(), " ");
+    let Some(doc) = doc else {
+        return String::new();
+    };
+    let plain = tags.replace_all(doc, " ");
     plain
         .split_whitespace()
         .enumerate()
@@ -131,9 +134,10 @@ fn pinned_first_sentence(required: &str, tags: &Regex, doc: Option<&str>) -> Str
     let mut text = if required.is_empty() {
         PARENT_BINDING_REASON.to_owned()
     } else {
-        let reason = PARENT_BINDING_REASON
-            .strip_prefix("No ")
-            .unwrap_or(PARENT_BINDING_REASON);
+        let reason = match PARENT_BINDING_REASON.strip_prefix("No ") {
+            Some(reason) => reason,
+            None => PARENT_BINDING_REASON,
+        };
         format!("Requires {required}; no {reason}")
     };
     if let Some(excerpt) = doc.and_then(|present_doc| first_sentence(tags, present_doc)) {

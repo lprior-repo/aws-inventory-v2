@@ -46,18 +46,16 @@ fn page_projection_cache_is_reused_across_row_chunks_and_skips_empty_chunks() ->
     let mut budget = PageContextBudget::new(&ancestry, rows.len())?;
     let mut cache = None;
     let first = super::super::contexts_at_projected(
-        plan,
         [(0, &first_row)].into_iter(),
-        (&empty, &empty, &ancestry, &scope),
+        &super::super::PageSources::new(plan, &empty, &empty, &ancestry, &scope),
         &mut budget,
         &mut cache,
         true,
     )?;
     assert!(cache.is_some());
     let second = super::super::contexts_at_projected(
-        plan,
         [(1, &second_row)].into_iter(),
-        (&empty, &empty, &ancestry, &scope),
+        &super::super::PageSources::new(plan, &empty, &empty, &ancestry, &scope),
         &mut budget,
         &mut cache,
         true,
@@ -66,12 +64,14 @@ fn page_projection_cache_is_reused_across_row_chunks_and_skips_empty_chunks() ->
         .into_iter()
         .map(|(ordinal, row)| {
             let frame = super::super::project_frame(
-                plan,
                 ordinal,
                 row,
-                &empty,
-                &empty,
-                (scope.service(), scope.operation(), scope.branch()),
+                &super::super::FrameSources::new(
+                    plan,
+                    &empty,
+                    &empty,
+                    (scope.service(), scope.operation(), scope.branch()),
+                ),
             )?;
             ancestry
                 .push(frame)
@@ -86,9 +86,8 @@ fn page_projection_cache_is_reused_across_row_chunks_and_skips_empty_chunks() ->
     let mut empty_cache = None;
     let mut empty_budget = PageContextBudget::new(&ancestry, 0)?;
     let empty_contexts = super::super::contexts_at_projected(
-        plan,
         std::iter::empty::<(usize, &Record)>(),
-        (&empty, &empty, &ancestry, &scope),
+        &super::super::PageSources::new(plan, &empty, &empty, &ancestry, &scope),
         &mut empty_budget,
         &mut empty_cache,
         true,
@@ -111,9 +110,12 @@ fn large_inherited_context_rejects_many_tiny_rows_before_projecting_a_page() -> 
         request: Box::new([]),
     };
     let ancestry = DiscoveryContext::empty().push(DiscoveryFrame::project(
-        ServiceId::parse("transfer")?,
-        OperationId::parse("ListServers")?,
-        0,
+        &inventory_core::inventory::DiscoveryFrameIdentity {
+            service: ServiceId::parse("transfer")?,
+            operation: OperationId::parse("ListServers")?,
+            ordinal: 0,
+            branch: None,
+        },
         &projection,
         &selected,
         &empty,
@@ -131,7 +133,10 @@ fn large_inherited_context_rejects_many_tiny_rows_before_projecting_a_page() -> 
         OperationId::parse(plan.operation_name())?,
         None,
     )?;
-    let result = super::super::contexts(plan, &rows, &empty, &empty, &ancestry, &scope);
+    let result = super::super::contexts(
+        &rows,
+        &super::super::PageSources::new(plan, &empty, &empty, &ancestry, &scope),
+    );
     assert!(matches!(
         result,
         Err(SweepError::Operation(

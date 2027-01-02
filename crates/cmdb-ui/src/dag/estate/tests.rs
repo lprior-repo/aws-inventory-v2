@@ -87,7 +87,7 @@ fn embedded_line_breaks_cannot_push_the_estate_tip_details_off_screen() {
     );
     let failure = super::EstateState::Failed("Disconnected\nRefresh\u{2028}to\u{0085}retry");
     assert_eq!(
-        super::estate_message(failure, &Estate::default()),
+        super::estate_message(&failure, &Estate::default()),
         "Disconnected Refresh to retry"
     );
     let failure = super::EstateState::FailedWithUnverified {
@@ -96,8 +96,71 @@ fn embedded_line_breaks_cannot_push_the_estate_tip_details_off_screen() {
         unreadable: 3,
     };
     assert_eq!(
-        super::estate_message(failure, &Estate::default()),
+        super::estate_message(&failure, &Estate::default()),
         "Disconnected Refresh to retry · 2 unknown · 3 unreadable"
+    );
+}
+
+#[test]
+fn partial_ready_estate_keeps_verified_nodes_visible() {
+    use super::{EstateState, estate_message};
+
+    let partial = Estate {
+        nodes: vec![row("AWS::EC2::VPC", "vpc-a")].into(),
+        unclassified: 1,
+        unreadable: 2,
+        ..Estate::default()
+    };
+    let state = EstateState::ReadyWithUnverified {
+        unknown: 1,
+        unreadable: 2,
+    };
+
+    assert_eq!(estate_message(&state, &partial), "");
+    assert_eq!(estate_message(&EstateState::Ready, &partial), "");
+
+    let empty = Estate {
+        nodes: Vec::new().into(),
+        ..partial
+    };
+    assert_eq!(
+        estate_message(&state, &empty),
+        "No deployed resources verified in this snapshot · 1 unknown · 2 unreadable"
+    );
+    assert_eq!(
+        estate_message(&EstateState::Loading, &empty),
+        "Loading estate…"
+    );
+    assert_eq!(
+        estate_message(
+            &EstateState::FailedWithUnverified {
+                error: "Unavailable",
+                unknown: 1,
+                unreadable: 2,
+            },
+            &empty,
+        ),
+        "Unavailable · 1 unknown · 2 unreadable"
+    );
+}
+
+#[test]
+fn message_only_estate_states_keep_their_controls() {
+    use super::{EstateState, estate_message};
+
+    let partial = Estate {
+        nodes: vec![row("AWS::EC2::VPC", "vpc-a")].into(),
+        unclassified: 1,
+        unreadable: 2,
+        ..Estate::default()
+    };
+    assert_eq!(
+        estate_message(&EstateState::EmptyTags("Team"), &partial),
+        "No tags match this search"
+    );
+    assert_eq!(
+        estate_message(&EstateState::Failed("Unavailable"), &partial),
+        "Unavailable"
     );
 }
 
@@ -298,6 +361,34 @@ fn hover_slop_does_not_turn_blank_pixels_into_clicks() {
 }
 
 #[test]
+fn minimum_painted_dot_stays_hoverable_at_very_low_zoom() {
+    let model = EstateModel::build(&Estate {
+        nodes: std::sync::Arc::new(vec![row("AWS::IAM::Role", "role")]),
+        ..Estate::default()
+    });
+    let layout = model.layout();
+    let map = Rect {
+        pos: dvec2(0.0, 0.0),
+        size: dvec2(900.0, 700.0),
+    };
+    let [x, y] = layout.point(0).unwrap_or_default();
+    for (scale, hover_outside) in [(0.001, None), (0.1, Some(0))] {
+        let view = ViewTransform {
+            scale,
+            ..Default::default()
+        };
+        let centre = view.to_screen(map, x, y);
+        let radius = (f64::from(layout.radius(0)) * f64::from(scale)).max(2.0);
+        let inside = dvec2(centre.x + radius - 0.2, centre.y);
+        let outside = dvec2(centre.x + radius + 0.5, centre.y);
+        assert_eq!(painted_at(layout, view, map, &[], inside), Some(0));
+        assert_eq!(hit_at(layout, view, map, inside), Some(0));
+        assert_eq!(painted_at(layout, view, map, &[], outside), None);
+        assert_eq!(hit_at(layout, view, map, outside), hover_outside);
+    }
+}
+
+#[test]
 fn moving_the_hover_relights_only_the_new_neighbourhood() {
     let model = EstateModel::build(&estate());
     let vpc = model.index_of("AWS::EC2::VPC/vpc-a");
@@ -371,7 +462,7 @@ fn every_service_and_component_is_reachable_after_paging_fit_and_zoom() {
             pos: dvec2(30.0, 220.0),
             size,
         };
-        let floor = ViewTransform::zoom_floor(rect, layout.width(), layout.height());
+        let floor = ViewTransform::zoom_floor(&rect, layout.width(), layout.height());
         let fit = ViewTransform::fit_within(rect, layout.width(), layout.height(), floor);
         for (node, &[x, y]) in layout.points().iter().enumerate() {
             let anchor = fit.to_screen(rect, x, y);
@@ -655,7 +746,7 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
     );
     assert_eq!(
         super::estate_message(
-            super::EstateState::ReadyWithUnverified {
+            &super::EstateState::ReadyWithUnverified {
                 unknown: 1,
                 unreadable: 1
             },
@@ -667,7 +758,7 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
         "No deployed resources verified in this snapshot · 1 unknown · 1 unreadable · 1 metadata record"
     );
     assert_eq!(
-        super::estate_message(super::EstateState::Ready, &Estate::default()),
+        super::estate_message(&super::EstateState::Ready, &Estate::default()),
         "No deployed resources verified in this snapshot"
     );
     Ok(())
@@ -1029,7 +1120,7 @@ fn tag_search_distinguishes_missing_memberships_from_an_empty_account() {
         ("xyz", "No tags match this search"),
     ] {
         assert_eq!(
-            estate_message(EstateState::EmptyTags(query), &Estate::default()),
+            estate_message(&EstateState::EmptyTags(query), &Estate::default()),
             expected
         );
     }

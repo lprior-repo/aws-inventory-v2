@@ -239,13 +239,13 @@ pub fn aggregate_attributed_gpu_sagemaker<'line, 'bill, 'data>(
                 },
             }
         });
-    let coverage = Some(ComputeAttributionSource {
+    let coverage = ComputeAttributionSource {
         source_status: report.source_status(),
         source_qualification: report.source_qualification(),
         graph_coverage: report.graph_coverage(),
         source_evidence: report.source_bill().source_evidence(),
-    });
-    aggregate_inputs(inputs, report.line_count(), coverage)
+    };
+    aggregate_inputs(inputs, report.line_count(), Some(&coverage))
 }
 
 fn validate_attribution_report(
@@ -289,7 +289,7 @@ fn validate_attribution_report(
 fn aggregate_inputs<'line, 'data, 'source>(
     inputs: impl ExactSizeIterator<Item = AttributedInput<'line, 'data>>,
     input_count: usize,
-    attribution: Option<ComputeAttributionSource<'source>>,
+    attribution: Option<&ComputeAttributionSource<'source>>,
 ) -> Result<ComputeServiceTotals<'line, 'data>, ComputeSpendError> {
     if input_count > MAX_CUR_BATCH_ROWS || inputs.len() != input_count {
         return Err(ComputeSpendError::TooManyLines);
@@ -298,18 +298,7 @@ fn aggregate_inputs<'line, 'data, 'source>(
     let mut totals = aggregate_contributions(&contributions)?;
     if let Some(source) = attribution {
         for total in &mut totals {
-            for row in &mut total.sources {
-                let file_index = row
-                    .source_file_index
-                    .ok_or(ComputeSpendError::InvalidAttributionEvidence)?;
-                row.source_checksum = Some(
-                    source
-                        .source_evidence
-                        .get(file_index)
-                        .ok_or(ComputeSpendError::InvalidAttributionEvidence)?
-                        .content_checksum(),
-                );
-            }
+            attach_source_checksums(total, source)?;
         }
     }
     let matched_lines = contributions
@@ -396,35 +385,58 @@ fn service_from_code(code: u8) -> ComputeService {
     }
 }
 
+fn attach_source_checksums<'data, 'source>(
+    total: &mut ComputeSpendTotal<'_, 'data>,
+    source: &ComputeAttributionSource<'source>,
+) -> Result<(), ComputeSpendError> {
+    for row in &mut total.sources {
+        let file_index = row
+            .source_file_index
+            .ok_or(ComputeSpendError::InvalidAttributionEvidence)?;
+        row.source_checksum = Some(
+            source
+                .source_evidence
+                .get(file_index)
+                .ok_or(ComputeSpendError::InvalidAttributionEvidence)?
+                .content_checksum(),
+        );
+    }
+    Ok(())
+}
+
 fn aggregate_contributions<'line, 'data>(
     contributions: &[Contribution<'line, 'data>],
 ) -> Result<Vec<ComputeSpendTotal<'line, 'data>>, ComputeSpendError> {
     let mut totals =
         crate::try_vec_exact(contributions.len(), ComputeSpendError::AllocationFailure)?;
     let mut start = 0usize;
-    while start < contributions.len() {
-        let mut end = start
-            .checked_add(1)
-            .ok_or(ComputeSpendError::AllocationFailure)?;
-        while end < contributions.len() && same_bucket(contributions, start, end) {
-            end = end
-                .checked_add(1)
-                .ok_or(ComputeSpendError::AllocationFailure)?;
-        }
+    while let Some(first) = contributions.get(start) {
+        let end = contribution_group_end(contributions, start, first)?;
         totals.push(make_total(contributions, start, end)?);
         start = end;
     }
     Ok(totals)
 }
 
-fn same_bucket(contributions: &[Contribution<'_, '_>], left: usize, right: usize) -> bool {
-    match (contributions.get(left), contributions.get(right)) {
-        (Some(present_left), Some(present_right)) => {
-            present_left.product == present_right.product
-                && compare_keys(&present_left.key, &present_right.key) == Ordering::Equal
+fn contribution_group_end<'line, 'data>(
+    contributions: &[Contribution<'line, 'data>],
+    start: usize,
+    first: &Contribution<'line, 'data>,
+) -> Result<usize, ComputeSpendError> {
+    let mut end = start
+        .checked_add(1)
+        .ok_or(ComputeSpendError::AllocationFailure)?;
+    while let Some(contribution) = contributions.get(end) {
+        if contribution.product != first.product
+            || compare_keys(&contribution.key, &first.key) != Ordering::Equal
+        {
+            break;
         }
-        _ => false,
+        end = end
+            .checked_add(1)
+            .ok_or(ComputeSpendError::AllocationFailure)?;
     }
+    Ok(end)
 }
 
 fn make_total<'line, 'data>(

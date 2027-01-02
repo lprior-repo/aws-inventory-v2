@@ -49,7 +49,10 @@ impl<'a, 'm, 'd> State<'a, 'm, 'd> {
             deny: args.deny,
             vocabulary: args.vocabulary,
             overlays: args.overlays,
-            item: args.item.unwrap_or_else(empty_overlay),
+            item: match args.item {
+                Some(item) => item,
+                None => empty_overlay(),
+            },
             class: args.class,
             operation_id,
             violations: Vec::new(),

@@ -12,9 +12,11 @@ fn savings_csv<'view>(
                 view,
                 assessment,
                 recommendation,
-                amount.as_deref(),
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: amount.as_deref(),
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             )
             .expect("recommendation reaches the public savings input")
             .expect("priced row is published")
@@ -181,9 +183,11 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
                 &view,
                 &assessment,
                 &recs[0],
-                Some(expected_amount),
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: Some(expected_amount),
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             )
             .expect("current priced finding reaches the real savings CSV input")
             .is_some()
@@ -193,9 +197,11 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
                 &view,
                 &assessment,
                 &recs[0],
-                Some(expected_amount),
-                "EUR",
-                BillingPeriod::Annual,
+                &SavingsTerms {
+                    amount: Some(expected_amount),
+                    currency: "EUR",
+                    billing_period: BillingPeriod::Annual,
+                },
             ),
             Err(crate::report::csv::savings::SavingsInputError::InvalidCurrency)
         );
@@ -204,9 +210,11 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
                 &view,
                 &assessment,
                 &recs[0],
-                Some(expected_amount),
-                "USD",
-                BillingPeriod::Annual,
+                &SavingsTerms {
+                    amount: Some(expected_amount),
+                    currency: "USD",
+                    billing_period: BillingPeriod::Annual,
+                },
             ),
             Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
         );

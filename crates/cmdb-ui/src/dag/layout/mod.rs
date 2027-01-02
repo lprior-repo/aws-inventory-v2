@@ -137,10 +137,7 @@ impl DagLayout {
         for (index, column) in self.columns.iter_mut().enumerate() {
             column.x = PADDING + f32_index(index) * (inner_width + RELATIONSHIP_H_GAP);
             for node in self.order.get(column.slots.clone()).into_iter().flatten() {
-                if let Some(Some(rect)) = self.rects.get_mut(*node) {
-                    rect.x = column.x;
-                    rect.width = inner_width;
-                }
+                size_fan_card(&mut self.rects, *node, column.x, inner_width);
             }
         }
         self.width = (PADDING + inner_width) * 2.0 + RELATIONSHIP_H_GAP;
@@ -296,6 +293,13 @@ impl DagLayout {
             nodes.partition_point(|&node| self.rect(node).is_some_and(|rect| rect.y <= bottom));
         present_column.slots.start.saturating_add(start)
             ..present_column.slots.start.saturating_add(end)
+    }
+}
+
+fn size_fan_card(rects: &mut [Option<LayoutRect>], node: usize, x: f32, width: f32) {
+    if let Some(Some(rect)) = rects.get_mut(node) {
+        rect.x = x;
+        rect.width = width;
     }
 }
 

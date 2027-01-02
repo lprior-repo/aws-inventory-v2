@@ -350,14 +350,14 @@ fn aggregate_entries<'data, 'source>(
     }
     entries.sort_unstable_by(compare_entries);
     let mut categories = Vec::new();
-    let mut start = 0;
-    while start < entries.len() {
-        let end = group_end(&entries, start, |left, right| left.key == right.key)?;
-        let group = entries
-            .get(start..end)
+    let mut remaining = entries.as_slice();
+    while let [_, ..] = remaining {
+        let end = group_end(remaining, 0, |left, right| left.key == right.key)?;
+        let (group, rest) = remaining
+            .split_at_checked(end)
             .ok_or(AccountAllocationError::Overflow)?;
         push_category(&mut categories, group)?;
-        start = end;
+        remaining = rest;
     }
     let accounts = aggregate_accounts(&categories)?;
     let scopes = aggregate_scopes(&categories)?;
@@ -409,14 +409,15 @@ fn aggregate_accounts<'data, 'source>(
     categories: &[AccountCategoryTotal<'data, 'source>],
 ) -> Result<Vec<AccountTotal<'data>>, AccountAllocationError> {
     let mut output = Vec::new();
-    let mut start = 0;
-    while start < categories.len() {
-        let end = group_end(categories, start, |left, right| {
+    let mut remaining = categories;
+    while let [_, ..] = remaining {
+        let end = group_end(remaining, 0, |left, right| {
             account_scope_key(left) == account_scope_key(right) && left.account == right.account
         })?;
-        let group = categories
-            .get(start..end)
+        let (group, rest) = remaining
+            .split_at_checked(end)
             .ok_or(AccountAllocationError::Overflow)?;
+        remaining = rest;
         let first = group.first().ok_or(AccountAllocationError::Overflow)?;
         let amount = checked_sum(group.iter().map(|total| total.amount.scaled_units()))?;
         let line_count = checked_line_count(group.iter().map(|total| total.line_count))?;
@@ -431,7 +432,6 @@ fn aggregate_accounts<'data, 'source>(
             amount: Money::new(amount, first.currency),
             line_count,
         });
-        start = end;
     }
     Ok(output)
 }
@@ -440,16 +440,16 @@ fn aggregate_scopes<'data, 'source>(
     categories: &[AccountCategoryTotal<'data, 'source>],
 ) -> Result<Vec<AccountScopeTotal<'data>>, AccountAllocationError> {
     let mut output = Vec::new();
-    let mut start = 0;
-    while start < categories.len() {
-        let end = group_end(categories, start, |left, right| {
+    let mut remaining = categories;
+    while let [_, ..] = remaining {
+        let end = group_end(remaining, 0, |left, right| {
             account_scope_key(left) == account_scope_key(right)
         })?;
-        let group = categories
-            .get(start..end)
+        let (group, rest) = remaining
+            .split_at_checked(end)
             .ok_or(AccountAllocationError::Overflow)?;
         push_scope(&mut output, group)?;
-        start = end;
+        remaining = rest;
     }
     Ok(output)
 }

@@ -77,24 +77,39 @@ async fn given_serverless_policy_type_domains_when_every_branch_resumes_then_sam
             .await?;
     }
     for (operation, _, kind, types) in operations {
-        let mut expected = BTreeSet::new();
-        for variant in types {
-            for label in ["shared", "second"] {
-                assert!(seen.contains(&(
-                    operation.to_owned(),
-                    (*variant).to_owned(),
-                    label == "second"
-                )));
-                expected.insert(if operation == "ListSecurityConfigs" {
-                    format!("{variant}-{label}")
-                } else {
-                    format!("{}:{}|{}:{}", variant.len(), variant, label.len(), label)
-                });
-            }
-        }
-        assert_eq!(scenario.stored(kind).await?, (expected, BTreeSet::new()));
+        assert_serverless_operation(&scenario, &seen, operation, kind, types).await?;
     }
     Ok(())
+}
+
+async fn assert_serverless_operation(
+    scenario: &Scenario<'_, '_>,
+    seen: &BTreeSet<(String, String, bool)>,
+    operation: &str,
+    kind: &str,
+    types: &[&str],
+) -> TestResult {
+    let mut expected = BTreeSet::new();
+    for variant in types {
+        for label in ["shared", "second"] {
+            assert!(seen.contains(&(
+                operation.to_owned(),
+                (*variant).to_owned(),
+                label == "second"
+            )));
+            expected.insert(serverless_id(operation, variant, label));
+        }
+    }
+    assert_eq!(scenario.stored(kind).await?, (expected, BTreeSet::new()));
+    Ok(())
+}
+
+fn serverless_id(operation: &str, variant: &str, label: &str) -> String {
+    if operation == "ListSecurityConfigs" {
+        format!("{variant}-{label}")
+    } else {
+        format!("{}:{}|{}:{}", variant.len(), variant, label.len(), label)
+    }
 }
 
 type MediaConnectCase = (
@@ -190,33 +205,53 @@ async fn mediaconnect_pages(
         let (request, wire) = scenario.request(callable, &lease).await?;
         assert_cursor(&wire, second)?;
         assert!(seen.insert((operation.clone(), second)));
-        let body = if operation == "ListGateways" {
-            json!({"Gateways":[{"GatewayArn":gateway,"GatewayState":"ACTIVE","Name":"gateway"}]})
-        } else {
-            let case = cases
-                .iter()
-                .find(|case| case.0 == operation)
-                .ok_or("unexpected MediaConnect work")?;
-            let native = native_input(&wire)?;
-            assert!(!native.contains("gatewayArn="));
-            let arn = format!(
-                "arn:aws:mediaconnect:us-east-1:123456789012:{}:{}",
-                case.4,
-                if second { "two" } else { "one" }
-            );
-            let suffix = if second { "two" } else { "one" };
-            let row = if operation == "ListGatewayInstances" {
-                json!({(case.2):arn,"GatewayArn":gateway,"InstanceId":"i-12345678"})
-            } else if operation == "ListSourceEndpoints" {
-                json!({(case.2):arn,"ResourceShareOwnership":"SELF","Name":"source","Id":format!("source-{suffix}"),"SourceType":"OWNED"})
-            } else {
-                json!({(case.2):arn,"ResourceShareOwnership":"SELF","Name":"destination","Id":format!("destination-{suffix}"),"DestinationType":"STANDARD"})
-            };
-            page(json!({(case.1):[row]}), "NextToken", second)?
-        };
+        let body = mediaconnect_body(&operation, cases, gateway, second, &wire)?;
         scenario
             .apply(catalog, callable, lease, &request, body)
             .await?;
     }
     Ok(seen)
+}
+
+fn mediaconnect_body(
+    operation: &str,
+    cases: &[MediaConnectCase],
+    gateway: &str,
+    second: bool,
+    wire: &http::Request<bytes::Bytes>,
+) -> TestResult<Json> {
+    if operation == "ListGateways" {
+        return Ok(
+            json!({"Gateways":[{"GatewayArn":gateway,"GatewayState":"ACTIVE","Name":"gateway"}]}),
+        );
+    }
+    let case = cases
+        .iter()
+        .find(|case| case.0 == operation)
+        .ok_or("unexpected MediaConnect work")?;
+    let native = native_input(wire)?;
+    assert!(!native.contains("gatewayArn="));
+    let suffix = if second { "two" } else { "one" };
+    let arn = format!(
+        "arn:aws:mediaconnect:us-east-1:123456789012:{}:{}",
+        case.4, suffix
+    );
+    let row = mediaconnect_row(operation, case, arn, gateway, suffix);
+    page(json!({(case.1):[row]}), "NextToken", second)
+}
+
+fn mediaconnect_row(
+    operation: &str,
+    case: &MediaConnectCase,
+    arn: String,
+    gateway: &str,
+    suffix: &str,
+) -> Json {
+    if operation == "ListGatewayInstances" {
+        json!({(case.2):arn,"GatewayArn":gateway,"InstanceId":"i-12345678"})
+    } else if operation == "ListSourceEndpoints" {
+        json!({(case.2):arn,"ResourceShareOwnership":"SELF","Name":"source","Id":format!("source-{suffix}"),"SourceType":"OWNED"})
+    } else {
+        json!({(case.2):arn,"ResourceShareOwnership":"SELF","Name":"destination","Id":format!("destination-{suffix}"),"DestinationType":"STANDARD"})
+    }
 }

@@ -1,9 +1,20 @@
 use sha2::{Digest, Sha256};
-use std::{fs, path::Path};
+use std::{fmt::Write, fs, path::Path};
 
 const REQUIRED: &[&str] = &["../../catalog/aws-api.catalog"];
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+type BuildResult = Result<(), Box<dyn std::error::Error>>;
+
+fn main() -> BuildResult {
+    report_build_environment();
+    report_profile_overrides();
+    report_compiler();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    report_lockfile(root)?;
+    require_catalog(root)
+}
+
+fn report_build_environment() {
     for name in [
         "PROFILE",
         "OPT_LEVEL",
@@ -18,6 +29,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .replace(['\r', '\n'], "; ");
         println!("cargo:rustc-env=CMDB_BENCH_{name}={value}");
     }
+}
+
+fn report_profile_overrides() {
     let mut overrides: Vec<_> = std::env::vars_os()
         .filter_map(|(name, value)| {
             let resolved_name = name.to_str()?;
@@ -58,6 +72,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect::<Vec<_>>()
         .join("; ");
     println!("cargo:rustc-env=CMDB_BENCH_PROFILE_OVERRIDES={inner_overrides}");
+}
+
+fn report_compiler() {
     println!("cargo:rerun-if-env-changed=RUSTC");
     let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let version = std::process::Command::new(compiler)
@@ -71,17 +88,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             |text| text.replace(['\r', '\n'], "; "),
         );
     println!("cargo:rustc-env=CMDB_BENCH_RUSTC={version}");
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+}
+
+fn report_lockfile(root: &Path) -> BuildResult {
     let lockfile = root.join("../../Cargo.lock");
     println!("cargo:rerun-if-changed={}", lockfile.display());
     let bytes = fs::read(&lockfile)
         .map_err(|error| format!("failed to read {}: {error}", lockfile.display()))?;
     let digest = Sha256::digest(bytes);
-    let inner_digest = digest
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let mut inner_digest = String::with_capacity(64);
+    for byte in &digest {
+        write!(inner_digest, "{byte:02x}")?;
+    }
     println!("cargo:rustc-env=CMDB_BENCH_LOCKFILE_SHA256={inner_digest}");
+    Ok(())
+}
+
+fn require_catalog(root: &Path) -> BuildResult {
     for relative in REQUIRED {
         let path = root.join(relative);
         println!("cargo:rerun-if-changed={}", path.display());

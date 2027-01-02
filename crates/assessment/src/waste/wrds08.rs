@@ -250,9 +250,9 @@ fn deployment_matches(observed: Option<Deployment>, expected: Deployment) -> boo
     result
 }
 #[cfg(not(inventory_verus))]
-use crate::prices::p01::{Currency, Unit};
+use crate::prices::p01::{Currency, Rate, Unit};
 #[cfg(not(inventory_verus))]
-use crate::prices::p02::PriceInstant;
+use crate::prices::p02::{IndexedRate, PriceInstant};
 #[cfg(not(inventory_verus))]
 use crate::prices::rate::ResolvedRate;
 #[cfg(not(inventory_verus))]
@@ -341,6 +341,49 @@ struct StorageOffer {
 }
 
 #[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+enum StorageUsageFamily {
+    SingleAz,
+    SqlServerMirror,
+    MultiAz,
+    MultiAzCluster,
+    Aurora,
+}
+
+#[cfg(not(inventory_verus))]
+fn storage_usage_type(
+    storage_type: StorageType,
+    family: StorageUsageFamily,
+) -> Option<&'static str> {
+    use StorageType as Storage;
+    use StorageUsageFamily as Family;
+
+    match (family, storage_type) {
+        (Family::SingleAz, Storage::Gp2) => Some("RDS:GP2-Storage"),
+        (Family::SingleAz, Storage::Gp3) => Some("RDS:GP3-Storage"),
+        (Family::SingleAz, Storage::Io1) => Some("RDS:PIOPS-Storage"),
+        (Family::SingleAz, Storage::Io2) => Some("RDS:PIOPS-Storage-IO2"),
+        (Family::SingleAz, Storage::Magnetic) => Some("RDS:StorageUsage"),
+        (Family::SqlServerMirror, Storage::Gp2) => Some("RDS:Mirror-GP2-Storage"),
+        (Family::SqlServerMirror, Storage::Gp3) => Some("RDS:Mirror-GP3-Storage"),
+        (Family::SqlServerMirror, Storage::Io1) => Some("RDS:Mirror-PIOPS-Storage"),
+        (Family::SqlServerMirror, Storage::Io2) => Some("RDS:Mirror-PIOPS-Storage-IO2"),
+        (Family::SqlServerMirror, Storage::Magnetic) => Some("RDS:Mirror-StorageUsage"),
+        (Family::MultiAz, Storage::Gp2) => Some("RDS:Multi-AZ-GP2-Storage"),
+        (Family::MultiAz, Storage::Gp3) => Some("RDS:Multi-AZ-GP3-Storage"),
+        (Family::MultiAz, Storage::Io1) => Some("RDS:Multi-AZ-PIOPS-Storage"),
+        (Family::MultiAz, Storage::Io2) => Some("RDS:Multi-AZ-PIOPS-Storage-IO2"),
+        (Family::MultiAz, Storage::Magnetic) => Some("RDS:Multi-AZ-StorageUsage"),
+        (Family::MultiAzCluster, Storage::Gp3) => Some("RDS:Multi-AZCluster-GP3-Storage"),
+        (Family::MultiAzCluster, Storage::Io1) => Some("RDS:Multi-AZCluster-PIOPS-Storage"),
+        (Family::MultiAzCluster, Storage::Io2) => Some("RDS:Multi-AZCluster-PIOPS-Storage-IO2"),
+        (Family::Aurora, Storage::Aurora) => Some("Aurora:StorageUsage"),
+        (Family::Aurora, Storage::AuroraIoOptimized) => Some("Aurora:IO-OptimizedStorageUsage"),
+        _ => None,
+    }
+}
+
+#[cfg(not(inventory_verus))]
 fn storage_offer(
     storage_type: StorageType,
     engine: DatabaseEngine,
@@ -348,63 +391,19 @@ fn storage_offer(
 ) -> Option<StorageOffer> {
     use DatabaseEngine as Engine;
     use StorageType as Storage;
+    use StorageUsageFamily as Family;
 
     let is_aurora = matches!(engine, Engine::AuroraMySql | Engine::AuroraPostgres);
-    let (deployment_option, usage_type) = match deployment {
-        Deployment::Instance if !is_aurora => (
-            "Single-AZ",
-            match storage_type {
-                Storage::Gp2 => "RDS:GP2-Storage",
-                Storage::Gp3 => "RDS:GP3-Storage",
-                Storage::Io1 => "RDS:PIOPS-Storage",
-                Storage::Io2 => "RDS:PIOPS-Storage-IO2",
-                Storage::Magnetic => "RDS:StorageUsage",
-                Storage::Aurora | Storage::AuroraIoOptimized => return None,
-            },
-        ),
-        Deployment::MultiAzInstance if engine == Engine::SqlServer => (
-            "Multi-AZ (SQL Server Mirror)",
-            match storage_type {
-                Storage::Gp2 => "RDS:Mirror-GP2-Storage",
-                Storage::Gp3 => "RDS:Mirror-GP3-Storage",
-                Storage::Io1 => "RDS:Mirror-PIOPS-Storage",
-                Storage::Io2 => "RDS:Mirror-PIOPS-Storage-IO2",
-                Storage::Magnetic => "RDS:Mirror-StorageUsage",
-                Storage::Aurora | Storage::AuroraIoOptimized => return None,
-            },
-        ),
-        Deployment::MultiAzInstance if !is_aurora => (
-            "Multi-AZ",
-            match storage_type {
-                Storage::Gp2 => "RDS:Multi-AZ-GP2-Storage",
-                Storage::Gp3 => "RDS:Multi-AZ-GP3-Storage",
-                Storage::Io1 => "RDS:Multi-AZ-PIOPS-Storage",
-                Storage::Io2 => "RDS:Multi-AZ-PIOPS-Storage-IO2",
-                Storage::Magnetic => "RDS:Multi-AZ-StorageUsage",
-                Storage::Aurora | Storage::AuroraIoOptimized => return None,
-            },
-        ),
-        Deployment::MultiAzCluster if matches!(engine, Engine::MySql | Engine::Postgres) => (
-            "Multi-AZ (readable standbys)",
-            match storage_type {
-                Storage::Gp3 => "RDS:Multi-AZCluster-GP3-Storage",
-                Storage::Io1 => "RDS:Multi-AZCluster-PIOPS-Storage",
-                Storage::Io2 => "RDS:Multi-AZCluster-PIOPS-Storage-IO2",
-                Storage::Gp2 | Storage::Magnetic | Storage::Aurora | Storage::AuroraIoOptimized => {
-                    return None;
-                }
-            },
-        ),
-        Deployment::Aurora if is_aurora => (
-            "Single-AZ",
-            match storage_type {
-                Storage::Aurora => "Aurora:StorageUsage",
-                Storage::AuroraIoOptimized => "Aurora:IO-OptimizedStorageUsage",
-                Storage::Gp2 | Storage::Gp3 | Storage::Io1 | Storage::Io2 | Storage::Magnetic => {
-                    return None;
-                }
-            },
-        ),
+    let (deployment_option, family) = match deployment {
+        Deployment::Instance if !is_aurora => ("Single-AZ", Family::SingleAz),
+        Deployment::MultiAzInstance if engine == Engine::SqlServer => {
+            ("Multi-AZ (SQL Server Mirror)", Family::SqlServerMirror)
+        }
+        Deployment::MultiAzInstance if !is_aurora => ("Multi-AZ", Family::MultiAz),
+        Deployment::MultiAzCluster if matches!(engine, Engine::MySql | Engine::Postgres) => {
+            ("Multi-AZ (readable standbys)", Family::MultiAzCluster)
+        }
+        Deployment::Aurora if is_aurora => ("Single-AZ", Family::Aurora),
         Deployment::Instance
         | Deployment::MultiAzInstance
         | Deployment::MultiAzCluster
@@ -415,7 +414,7 @@ fn storage_offer(
         _ => engine.indexed(),
     };
     Some(StorageOffer {
-        usage_type,
+        usage_type: storage_usage_type(storage_type, family)?,
         database_engine,
         deployment_option,
     })
@@ -715,6 +714,92 @@ pub(crate) fn construct_admitted_price_evidence(
     }
 }
 
+#[cfg(not(inventory_verus))]
+fn scope_admission(
+    resource_digest: Option<[u8; 32]>,
+    scope: Option<DependencyScope>,
+    interval: Option<ObservationInterval>,
+) -> (bool, bool) {
+    let interval_valid = interval.is_some_and(|inner_interval| {
+        flux_core::observation_interval_valid(
+            inner_interval.started_at,
+            inner_interval.ended_at,
+            inner_interval.complete,
+        ) && scope.is_some_and(|item_scope| {
+            item_scope.observed_through >= inner_interval.ended_at
+                && !digest_is_zero(item_scope.scope_digest)
+        })
+    });
+    let resource_matches = resource_digest
+        .zip(scope)
+        .is_some_and(|(resource, inner_scope)| {
+            inner_scope.complete
+                && inner_scope.resource_digest == resource
+                && inner_scope.dependent_count == 0
+        });
+    (interval_valid, interval_valid && resource_matches)
+}
+
+#[cfg(not(inventory_verus))]
+fn publication_admission(
+    index: &crate::prices::p02::PriceIndex,
+    interval_end: Option<i64>,
+) -> (bool, bool) {
+    let publication_at = PriceInstant::parse(index.publication_timestamp()).ok();
+    let publication_timestamp = publication_at.and_then(price_instant_unix_timestamp);
+    let publication_resolved = publication_timestamp.is_some();
+    let publication_not_after_interval = publication_timestamp
+        .zip(interval_end)
+        .is_some_and(|(publication, ended_at)| publication <= ended_at);
+    (publication_resolved, publication_not_after_interval)
+}
+
+#[cfg(not(inventory_verus))]
+fn resolved_effective_window(rate: &IndexedRate) -> (Option<i64>, Option<i64>, bool) {
+    let effective_interval = rate.effective_interval();
+    let starts_at = price_instant_unix_timestamp(effective_interval.starts_at());
+    let ends_at = match effective_interval.ends_at() {
+        Some(instant) => price_instant_unix_timestamp(instant).map(Some),
+        None => Some(None),
+    };
+    let resolved = starts_at.is_some() && ends_at.is_some();
+    (starts_at, ends_at.flatten(), resolved)
+}
+
+#[cfg(not(inventory_verus))]
+fn resolved_term_and_date_match(
+    resolved_rate: &IndexedRate,
+    rate: Rate,
+    source_date: crate::prices::p01::PriceDate,
+) -> bool {
+    resolved_rate.term_type() == "OnDemand"
+        && resolved_rate.effective_interval().starts_at().date() == rate.rate_date()
+        && effective_date_not_after_source(
+            (
+                rate.rate_date().year(),
+                rate.rate_date().month(),
+                rate.rate_date().day(),
+            ),
+            (source_date.year(), source_date.month(), source_date.day()),
+        )
+}
+
+#[cfg(not(inventory_verus))]
+fn observation_dates_within_interval(
+    source_date: crate::prices::p01::PriceDate,
+    rate: Option<Rate>,
+    interval_end: Option<i64>,
+) -> (bool, bool) {
+    let source_date_within_interval =
+        interval_end.is_some_and(|ended_at| date_is_at_or_before_interval(source_date, ended_at));
+    let rate_date_within_interval = rate
+        .zip(interval_end)
+        .is_some_and(|(inner_rate, ended_at)| {
+            date_is_at_or_before_interval(inner_rate.rate_date(), ended_at)
+        });
+    (source_date_within_interval, rate_date_within_interval)
+}
+
 impl PriceEvidence {
     #[cfg(not(inventory_verus))]
     pub fn from_resolved_rate(
@@ -734,47 +819,17 @@ impl PriceEvidence {
         );
         let scope = evidence.dependency_scope;
         let interval = evidence.observation;
-        let interval_valid = interval.is_some_and(|inner_interval| {
-            flux_core::observation_interval_valid(
-                inner_interval.started_at,
-                inner_interval.ended_at,
-                inner_interval.complete,
-            ) && scope.is_some_and(|item_scope| {
-                item_scope.observed_through >= inner_interval.ended_at
-                    && !digest_is_zero(item_scope.scope_digest)
-            })
-        });
-        let resource_matches = resource_digest
-            .zip(scope)
-            .is_some_and(|(resource, inner_scope)| {
-                inner_scope.complete
-                    && inner_scope.resource_digest == resource
-                    && inner_scope.dependent_count == 0
-            });
-        let scope_valid = interval_valid && resource_matches;
+        let (interval_valid, scope_valid) = scope_admission(resource_digest, scope, interval);
         let index = resolved.source();
         let offer = resolved.offer();
-        let publication_at = PriceInstant::parse(index.publication_timestamp()).ok();
-        let publication_timestamp = publication_at.and_then(price_instant_unix_timestamp);
-        let publication_resolved = publication_timestamp.is_some();
         let interval_end = interval.map(|inner_interval| inner_interval.ended_at);
-        let publication_not_after_interval = publication_timestamp
-            .zip(interval_end)
-            .is_some_and(|(publication, ended_at)| publication <= ended_at);
+        let (publication_resolved, publication_not_after_interval) =
+            publication_admission(index, interval_end);
         let resolved_rate = resolved.rate();
         let rate = resolved_rate.as_rate();
         let rate_resolved = rate.is_some();
         let (effective_at, effective_until, effective_window_resolved) = match rate {
-            Some(_) => {
-                let effective_interval = resolved_rate.effective_interval();
-                let starts_at = price_instant_unix_timestamp(effective_interval.starts_at());
-                let ends_at = match effective_interval.ends_at() {
-                    Some(instant) => price_instant_unix_timestamp(instant).map(Some),
-                    None => Some(None),
-                };
-                let resolved_window = starts_at.is_some() && ends_at.is_some();
-                (starts_at, ends_at.flatten(), resolved_window)
-            }
+            Some(_) => resolved_effective_window(resolved_rate),
             None => (None, None, false),
         };
         let effective_window_contains =
@@ -790,32 +845,13 @@ impl PriceEvidence {
             storage_offer
                 .is_some_and(|expected| expected.matches(offer.dimensions(), region.as_str())),
             rate.is_some_and(|item_rate| {
-                resolved_rate.term_type() == "OnDemand"
-                    && resolved_rate.effective_interval().starts_at().date()
-                        == item_rate.rate_date()
-                    && effective_date_not_after_source(
-                        (
-                            item_rate.rate_date().year(),
-                            item_rate.rate_date().month(),
-                            item_rate.rate_date().day(),
-                        ),
-                        (
-                            index.source_date().year(),
-                            index.source_date().month(),
-                            index.source_date().day(),
-                        ),
-                    )
+                resolved_term_and_date_match(resolved_rate, item_rate, index.source_date())
             }),
             rate.is_some_and(|item_rate| item_rate.unit() == Unit::GBMonth),
             rate.is_some_and(|item_rate| item_rate.amount().currency() == Currency::USD),
         );
-        let source_date_within_interval = interval_end
-            .is_some_and(|ended_at| date_is_at_or_before_interval(index.source_date(), ended_at));
-        let rate_date_within_interval =
-            rate.zip(interval_end)
-                .is_some_and(|(inner_rate, ended_at)| {
-                    date_is_at_or_before_interval(inner_rate.rate_date(), ended_at)
-                });
+        let (source_date_within_interval, rate_date_within_interval) =
+            observation_dates_within_interval(index.source_date(), rate, interval_end);
         let scaled_usd = rate.map(|inner_rate| inner_rate.amount().scaled_units());
         let scaled_usd_exact = scaled_usd.is_some_and(flux_core::scaled_usd_is_exact);
         let admission = PriceAdmissionFacts {

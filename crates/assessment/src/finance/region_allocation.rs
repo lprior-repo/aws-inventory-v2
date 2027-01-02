@@ -445,14 +445,14 @@ fn aggregate_entries<'a>(
     entries.sort_unstable_by(compare_entries);
     let mut buckets =
         crate::try_vec_exact(entries.len(), RegionAllocationError::AllocationFailure)?;
-    let mut start = 0usize;
-    while start < entries.len() {
-        let end = bucket_end(&entries, start).ok_or(RegionAllocationError::InconsistentLedger)?;
-        let group = entries
-            .get(start..end)
+    let mut remaining = entries.as_slice();
+    while let [_, ..] = remaining {
+        let end = bucket_end(remaining, 0).ok_or(RegionAllocationError::InconsistentLedger)?;
+        let (group, rest) = remaining
+            .split_at_checked(end)
             .ok_or(RegionAllocationError::InconsistentLedger)?;
         buckets.push(push_bucket(group)?);
-        start = end;
+        remaining = rest;
     }
     let scopes = aggregate_scopes(&buckets)?;
     Ok(RegionTotals {
@@ -499,14 +499,14 @@ fn aggregate_scopes<'a>(
     buckets: &[RegionBucket<'a>],
 ) -> Result<Vec<RegionScopeTotal<'a>>, RegionAllocationError> {
     let mut scopes = crate::try_vec_exact(buckets.len(), RegionAllocationError::AllocationFailure)?;
-    let mut start = 0usize;
-    while start < buckets.len() {
-        let end = scope_end(buckets, start).ok_or(RegionAllocationError::InconsistentLedger)?;
-        let group = buckets
-            .get(start..end)
+    let mut remaining = buckets;
+    while let [_, ..] = remaining {
+        let end = scope_end(remaining, 0).ok_or(RegionAllocationError::InconsistentLedger)?;
+        let (group, rest) = remaining
+            .split_at_checked(end)
             .ok_or(RegionAllocationError::InconsistentLedger)?;
         scopes.push(push_scope(group)?);
-        start = end;
+        remaining = rest;
     }
     Ok(scopes)
 }

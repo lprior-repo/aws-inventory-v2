@@ -179,7 +179,8 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     use super::super::{
-        Outcome, QueueState, RestoreManifest, ScopeCheckpoint, ScopeIdentity, SweepError,
+        Outcome, QueueLimits, QueueState, RestoreManifest, ScopeCheckpoint, ScopeIdentity,
+        SweepError,
     };
 
     const SWEEP: &[u8] = b"sweep";
@@ -238,9 +239,7 @@ mod tests {
         let scopes = BTreeSet::from([root.as_slice()]);
         QueueState::restore_checked(
             SWEEP,
-            1,
-            0,
-            queue.logical_bytes(),
+            QueueLimits::new(1, 0, queue.logical_bytes()),
             RestoreManifest {
                 scopes: &scopes,
                 history_len: 0,
@@ -278,9 +277,7 @@ mod tests {
         let restore = |checkpoints| {
             QueueState::restore_checked(
                 SWEEP,
-                2,
-                1,
-                logical_bytes,
+                QueueLimits::new(2, 1, logical_bytes),
                 RestoreManifest {
                     scopes: &scopes,
                     history_len,

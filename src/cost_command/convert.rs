@@ -38,10 +38,17 @@ pub fn round_shortest(text: &str) -> Decimal {
         _ => (false, bytes),
     };
     let (int, frac) = match body.iter().position(|byte| *byte == b'.') {
-        Some(point) => (
-            body.get(..point).unwrap_or_default(),
-            body.get(point.saturating_add(1)..).unwrap_or_default(),
-        ),
+        Some(point) => {
+            let int = match body.get(..point) {
+                Some(int) => int,
+                None => &[],
+            };
+            let frac = match body.get(point.saturating_add(1)..) {
+                Some(frac) => frac,
+                None => &[],
+            };
+            (int, frac)
+        }
         None => (body, &[][..]),
     };
     if frac.len() <= MONEY_SCALE {
@@ -60,7 +67,10 @@ pub fn round_shortest(text: &str) -> Decimal {
 
 pub fn round_half_even(kept: &mut [u8], dropped: &[u8]) -> bool {
     let mut rest = dropped.iter();
-    let first = rest.next().copied().unwrap_or(b'0');
+    let first = match rest.next() {
+        Some(digit) => *digit,
+        None => b'0',
+    };
     let beyond_half = rest.any(|digit| *digit != b'0');
     let odd = kept.last().is_some_and(|digit| digit & 1 == 1);
     if first > b'5' || (first == b'5' && (beyond_half || odd)) {
@@ -84,11 +94,17 @@ fn increment(digits: &mut [u8]) -> bool {
 
 fn canonical(negative: bool, int: &[u8], frac: &[u8], rounded: bool) -> Decimal {
     let int_iter = match int.iter().position(|digit| *digit != b'0') {
-        Some(start) => int.get(start..).unwrap_or_default(),
+        Some(start) => match int.get(start..) {
+            Some(slice) => slice,
+            None => &[],
+        },
         None => b"0",
     };
     let frac_iter = match frac.iter().rposition(|digit| *digit != b'0') {
-        Some(end) => frac.get(..=end).unwrap_or_default(),
+        Some(end) => match frac.get(..=end) {
+            Some(slice) => slice,
+            None => &[],
+        },
         None => b"",
     };
     let zero = int_iter == b"0" && frac_iter.is_empty();
@@ -119,8 +135,14 @@ pub fn exceeds_line_bound(text: &str) -> bool {
 
 #[must_use]
 pub fn scaled_magnitude(text: &str) -> Option<u128> {
-    let body = text.strip_prefix('-').unwrap_or(text);
-    let (int, frac) = body.split_once('.').unwrap_or((body, ""));
+    let body = match text.strip_prefix('-') {
+        Some(rest) => rest,
+        None => text,
+    };
+    let (int, frac) = match body.split_once('.') {
+        Some(parts) => parts,
+        None => (body, ""),
+    };
     if frac.len() > MONEY_SCALE {
         return None;
     }
@@ -180,13 +202,16 @@ pub fn timestamp_text(value: i64, unit: TimeUnit) -> Option<String> {
     let minute = of_day.checked_rem(3_600)?.checked_div(60)?;
     let second = of_day.checked_rem(60)?;
     let mut text = String::with_capacity(32);
-    write!(
+    if write!(
         text,
         "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}"
     )
-    .ok()?;
-    if fraction != 0 {
-        write!(text, ".{fraction:0width$}", width = unit.digits()).ok()?;
+    .is_err()
+    {
+        return None;
+    }
+    if fraction != 0 && write!(text, ".{fraction:0width$}", width = unit.digits()).is_err() {
+        return None;
     }
     text.push('Z');
     Some(text)
@@ -293,10 +318,8 @@ mod verification {
     #[kani::unwind(27)]
     fn line_bound_constant_is_ten_to_the_twenty_five() {
         let mut power = 1u128;
-        let mut i = 0;
-        while i < 25 {
+        for _ in 0..25 {
             power = power.wrapping_mul(10);
-            i += 1;
         }
         assert!(MAX_LINE_UNITS == power);
     }

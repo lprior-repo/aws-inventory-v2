@@ -1,6 +1,7 @@
 use inventory_assessment::ownership::app::{
-    ApplicationGroupingOutcome, ApplicationMembershipInput, CatalogCoverage, CatalogEntry,
-    EvidenceCoverage as AppEvidenceCoverage, ServiceCatalogId, ServiceCatalogRef, ServiceId,
+    ApplicationGroupingOutcome, ApplicationMembershipEvidence, ApplicationMembershipInput,
+    CatalogCoverage, CatalogEntry, EvidenceCoverage as AppEvidenceCoverage, ServiceCatalogId,
+    ServiceCatalogRef, ServiceId,
 };
 use inventory_assessment::ownership::u01::{
     ConfiguredStrategy, OwnershipPolicy, OwnershipStrategy,
@@ -9,9 +10,9 @@ use inventory_assessment::ownership::u02::{
     DirectOwnerQuery, OwnerId, SourceRef, TagKey, TagObservationRef,
 };
 use inventory_assessment::ownership::u03::{
-    AccountClass, AllowedRelation, CandidateOrigin, DirectoryScope, InheritanceConflictReason,
-    InheritanceEdge, InheritanceOutcome, InheritanceQuery, InheritanceRelation,
-    InheritanceUnknownReason, ServiceOwnerDirectoryFact, SharedAccountOptIn,
+    AccountClass, AllowedRelation, CandidateOrigin, DirectoryOwner, DirectoryScope,
+    InheritanceConflictReason, InheritanceEdge, InheritanceOutcome, InheritanceQuery,
+    InheritanceRelation, InheritanceUnknownReason, ServiceOwnerDirectoryFact, SharedAccountOptIn,
     resolve_inherited_owner,
 };
 use inventory_core::inventory::{
@@ -126,11 +127,13 @@ pub(crate) fn membership_input(
     Ok(ApplicationMembershipInput::new(
         resource,
         service_name.to_owned(),
-        vec![entry],
-        Vec::new(),
-        Vec::new(),
-        AppEvidenceCoverage::Complete,
-        AppEvidenceCoverage::Complete,
+        ApplicationMembershipEvidence::new(
+            vec![entry],
+            Vec::new(),
+            Vec::new(),
+            AppEvidenceCoverage::Complete,
+            AppEvidenceCoverage::Complete,
+        ),
     )?)
 }
 
@@ -246,9 +249,11 @@ fn inherited_owner_precedence_is_order_independent_and_keeps_losing_evidence()
     let directory = ServiceOwnerDirectoryFact::new(
         parent.clone(),
         DirectoryScope::for_service(&parent),
-        owner_resource,
-        OwnerId::parse("team-blue")?,
-        SourceRef::parse("directory:precedence")?,
+        DirectoryOwner::new(
+            owner_resource,
+            OwnerId::parse("team-blue")?,
+            SourceRef::parse("directory:precedence")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?;
@@ -441,9 +446,11 @@ fn incomplete_directory_fact_preserves_its_coverage() -> Result<(), Box<dyn Erro
     let facts = [ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner,
-        OwnerId::parse("team-blue")?,
-        SourceRef::parse("directory:partial")?,
+        DirectoryOwner::new(
+            owner,
+            OwnerId::parse("team-blue")?,
+            SourceRef::parse("directory:partial")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Partial,
     )?];
@@ -595,9 +602,11 @@ fn service_owner_directory_evidence_is_inherited_through_the_public_resolver()
     let fact = ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner_resource.clone(),
-        OwnerId::parse("team-blue")?,
-        SourceRef::parse("directory:service-owner")?,
+        DirectoryOwner::new(
+            owner_resource.clone(),
+            OwnerId::parse("team-blue")?,
+            SourceRef::parse("directory:service-owner")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?;
@@ -676,9 +685,11 @@ fn shared_account_is_not_assigned_by_default_and_recovery_is_fresh() -> Result<(
     let facts = [ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner_resource,
-        OwnerId::parse("team-green")?,
-        SourceRef::parse("directory:shared-owner")?,
+        DirectoryOwner::new(
+            owner_resource,
+            OwnerId::parse("team-green")?,
+            SourceRef::parse("directory:shared-owner")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?];

@@ -106,32 +106,28 @@ fn finding_for(observation: &S3Observation<'_>) -> Result<Finding, PublishError>
     scope.extend_from_slice(account);
     scope.push(b'/');
     scope.extend_from_slice(region);
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        observation.observed_at_ms,
-        1000,
-        AmountBasis::Uncertain { usd_micros: 0 },
-    )?;
-    Ok(Finding::new(
-        CheckId::EarlyDeletionFees.as_str().as_bytes(),
-        b"1",
-        observation.resource.id.as_str().as_bytes(),
-        observation.evidence_source,
-        observation.evidence_reference,
-        observation.evidence_period,
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: observation.observed_at_ms,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+    })?;
+    Ok(Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: CheckId::EarlyDeletionFees.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: observation.resource.id.as_str().as_bytes(),
+        evidence_source: observation.evidence_source,
+        evidence_reference: observation.evidence_reference,
+        period: observation.evidence_period,
         envelope,
-    )?)
+    })?)
 }
 
-pub fn publish<'log, 'resource>(
-    log: &'log mut FindingLog,
-    observations: &[S3Observation<'resource>],
-) -> Result<S3Publication<'log>, PublishError>
-where
-    'resource: 'log,
-{
+fn distinct_observations<'a, 'slice>(
+    observations: &'slice [S3Observation<'a>],
+) -> Result<Vec<&'slice S3Observation<'a>>, PublishError> {
     if observations.len() > MAX_OBSERVATIONS {
         return Err(PublishError::TooManyObservations);
     }
@@ -143,7 +139,7 @@ where
     {
         return Err(PublishError::MixedScope);
     }
-    let mut seen: Vec<&S3Observation<'resource>> = bounded_vec(observations.len())?;
+    let mut seen: Vec<&'slice S3Observation<'a>> = bounded_vec(observations.len())?;
     for observation in observations {
         if let Some(previous) = seen
             .iter()
@@ -156,7 +152,20 @@ where
         }
         seen.push(observation);
     }
+    Ok(seen)
+}
 
+struct ObservationRows<'a> {
+    rows: Vec<S3ReportRow>,
+    finding_resources: Vec<&'a ResourceKey>,
+    coverage: Vec<ResourceCoverageEvidence<'a>>,
+    source_links: Vec<(&'a ResourceKey, &'a [u8])>,
+}
+
+fn observation_rows<'resource>(
+    log: &mut FindingLog,
+    seen: Vec<&S3Observation<'resource>>,
+) -> Result<ObservationRows<'resource>, PublishError> {
     let mut rows = bounded_vec(seen.len())?;
     let mut finding_resources = bounded_vec(seen.len())?;
     let mut coverage = bounded_vec(seen.len())?;
@@ -212,6 +221,21 @@ where
         }
         rows.push(row);
     }
+    Ok(ObservationRows {
+        rows,
+        finding_resources,
+        coverage,
+        source_links,
+    })
+}
+
+fn retained_bindings<'log, 'resource>(
+    log: &'log FindingLog,
+    finding_resources: Vec<&'resource ResourceKey>,
+) -> Result<(Vec<&'log Finding>, Vec<FindingResourceBinding<'log>>), PublishError>
+where
+    'resource: 'log,
+{
     let mut findings = bounded_vec(finding_resources.len())?;
     let mut bindings = bounded_vec(finding_resources.len())?;
     for resource in finding_resources {
@@ -226,6 +250,16 @@ where
         findings.push(retained);
         bindings.push(FindingResourceBinding::new(retained, resource));
     }
+    Ok((findings, bindings))
+}
+
+fn publication_view<'a>(
+    findings: &[&'a Finding],
+    bindings: &[FindingResourceBinding<'a>],
+    coverage: &[ResourceCoverageEvidence<'a>],
+    source_links: &[(&'a ResourceKey, &'a [u8])],
+    observations: &[S3Observation<'a>],
+) -> Result<AssessmentView<'a>, PublishError> {
     let mut builder = ViewBuilder::new();
     if !findings.is_empty() {
         let eligible = u32::try_from(coverage.len()).map_err(|_| PublishError::Allocation)?;
@@ -233,7 +267,7 @@ where
             SectionInput {
                 id: CheckId::EarlyDeletionFees.as_str(),
                 status: SectionStatus::Partial,
-                findings: &findings,
+                findings,
                 eligible_resources: ResourceDenominator::Known {
                     eligible,
                     observed: eligible,
@@ -242,10 +276,10 @@ where
                     eligible: 0,
                     observed: 0,
                 },
-                resource_coverage: &coverage,
+                resource_coverage: coverage,
                 expected_scopes: ScopeDenominator::Known { expected: 0 },
                 scope_outcomes: &[],
-                source_links: &source_links,
+                source_links,
                 scope_explanations: &[],
                 observed_at_ms: observations
                     .iter()
@@ -257,11 +291,27 @@ where
                     .max()
                     .unwrap_or(0),
             },
-            &bindings,
+            bindings,
         )?;
     }
-    Ok(S3Publication {
+    Ok(builder.finish())
+}
+
+pub fn publish<'log, 'resource>(
+    log: &'log mut FindingLog,
+    observations: &[S3Observation<'resource>],
+) -> Result<S3Publication<'log>, PublishError>
+where
+    'resource: 'log,
+{
+    let seen = distinct_observations(observations)?;
+    let ObservationRows {
         rows,
-        view: builder.finish(),
-    })
+        finding_resources,
+        coverage,
+        source_links,
+    } = observation_rows(log, seen)?;
+    let (findings, bindings) = retained_bindings(log, finding_resources)?;
+    let view = publication_view(&findings, &bindings, &coverage, &source_links, observations)?;
+    Ok(S3Publication { rows, view })
 }

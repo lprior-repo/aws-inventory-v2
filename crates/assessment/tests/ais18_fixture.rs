@@ -21,7 +21,7 @@ use inventory_assessment::snapshot::s02::{
     ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode, SweepSnapshot,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, Reference, ReferenceSection,
+    Endpoint, EndpointEvidence, Reference, ReferenceScope, ReferenceSection,
 };
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
@@ -304,9 +304,7 @@ fn observations_with_runtime(
         .map(|endpoint| {
             if let Some(present_runtime) = runtime {
                 let reference = Reference::new(
-                    ACCOUNT,
-                    REGION,
-                    KIND,
+                    &ReferenceScope::new(ACCOUNT, REGION, KIND),
                     RelationTargetMode::SelectedFields,
                     &[LAMBDA_RUNTIME_FIELD],
                     present_runtime,

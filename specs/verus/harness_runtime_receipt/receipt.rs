@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 
 verus! {
@@ -23,7 +24,14 @@ fn finish(cause: Cause) -> (result: Receipt)
     }
 }
 
-#[verifier::external_body]
+}
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
 fn main() {
     for (case, cause) in [
         ("ExitZero", Cause::ExitZero),
@@ -40,7 +48,6 @@ fn main() {
             Report::Deadline => "Deadline",
             Report::Io => "Io",
         };
-        println!("{case}\t{report}\t{}", result.reaped);
+        emit(format_args!("{case}\t{report}\t{}", result.reaped));
     }
-}
 }

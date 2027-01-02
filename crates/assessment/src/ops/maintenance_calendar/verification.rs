@@ -11,7 +11,7 @@ use crate::ops::certificate_expiry::{
 use crate::ops::eks_lifecycle::{EksCalendarRow, EksMilestone, parse_eks_milestone};
 use crate::ops::health_change::{
     HealthEventCategory, HealthEventDelivery, HealthEventPage, HealthEventStatus, HealthStatusCode,
-    ScheduledChange,
+    ScheduledChange, ScheduledChangeInput,
 };
 use crate::ops::service_retirement::{
     RetirementNotice, RetirementNoticeRecord, parse_retirement_notice,
@@ -608,15 +608,15 @@ fn health_delivery_change(
         status_code: Some(code),
         page: Some(HealthEventPage::new(page, total).expect("valid page")),
     };
-    let change = ScheduledChange::new(
-        HEALTH_DELIVERY_ARN.into(),
-        source.into(),
+    let change = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_DELIVERY_ARN.into(),
+        source_id: source.into(),
         status,
-        resources,
+        affected_resources: resources,
         region,
         start,
-        Some(deadline),
-    )
+        end: Some(deadline),
+    })
     .expect("valid Health change")
     .with_delivery(delivery);
     let kind = CalendarSignalKind::HealthChange {
@@ -724,15 +724,15 @@ fn mixed_sources(
     CertificateExpiry,
     RetirementNotice,
 )> {
-    let change = ScheduledChange::new(
-        "arn:aws:health:global::event/EC2/T/X".into(),
-        "h".into(),
-        HealthEventStatus::Scheduled,
-        None,
-        Region::Global,
-        EpochMillis::new(0).ok()?,
-        None,
-    )
+    let change = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: "arn:aws:health:global::event/EC2/T/X".into(),
+        source_id: "h".into(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: None,
+        region: Region::Global,
+        start: EpochMillis::new(0).ok()?,
+        end: None,
+    })
     .ok()?;
     let lifecycle = parse_eks_milestone(&EksCalendarRow {
         version: "1.99",
@@ -881,25 +881,25 @@ fn invalid_instant_is_undated_after_dated_calendar_build() {
     let invalid_start = EpochMillis::new(i64::MAX).expect("maximum nonnegative epoch millis");
     let invalid_end = EpochMillis::new(i64::MAX).expect("maximum nonnegative epoch millis");
     let changes = [
-        ScheduledChange::new(
-            String::from("arn:aws:health:us-east-1::event/EC2/CHANGE/dated"),
-            String::from("health:dated"),
-            HealthEventStatus::Scheduled,
-            Some(Vec::new()),
+        ScheduledChange::new(ScheduledChangeInput {
+            event_arn: String::from("arn:aws:health:us-east-1::event/EC2/CHANGE/dated"),
+            source_id: String::from("health:dated"),
+            status: HealthEventStatus::Scheduled,
+            affected_resources: Some(Vec::new()),
             region,
-            valid_start,
-            Some(valid_end),
-        )
+            start: valid_start,
+            end: Some(valid_end),
+        })
         .expect("valid health change"),
-        ScheduledChange::new(
-            String::from("arn:aws:health:global::event/EC2/CHANGE/undated"),
-            String::from("health:unrepresentable"),
-            HealthEventStatus::Scheduled,
-            Some(Vec::new()),
-            Region::Global,
-            invalid_start,
-            Some(invalid_end),
-        )
+        ScheduledChange::new(ScheduledChangeInput {
+            event_arn: String::from("arn:aws:health:global::event/EC2/CHANGE/undated"),
+            source_id: String::from("health:unrepresentable"),
+            status: HealthEventStatus::Scheduled,
+            affected_resources: Some(Vec::new()),
+            region: Region::Global,
+            start: invalid_start,
+            end: Some(invalid_end),
+        })
         .expect("valid health change"),
     ];
 

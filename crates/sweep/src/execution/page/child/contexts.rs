@@ -1,44 +1,81 @@
 #[cfg(test)]
 use super::Rows;
 use super::{
-    CallablePlan, DiscoveryContext, DiscoveryFrame, OperationId, PageContextBudget, Record,
-    RecordRead, ScopeKey, ServiceId, SweepError,
+    CallablePlan, DiscoveryContext, DiscoveryFrame, DiscoveryFrameIdentity, OperationId,
+    PageContextBudget, Record, RecordRead, ScopeKey, ServiceId, SweepError,
 };
 
-type PageSources<'a> = (&'a Record, &'a Record, &'a DiscoveryContext, &'a ScopeKey);
+#[derive(Clone, Copy)]
+pub(in crate::execution::page) struct PageSources<'a, 'catalog> {
+    plan: &'a CallablePlan<'catalog>,
+    request: &'a Record,
+    response: &'a Record,
+    ancestry: &'a DiscoveryContext,
+    scope: &'a ScopeKey,
+}
+
+impl<'a, 'catalog> PageSources<'a, 'catalog> {
+    pub(in crate::execution::page) fn new(
+        plan: &'a CallablePlan<'catalog>,
+        request: &'a Record,
+        response: &'a Record,
+        ancestry: &'a DiscoveryContext,
+        scope: &'a ScopeKey,
+    ) -> Self {
+        Self {
+            plan,
+            request,
+            response,
+            ancestry,
+            scope,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct FrameSources<'a, 'catalog> {
+    plan: &'a CallablePlan<'catalog>,
+    request: &'a Record,
+    response: &'a Record,
+    source: (&'a ServiceId, &'a OperationId, Option<&'a str>),
+}
+
+impl<'a, 'catalog> FrameSources<'a, 'catalog> {
+    pub(crate) fn new(
+        plan: &'a CallablePlan<'catalog>,
+        request: &'a Record,
+        response: &'a Record,
+        source: (&'a ServiceId, &'a OperationId, Option<&'a str>),
+    ) -> Self {
+        Self {
+            plan,
+            request,
+            response,
+            source,
+        }
+    }
+}
 
 #[cfg(test)]
 pub(in crate::execution::page) fn contexts(
-    plan: &CallablePlan<'_>,
     rows: &[Record],
-    request: &Record,
-    response: &Record,
-    ancestry: &DiscoveryContext,
-    scope: &ScopeKey,
+    sources: &PageSources<'_, '_>,
 ) -> Result<Vec<DiscoveryContext>, SweepError> {
-    let mut budget = PageContextBudget::new(ancestry, rows.len())?;
+    let mut budget = PageContextBudget::new(sources.ancestry, rows.len())?;
     contexts_from(
-        plan,
         Rows {
             items: rows,
             offset: 0,
         },
-        request,
-        response,
-        ancestry,
-        scope,
+        sources,
         &mut budget,
     )
 }
 
 #[cfg(test)]
 pub(in crate::execution::page) fn contexts_from(
-    plan: &CallablePlan<'_>,
     rows: Rows<'_>,
-    request: &Record,
-    response: &Record,
-    ancestry: &DiscoveryContext,
-    scope: &ScopeKey,
+    sources: &PageSources<'_, '_>,
     budget: &mut PageContextBudget,
 ) -> Result<Vec<DiscoveryContext>, SweepError> {
     let end = rows
@@ -47,79 +84,48 @@ pub(in crate::execution::page) fn contexts_from(
         .ok_or(SweepError::Operation(
             "discovery item ordinal exceeds bound",
         ))?;
-    contexts_at(
-        plan,
-        (rows.offset..end).zip(rows.items.iter()),
-        request,
-        response,
-        ancestry,
-        scope,
-        budget,
-    )
+    contexts_at((rows.offset..end).zip(rows.items.iter()), sources, budget)
 }
 
 #[cfg(test)]
 pub(in crate::execution::page) fn contexts_at<'row>(
-    plan: &CallablePlan<'_>,
     rows: impl ExactSizeIterator<Item = (usize, &'row Record)>,
-    request: &Record,
-    response: &Record,
-    ancestry: &DiscoveryContext,
-    scope: &ScopeKey,
+    sources: &PageSources<'_, '_>,
     budget: &mut PageContextBudget,
 ) -> Result<Vec<DiscoveryContext>, SweepError> {
     let mut projection = None;
-    contexts_at_projected(
-        plan,
-        rows,
-        (request, response, ancestry, scope),
-        budget,
-        &mut projection,
-        true,
-    )
+    contexts_at_projected(rows, sources, budget, &mut projection, true)
 }
 
 pub(in crate::execution::page) fn contexts_at_projected<'row, R: RecordRead + 'row>(
-    plan: &CallablePlan<'_>,
     rows: impl ExactSizeIterator<Item = (usize, &'row R)>,
-    sources: PageSources<'_>,
+    sources: &PageSources<'_, '_>,
     budget: &mut PageContextBudget,
     projection: &mut Option<inventory_core::inventory::DiscoveryProjection>,
     cache_shared: bool,
 ) -> Result<Vec<DiscoveryContext>, SweepError> {
-    let (request, response, ancestry, scope) = sources;
+    let PageSources {
+        plan,
+        request,
+        response,
+        ancestry,
+        scope,
+    } = *sources;
     let source = (scope.service(), scope.operation(), scope.branch());
+    let frame_sources = FrameSources {
+        plan,
+        request,
+        response,
+        source,
+    };
+    let inputs = FrameInputs {
+        sources: frame_sources,
+        scope,
+    };
     let mut contexts = Vec::new();
     contexts.try_reserve(rows.len())?;
     for (ordinal, row) in rows {
-        let frame = if !cache_shared {
-            project_frame(plan, ordinal, row, request, response, source)?
-        } else {
-            let ordinal_u32 = u32::try_from(ordinal)
-                .map_err(|_| SweepError::Operation("discovery item ordinal exceeds bound"))?;
-            let frame = if let Some(cached) = projection.as_ref() {
-                DiscoveryFrame::project_with(
-                    (source.0.clone(), source.1.clone(), source.2),
-                    ordinal_u32,
-                    plan.context_projection(),
-                    row,
-                    cached,
-                )
-            } else {
-                let (frame, cached) = DiscoveryFrame::project_first(
-                    (source.0.clone(), source.1.clone(), source.2),
-                    ordinal_u32,
-                    plan.context_projection(),
-                    row,
-                    response,
-                    request,
-                )
-                .map_err(|_| SweepError::Operation("reviewed discovery projection failed"))?;
-                *projection = Some(cached);
-                Ok(frame)
-            };
-            frame.map_err(|_| SweepError::Operation("reviewed discovery projection failed"))?
-        };
+        let frame = inputs.frame(row, projection, cache_shared, ordinal)?;
         let (context, bytes) = ancestry
             .push_checked(frame)
             .map_err(|_| SweepError::Operation("discovery ancestry exceeds bounds"))?;
@@ -129,25 +135,72 @@ pub(in crate::execution::page) fn contexts_at_projected<'row, R: RecordRead + 'r
     Ok(contexts)
 }
 
+struct FrameInputs<'a, 'catalog> {
+    sources: FrameSources<'a, 'catalog>,
+    scope: &'a ScopeKey,
+}
+
+impl FrameInputs<'_, '_> {
+    fn identity(&self, ordinal: usize) -> Result<DiscoveryFrameIdentity<'_>, SweepError> {
+        Ok(DiscoveryFrameIdentity {
+            service: self.scope.service().clone(),
+            operation: self.scope.operation().clone(),
+            ordinal: u32::try_from(ordinal)
+                .map_err(|_| SweepError::Operation("discovery item ordinal exceeds bound"))?,
+            branch: self.scope.branch(),
+        })
+    }
+
+    fn frame<R: RecordRead>(
+        &self,
+        row: &R,
+        projection: &mut Option<inventory_core::inventory::DiscoveryProjection>,
+        cache_shared: bool,
+        ordinal: usize,
+    ) -> Result<DiscoveryFrame, SweepError> {
+        if !cache_shared {
+            return project_frame(ordinal, row, &self.sources);
+        }
+        if let Some(cached) = projection.as_ref() {
+            return DiscoveryFrame::project_with(
+                &self.identity(ordinal)?,
+                self.sources.plan.context_projection(),
+                row,
+                cached,
+            )
+            .map_err(|_| SweepError::Operation("reviewed discovery projection failed"));
+        }
+        let (frame, cached) = DiscoveryFrame::project_first(
+            &self.identity(ordinal)?,
+            self.sources.plan.context_projection(),
+            row,
+            self.sources.response,
+            self.sources.request,
+        )
+        .map_err(|_| SweepError::Operation("reviewed discovery projection failed"))?;
+        *projection = Some(cached);
+        Ok(frame)
+    }
+}
+
 pub(crate) fn project_frame(
-    plan: &CallablePlan<'_>,
     ordinal: usize,
     row: &dyn RecordRead,
-    request: &Record,
-    response: &Record,
-    source: (&ServiceId, &OperationId, Option<&str>),
+    sources: &FrameSources<'_, '_>,
 ) -> Result<DiscoveryFrame, SweepError> {
-    let converted_ordinal = u32::try_from(ordinal)
-        .map_err(|_| SweepError::Operation("discovery item ordinal exceeds bound"))?;
+    let identity = DiscoveryFrameIdentity {
+        service: sources.source.0.clone(),
+        operation: sources.source.1.clone(),
+        ordinal: u32::try_from(ordinal)
+            .map_err(|_| SweepError::Operation("discovery item ordinal exceeds bound"))?,
+        branch: sources.source.2,
+    };
     DiscoveryFrame::project(
-        source.0.clone(),
-        source.1.clone(),
-        converted_ordinal,
-        plan.context_projection(),
+        &identity,
+        sources.plan.context_projection(),
         row,
-        response,
-        request,
+        sources.response,
+        sources.request,
     )
-    .and_then(|frame| frame.with_branch(source.2))
     .map_err(|_| SweepError::Operation("reviewed discovery projection failed"))
 }

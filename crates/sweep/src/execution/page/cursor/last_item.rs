@@ -8,7 +8,7 @@ pub(super) fn select<'a>(
     match tokens::path_value(response, path)? {
         None | Some(ValueRef::Null) => Ok(None),
         Some(ValueRef::List(items)) => items
-            .iter()?
+            .try_iter()?
             .try_fold(None, |_, item| item.map(Some))
             .map_err(SweepError::from),
         _ => Err(SweepError::Operation(

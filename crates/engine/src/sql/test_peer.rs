@@ -60,36 +60,47 @@ impl Drop for Peer {
 }
 
 async fn serve(mut stream: TcpStream, stall: Stall, notify: oneshot::Sender<()>) -> io::Result<()> {
-    let _startup = body(&mut stream).await?;
-    message(&mut stream, b'R', &0u32.to_be_bytes()).await?;
-    message(&mut stream, b'Z', b"I").await?;
-    let tag = stream.read_u8().await?;
-    let begin = body(&mut stream).await?;
-    if tag != b'Q' || begin != b"BEGIN TRANSACTION READ ONLY\0" {
-        return Err(invalid("expected read-only BEGIN"));
-    }
-    message(&mut stream, b'C', b"BEGIN\0").await?;
-    message(&mut stream, b'Z', b"T").await?;
-    if matches!(stall, Stall::Close) {
-        if stream.read_u8().await? != b'Q' {
-            return Err(invalid("expected simple query payload before close"));
-        }
-    } else {
-        let mut command = Command::Result;
-        loop {
-            let resolved_tag = stream.read_u8().await?;
-            let bytes = body(&mut stream).await?;
-            if resolved_tag == b'Q' && bytes == b"ROLLBACK\0" {
-                break;
-            }
-            respond(&mut stream, resolved_tag, &bytes, &mut command).await?;
-        }
+    begin(&mut stream).await?;
+    match stall {
+        Stall::Close => expect_query(&mut stream).await?,
+        Stall::Rollback => serve_commands(&mut stream, Command::Result).await?,
     }
     notify
         .send(())
         .map_err(|()| invalid("stall observer dropped"))?;
     std::future::pending::<()>().await;
     stream.shutdown().await
+}
+
+async fn begin(stream: &mut TcpStream) -> io::Result<()> {
+    let _startup = body(stream).await?;
+    message(stream, b'R', &0u32.to_be_bytes()).await?;
+    message(stream, b'Z', b"I").await?;
+    let tag = stream.read_u8().await?;
+    let begin = body(stream).await?;
+    if tag != b'Q' || begin != b"BEGIN TRANSACTION READ ONLY\0" {
+        return Err(invalid("expected read-only BEGIN"));
+    }
+    message(stream, b'C', b"BEGIN\0").await?;
+    message(stream, b'Z', b"T").await
+}
+
+async fn expect_query(stream: &mut TcpStream) -> io::Result<()> {
+    if stream.read_u8().await? != b'Q' {
+        return Err(invalid("expected simple query payload before close"));
+    }
+    Ok(())
+}
+
+async fn serve_commands(stream: &mut TcpStream, mut command: Command) -> io::Result<()> {
+    loop {
+        let resolved_tag = stream.read_u8().await?;
+        let bytes = body(stream).await?;
+        if resolved_tag == b'Q' && bytes == b"ROLLBACK\0" {
+            return Ok(());
+        }
+        respond(stream, resolved_tag, &bytes, &mut command).await?;
+    }
 }
 
 async fn body(stream: &mut TcpStream) -> io::Result<Vec<u8>> {

@@ -64,10 +64,10 @@ pub fn price_paired_quote(
     let alternative = priced_micros(index, &query, binding.alternative_replicas)?;
     let pricing_scope = pricing_scope_digest(query.region.as_str(), query.service_code);
     Ok(RateQuote::paired(
-        binding,
+        &binding,
         baseline,
         alternative,
-        pricing_scope,
+        &pricing_scope,
     ))
 }
 

@@ -51,6 +51,43 @@ struct Loopback {
     task: tokio::task::JoinHandle<()>,
 }
 
+async fn serve_connection(
+    stream: tokio::net::TcpStream,
+    acceptor: TlsAcceptor,
+    counts: Arc<Counts>,
+) {
+    let Ok(resolved_stream) = acceptor.accept(stream).await else {
+        return;
+    };
+    let service = service_fn(move |_request| {
+        counts.requests.fetch_add(1, Ordering::Relaxed);
+        async {
+            Ok::<_, std::convert::Infallible>(Response::new(Full::new(Bytes::from_static(BODY))))
+        }
+    });
+    if let Err(error) = hyper::server::conn::http1::Builder::new()
+        .keep_alive(true)
+        .serve_connection(TokioIo::new(resolved_stream), service)
+        .await
+    {
+        eprintln!("loopback HTTP failure: {error}");
+    }
+}
+
+async fn accept_connections(listener: TcpListener, acceptor: TlsAcceptor, counts: Arc<Counts>) {
+    loop {
+        let Ok((stream, _)) = listener.accept().await else {
+            return;
+        };
+        counts.connections.fetch_add(1, Ordering::Relaxed);
+        tokio::spawn(serve_connection(
+            stream,
+            acceptor.clone(),
+            Arc::clone(&counts),
+        ));
+    }
+}
+
 impl Loopback {
     async fn start() -> Result<(Self, Vec<u8>), Box<dyn std::error::Error + Send + Sync>> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -68,37 +105,7 @@ impl Loopback {
         let acceptor = TlsAcceptor::from(Arc::new(server_config));
         let ca_pem = identity.cert.pem().into_bytes();
         let counts = Arc::new(Counts::default());
-        let task_counts = Arc::clone(&counts);
-        let task = tokio::spawn(async move {
-            loop {
-                let Ok((stream, _)) = listener.accept().await else {
-                    return;
-                };
-                task_counts.connections.fetch_add(1, Ordering::Relaxed);
-                let acceptor_copy = acceptor.clone();
-                let counts_copy = Arc::clone(&task_counts);
-                tokio::spawn(async move {
-                    let Ok(resolved_stream) = acceptor_copy.accept(stream).await else {
-                        return;
-                    };
-                    let service = service_fn(move |_request| {
-                        counts_copy.requests.fetch_add(1, Ordering::Relaxed);
-                        async {
-                            Ok::<_, std::convert::Infallible>(Response::new(Full::new(
-                                Bytes::from_static(BODY),
-                            )))
-                        }
-                    });
-                    if let Err(error) = hyper::server::conn::http1::Builder::new()
-                        .keep_alive(true)
-                        .serve_connection(TokioIo::new(resolved_stream), service)
-                        .await
-                    {
-                        eprintln!("loopback HTTP failure: {error}");
-                    }
-                });
-            }
-        });
+        let task = tokio::spawn(accept_connections(listener, acceptor, Arc::clone(&counts)));
         Ok((
             Self {
                 endpoint: format!("https://{address}"),
@@ -175,6 +182,45 @@ async fn validate(
     Ok(reused)
 }
 
+struct Run<'a> {
+    request_count: u64,
+    cold: bool,
+    ca_pem: &'a [u8],
+    loopback: &'a Loopback,
+    reused: &'a SharedHttpConnector,
+}
+
+async fn run_requests(iterations: u64, run: &Run<'_>) {
+    for _ in 0..iterations {
+        for _ in 0..run.request_count {
+            if run.cold {
+                let fresh = connector(run.ca_pem);
+                request(&fresh, &run.loopback.endpoint)
+                    .await
+                    .unwrap_or_else(|error| failed(error));
+            } else {
+                request(run.reused, &run.loopback.endpoint)
+                    .await
+                    .unwrap_or_else(|error| failed(error));
+            }
+        }
+    }
+}
+
+fn check_counts(display: &str, before: (u64, u64), after: (u64, u64), cold: bool) {
+    let requests = after.0.saturating_sub(before.0);
+    let connections = after.1.saturating_sub(before.1);
+    if connections != if cold { requests } else { 0 } {
+        failed(format!(
+            "{display}: unexpected {connections} connections for {requests} requests"
+        ));
+    }
+    eprintln!(
+        "{}: requests={} tls_connections={}",
+        display, requests, connections
+    );
+}
+
 fn bench_transport(criterion: &mut Criterion) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -202,39 +248,20 @@ fn bench_transport(criterion: &mut Criterion) {
             group.bench_function(id, |bencher| {
                 bencher.iter_custom(|iterations| {
                     let started = Instant::now();
-                    runtime.block_on(async {
-                        for _ in 0..iterations {
-                            if cold {
-                                for _ in 0..request_count {
-                                    let fresh = connector(&ca_pem);
-                                    request(&fresh, &loopback.endpoint)
-                                        .await
-                                        .unwrap_or_else(|error| failed(error));
-                                }
-                            } else {
-                                for _ in 0..request_count {
-                                    request(&reused, &loopback.endpoint)
-                                        .await
-                                        .unwrap_or_else(|error| failed(error));
-                                }
-                            }
-                        }
-                    });
+                    runtime.block_on(run_requests(
+                        iterations,
+                        &Run {
+                            request_count,
+                            cold,
+                            ca_pem: &ca_pem,
+                            loopback: &loopback,
+                            reused: &reused,
+                        },
+                    ));
                     started.elapsed()
                 });
             });
-            let after = loopback.counts.snapshot();
-            let requests = after.0.saturating_sub(before.0);
-            let connections = after.1.saturating_sub(before.1);
-            if connections != if cold { requests } else { 0 } {
-                failed(format!(
-                    "{display}: unexpected {connections} connections for {requests} requests"
-                ));
-            }
-            eprintln!(
-                "{}: requests={} tls_connections={}",
-                display, requests, connections
-            );
+            check_counts(&display, before, loopback.counts.snapshot(), cold);
         }
     }
     group.finish();

@@ -130,20 +130,30 @@ fn render_candidates(
     output: &mut ReportBuffer,
     link: &ComputeLinkPresentation<'_>,
 ) -> Result<(), ComputeReportError> {
-    if let ComputeLinkResolution::Ambiguous(candidates) = link.resolution() {
-        for (index, candidate) in candidates.iter().enumerate() {
-            if index > 0 {
-                output.write_fmt(format_args!(","))?;
-            }
-            output.write_fmt(format_args!(
-                "({:?},{:?},{:?},{:?})",
-                candidate.account(),
-                candidate.region(),
-                candidate.kind(),
-                candidate.id()
-            ))?;
-        }
+    let ComputeLinkResolution::Ambiguous(candidates) = link.resolution() else {
+        return Ok(());
+    };
+    for (index, candidate) in candidates.iter().enumerate() {
+        write_candidate(output, index, candidate)?;
     }
+    Ok(())
+}
+
+fn write_candidate(
+    output: &mut ReportBuffer,
+    index: usize,
+    candidate: &crate::snapshot::s05::Endpoint<'_>,
+) -> Result<(), ComputeReportError> {
+    if index > 0 {
+        output.write_fmt(format_args!(","))?;
+    }
+    output.write_fmt(format_args!(
+        "({:?},{:?},{:?},{:?})",
+        candidate.account(),
+        candidate.region(),
+        candidate.kind(),
+        candidate.id()
+    ))?;
     Ok(())
 }
 

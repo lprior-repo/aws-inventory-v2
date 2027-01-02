@@ -200,14 +200,15 @@ pub(super) fn edge_revision_action(
     head_unresolved: bool,
 ) -> u8 {
     if edge_addition_admitted(base_present, head_present, base_complete, base_unresolved) {
-        ADDED
-    } else if edge_removal_admitted(base_present, head_present, head_complete, head_unresolved) {
-        REMOVED
-    } else if edge_removal_uncertain(base_present, head_present, head_complete, head_unresolved) {
-        UNCERTAIN_REMOVAL
-    } else {
-        NO_CHANGE
+        return ADDED;
     }
+    if edge_removal_admitted(base_present, head_present, head_complete, head_unresolved) {
+        return REMOVED;
+    }
+    if edge_removal_uncertain(base_present, head_present, head_complete, head_unresolved) {
+        return UNCERTAIN_REMOVAL;
+    }
+    NO_CHANGE
 }
 
 #[cfg_attr(flux, flux::sig(fn(change: u8) -> bool[change == ADDED || change == REMOVED || change == UNCERTAIN_REMOVAL || change == NO_CHANGE]))]

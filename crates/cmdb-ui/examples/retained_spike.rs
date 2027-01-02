@@ -96,20 +96,27 @@ pub struct Spike {
 
 impl Widget for Spike {
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, _scope: &mut Scope) {
-        match event {
-            Event::Startup => self.next = cx.new_next_frame(),
-            Event::NextFrame(e) if e.set.contains(&self.next) => self.tick(cx, e.time),
-            Event::MouseDown(e) => self.drag = Some(e.abs),
-            Event::MouseUp(_) => self.drag = None,
-            Event::MouseMove(e) => self.move_pointer(cx, e.abs),
-            Event::Scroll(e) => {
-                self.zoom =
-                    (self.zoom * if e.scroll.y > 0.0 { 0.98 } else { 1.02 }).clamp(0.1, 8.0);
-                self.transform(cx);
+        if let Event::Startup = event {
+            self.next = cx.new_next_frame();
+        } else if let Event::NextFrame(e) = event
+            && e.set.contains(&self.next)
+        {
+            self.tick(cx, e.time);
+        } else if let Event::MouseDown(e) = event {
+            self.drag = Some(e.abs);
+        } else if let Event::MouseUp(_) = event {
+            self.drag = None;
+        } else if let Event::MouseMove(e) = event {
+            self.move_pointer(cx, e.abs);
+        } else if let Event::Scroll(e) = event {
+            self.zoom = (self.zoom * if e.scroll.y > 0.0 { 0.98 } else { 1.02 }).clamp(0.1, 8.0);
+            self.transform(cx);
+        } else if let Event::KeyDown(e) = event {
+            if e.key_code == KeyCode::KeyL && !e.is_repeat {
+                self.toggle(cx);
+            } else if e.key_code == KeyCode::Escape {
+                cx.quit();
             }
-            Event::KeyDown(e) if e.key_code == KeyCode::KeyL && !e.is_repeat => self.toggle(cx),
-            Event::KeyDown(e) if e.key_code == KeyCode::Escape => cx.quit(),
-            _ => {}
         }
     }
     fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
@@ -149,17 +156,20 @@ impl Spike {
         self.transform(cx);
     }
     fn residency(&self, cx: &Cx) {
-        for area in self.items {
-            if let Area::Instance(item) = area {
-                let verdict = cx.instance_upload_verdict(
-                    item.draw_list_id,
-                    item.draw_list_id,
-                    item.draw_item_id,
-                );
-                println!(
-                    "residency frame={} item={} upload_needed={}",
-                    self.frame, item.draw_item_id, verdict.upload_needed
-                );
+        for area in &self.items {
+            match area {
+                Area::Instance(item) => {
+                    let verdict = cx.instance_upload_verdict(
+                        item.draw_list_id,
+                        item.draw_list_id,
+                        item.draw_item_id,
+                    );
+                    println!(
+                        "residency frame={} item={} upload_needed={}",
+                        self.frame, item.draw_item_id, verdict.upload_needed
+                    );
+                }
+                Area::Empty | Area::Rect(_) => {}
             }
         }
     }
@@ -224,24 +234,27 @@ impl Spike {
             self.zoom,
             self.zoom,
         ];
-        for area in self.items {
+        for area in &self.items {
             self.transform_item(cx, area, &values);
         }
     }
-    fn transform_item(&self, cx: &mut Cx, area: Area, values: &[f32]) {
-        if let Area::Instance(item) = area {
-            let changed = cx.set_draw_item_uniform(
-                item.draw_list_id,
-                item.draw_item_id,
-                id!(transform),
-                values,
-            );
-            if matches!(self.frame, 1 | 121 | 241 | 361) {
-                println!(
-                    "uniform frame={} item={} changed={changed}",
-                    self.frame, item.draw_item_id
+    fn transform_item(&self, cx: &mut Cx, area: &Area, values: &[f32]) {
+        match area {
+            Area::Instance(item) => {
+                let changed = cx.set_draw_item_uniform(
+                    item.draw_list_id,
+                    item.draw_item_id,
+                    id!(transform),
+                    values,
                 );
+                if matches!(self.frame, 1 | 121 | 241 | 361) {
+                    println!(
+                        "uniform frame={} item={} changed={changed}",
+                        self.frame, item.draw_item_id
+                    );
+                }
             }
+            Area::Empty | Area::Rect(_) => {}
         }
     }
 }

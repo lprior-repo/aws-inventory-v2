@@ -35,7 +35,12 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
     );
     let result = async {
         super::validate_store_catalog(&store, &full_catalog, &options.run, &abort).await?;
-        serve(&plan, catalog, &store, shard, &value, options, &abort).await
+        let context = FleetContext {
+            plan: &plan,
+            catalog,
+            store: &store,
+        };
+        serve(&context, shard, &value, &options, &abort).await
     }
     .await;
     let closed = super::close_store(store, grace).await;
@@ -46,20 +51,27 @@ pub(crate) async fn daemon(options: FleetDaemonArgs) -> Result<ExitCode> {
     )
 }
 
+struct FleetContext<'a, 'catalog> {
+    plan: &'a FleetPlan,
+    catalog: &'a RuntimeCatalog<'catalog>,
+    store: &'a Arc<PgStore>,
+}
+
 async fn serve(
-    plan: &FleetPlan,
-    catalog: &RuntimeCatalog<'_>,
-    store: &Arc<PgStore>,
+    context: &FleetContext<'_, '_>,
     shard: Shard,
     url: &str,
-    options: FleetDaemonArgs,
+    options: &FleetDaemonArgs,
     abort: &CancellationToken,
 ) -> Result<ExitCode> {
+    let plan = context.plan;
+    let catalog = context.catalog;
+    let store = context.store;
     let endpoint = super::super::control::endpoint(&options.endpoint)?;
     let name = ServiceName::parse(&options.service_name)?;
-    let spec: OptionsSpec = match options.control_options {
+    let spec: OptionsSpec = match &options.control_options {
         Some(path) => {
-            let bytes = read_bounded(&path, 65_536)?;
+            let bytes = read_bounded(path, 65_536)?;
             toml::from_str(std::str::from_utf8(&bytes)?)?
         }
         None => OptionsSpec::default(),
@@ -90,8 +102,8 @@ async fn serve(
         RunnerOptions {
             resume: ResumeMode::IfPresent,
             shard,
-            endpoint: options.run.endpoint,
-            ca_bundle: options.run.ca_bundle,
+            endpoint: options.run.endpoint.clone(),
+            ca_bundle: options.run.ca_bundle.clone(),
             retain_target_credentials: retained,
             writer: handle,
             quota_state_entries,

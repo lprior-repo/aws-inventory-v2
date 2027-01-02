@@ -20,8 +20,8 @@ use std::sync::LazyLock;
 
 use inventory_assessment::waste::wcontainers05::{
     CPU_LOOKBACK_SECONDS, Decision, EcsServiceCpu, FargateTask, NotAssessedReason,
-    ORPHAN_LOOKBACK_SECONDS, Observation, ScopeEvidence, assess_current, assess_report,
-    publish_current,
+    ORPHAN_LOOKBACK_SECONDS, Observation, PublishContext, ScopeEvidence, assess_current,
+    assess_report, publish_current,
 };
 
 const NOW: u64 = 2_000_000_000;
@@ -103,9 +103,11 @@ fn production_consumer_publishes_unpriced_finding_in_partial_json_section() {
     let mut findings = FindingLog::new();
     let view = publish_current(
         &[observation],
-        &TASK_RESOURCE.account,
-        &TASK_RESOURCE.region,
-        &[],
+        &PublishContext {
+            account: &TASK_RESOURCE.account,
+            region: &TASK_RESOURCE.region,
+            unobserved_scopes: &[],
+        },
         NOW,
         &mut findings,
     )
@@ -150,9 +152,11 @@ fn report_consumer_excludes_no_match_and_unassessed_observations() {
     let mut findings = FindingLog::new();
     let view = publish_current(
         &[Observation::EcsServiceCpu(cpu)],
-        &TASK_RESOURCE.account,
-        &TASK_RESOURCE.region,
-        &[],
+        &PublishContext {
+            account: &TASK_RESOURCE.account,
+            region: &TASK_RESOURCE.region,
+            unobserved_scopes: &[],
+        },
         NOW,
         &mut findings,
     )
@@ -173,9 +177,11 @@ fn report_consumer_excludes_no_match_and_unassessed_observations() {
     let mut next_findings = FindingLog::new();
     let next_view = publish_current(
         &[Observation::EcsServiceCpu(cpu)],
-        &TASK_RESOURCE.account,
-        &TASK_RESOURCE.region,
-        &[],
+        &PublishContext {
+            account: &TASK_RESOURCE.account,
+            region: &TASK_RESOURCE.region,
+            unobserved_scopes: &[],
+        },
         NOW,
         &mut next_findings,
     )
@@ -210,9 +216,11 @@ fn report_consumer_rejects_conflicting_duplicate_resources() {
     assert_eq!(
         publish_current(
             &[first, Observation::EcsServiceCpu(conflicting)],
-            &TASK_RESOURCE.account,
-            &TASK_RESOURCE.region,
-            &[],
+            &PublishContext {
+                account: &TASK_RESOURCE.account,
+                region: &TASK_RESOURCE.region,
+                unobserved_scopes: &[],
+            },
             NOW,
             &mut findings,
         )
@@ -332,9 +340,11 @@ fn absent_sweep_inputs_are_published_as_unassessed_with_specific_reasons() {
     ];
     let view = publish_current(
         &[],
-        &TASK_RESOURCE.account,
-        &TASK_RESOURCE.region,
-        &expected_scopes,
+        &PublishContext {
+            account: &TASK_RESOURCE.account,
+            region: &TASK_RESOURCE.region,
+            unobserved_scopes: &expected_scopes,
+        },
         NOW,
         &mut findings,
     )

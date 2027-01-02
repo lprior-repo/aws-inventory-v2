@@ -7,6 +7,23 @@ const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_EDGES: usize = 20_000;
 const INVALID: &str = "Invalid supplemental edge file";
 
+#[derive(Clone, Copy)]
+enum SnapshotError {
+    Inspect,
+    Read,
+    Invalid,
+}
+
+impl std::fmt::Display for SnapshotError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Inspect => "Cannot inspect supplemental edge file",
+            Self::Read => "Cannot read supplemental edge file",
+            Self::Invalid => INVALID,
+        })
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
@@ -21,8 +38,8 @@ pub(super) struct Snapshot(Vec<Entry>);
 
 impl Snapshot {
     pub(super) fn load() -> Result<Self, String> {
-        match read_file()? {
-            Some(bytes) => Self::parse(&bytes),
+        match read_file().map_err(|error| error.to_string())? {
+            Some(bytes) => Self::parse(&bytes).map_err(|error| error.to_string()),
             None => Ok(Self::default()),
         }
     }
@@ -56,17 +73,18 @@ impl Snapshot {
             .collect()
     }
 
-    fn parse(bytes: &[u8]) -> Result<Self, String> {
+    fn parse(bytes: &[u8]) -> Result<Self, SnapshotError> {
         if u64::try_from(bytes.len()).map_or(true, |size| size > MAX_BYTES) {
-            return Err(INVALID.into());
+            return Err(SnapshotError::Invalid);
         }
-        let entries: Vec<Entry> = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+        let entries: Vec<Entry> =
+            serde_json::from_slice(bytes).map_err(|_| SnapshotError::Invalid)?;
         for entry in &entries {
             if [&entry.label, &entry.provenance]
                 .iter()
                 .any(|s| s.trim().is_empty() || s.len() > 256 || s.chars().any(char::is_control))
             {
-                return Err(INVALID.into());
+                return Err(SnapshotError::Invalid);
             }
         }
         Ok(Self(entries))
@@ -128,20 +146,20 @@ impl Snapshot {
     }
 }
 
-fn read_file() -> Result<Option<Vec<u8>>, String> {
+fn read_file() -> Result<Option<Vec<u8>>, SnapshotError> {
     let Some(path) = std::env::var_os("CMDB_UI_EDGE_FILE") else {
         return Ok(None);
     };
-    let metadata = std::fs::metadata(&path).map_err(|_| "Cannot inspect supplemental edge file")?;
+    let metadata = std::fs::metadata(&path).map_err(|_| SnapshotError::Inspect)?;
     if !metadata.is_file() || metadata.len() > MAX_BYTES {
-        return Err(INVALID.into());
+        return Err(SnapshotError::Invalid);
     }
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|_| "Cannot read supplemental edge file")?;
+        .map_err(|_| SnapshotError::Read)?;
     if u64::try_from(bytes.len()).map_or(true, |size| size > MAX_BYTES) {
-        return Err(INVALID.into());
+        return Err(SnapshotError::Invalid);
     }
     Ok(Some(bytes))
 }
@@ -156,7 +174,9 @@ mod tests {
     use crate::data::Row;
 
     fn apply_bytes(estate: &mut Estate, bytes: &[u8]) -> Result<(), String> {
-        Snapshot::parse(bytes)?.apply(estate);
+        Snapshot::parse(bytes)
+            .map_err(|error| error.to_string())?
+            .apply(estate);
         Ok(())
     }
 
@@ -259,7 +279,7 @@ mod tests {
             "from": policy, "to": role, "label": "ATTACHED_TO", "provenance": "iam:ListEntitiesForPolicy"
         }]);
         let mut input = item.to_string();
-        let snapshot = Snapshot::parse(input.as_bytes())?;
+        let snapshot = Snapshot::parse(input.as_bytes()).map_err(|error| error.to_string())?;
         let policies = HashSet::from([policy.clone()]);
         assert!(snapshot.attached_sso_roles(&HashSet::new()).is_empty());
         assert_eq!(
@@ -267,7 +287,7 @@ mod tests {
             HashSet::from([role.clone()])
         );
         input.replace_range(.., "[]");
-        let new_snapshot = Snapshot::parse(input.as_bytes())?;
+        let new_snapshot = Snapshot::parse(input.as_bytes()).map_err(|error| error.to_string())?;
         assert!(new_snapshot.attached_sso_roles(&policies).is_empty());
         let row = |[account, region, kind, id]: [String; 4], key: &str| Row {
             account,

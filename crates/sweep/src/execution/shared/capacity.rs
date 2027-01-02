@@ -49,7 +49,7 @@ impl CapacityPlan {
 }
 
 pub(in crate::execution) fn plan_capacity(
-    input: CapacityInputs,
+    input: &CapacityInputs,
 ) -> Result<CapacityPlan, CapacityError> {
     if input.response_limit_bytes == 0 {
         return Err(CapacityError::ZeroResponseLimit);
@@ -119,7 +119,7 @@ mod tests {
             for cpus in INPUT_CPUS {
                 for response in INPUT_RESPONSES {
                     for connections in INPUT_CONNECTIONS {
-                        let plan = plan_capacity(inputs(memory, cpus, response, connections))?;
+                        let plan = plan_capacity(&inputs(memory, cpus, response, connections))?;
                         assert_eq!(
                             plan.page_slots,
                             usize::try_from(memory / plan.page_reservation_bytes)
@@ -146,11 +146,11 @@ mod tests {
     fn cgroup_exhaustion_and_fixed_budgets_never_wrap() -> Result<(), CapacityError> {
         let mut input = inputs(64 * GIB, 8, 8 * MIB, 4_096);
         input.available_memory_bytes = 0;
-        assert_eq!(plan_capacity(input)?.page_slots, 0);
+        assert_eq!(plan_capacity(&input)?.page_slots, 0);
         input.available_memory_bytes = 8 * GIB;
         input.writer_budget_bytes = 2 * GIB;
         input.explicit_headroom_bytes = GIB;
-        let plan = plan_capacity(input)?;
+        let plan = plan_capacity(&input)?;
         assert_eq!(plan.available_memory_bytes, 8 * GIB);
         assert_eq!(
             plan.page_slots,
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn eight_core_sixty_four_gib_host_has_bounded_admission() -> Result<(), CapacityError> {
-        let plan = plan_capacity(inputs(48 * GIB, 8, 8 * MIB, 4_096))?;
+        let plan = plan_capacity(&inputs(48 * GIB, 8, 8 * MIB, 4_096))?;
         assert_eq!(plan.page_slots, 1_533);
         assert_eq!(plan.primary_slots, 1_525);
         assert_eq!(plan.successor_slots, 8);
@@ -173,7 +173,7 @@ mod tests {
     fn single_slot_operation_and_small_bodies_are_supported() -> Result<(), CapacityError> {
         let mut input = inputs(GIB, 64, 1_024, 1);
         input.configured_slots = 1;
-        let plan = plan_capacity(input)?;
+        let plan = plan_capacity(&input)?;
         assert_eq!(plan.page_slots, 1);
         assert_eq!(plan.primary_slots, 1);
         assert_eq!(plan.successor_slots, 0);
@@ -200,12 +200,15 @@ mod tests {
     #[test]
     fn reservation_arithmetic_overflow_is_typed() {
         assert_eq!(
-            plan_capacity(inputs(u64::MAX, 1, u64::MAX, 1)),
+            plan_capacity(&inputs(u64::MAX, 1, u64::MAX, 1)),
             Err(CapacityError::ArithmeticOverflow)
         );
         let mut input = inputs(0, 1, 1, 1);
         input.writer_budget_bytes = u64::MAX;
         input.explicit_headroom_bytes = 1;
-        assert_eq!(plan_capacity(input), Err(CapacityError::ArithmeticOverflow));
+        assert_eq!(
+            plan_capacity(&input),
+            Err(CapacityError::ArithmeticOverflow)
+        );
     }
 }

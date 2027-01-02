@@ -89,28 +89,26 @@ fn semantic_int(
     })
 }
 
-fn captured<'snapshot, 'observations>(
+fn captured<'snapshot, 'observations, 'catalog>(
+    catalog: &'snapshot RuntimeCatalog<'catalog>,
     snapshot: &'snapshot Snapshot<'observations>,
     milliseconds: i64,
-) -> Result<ConfigurationSnapshot<'snapshot, 'observations>, Box<dyn Error>> {
+) -> Result<ConfigurationSnapshot<'snapshot, 'observations, 'catalog>, Box<dyn Error>> {
     Ok(ConfigurationSnapshot {
         snapshot,
         captured_at: EpochMillis::new(milliseconds)?,
+        tags: &[],
+        catalog,
     })
 }
 
 fn compare_configuration(
-    catalog: &RuntimeCatalog<'_>,
-    prior: &ConfigurationSnapshot<'_, '_>,
-    current: &ConfigurationSnapshot<'_, '_>,
+    prior: &ConfigurationSnapshot<'_, '_, '_>,
+    current: &ConfigurationSnapshot<'_, '_, '_>,
 ) -> Result<inventory_assessment::history::h03::ConfigurationComparison, Box<dyn Error>> {
     Ok(compare_configuration_snapshots(
         prior,
         current,
-        &[],
-        &[],
-        catalog,
-        catalog,
         &BTreeSet::new(),
     )?)
 }
@@ -148,20 +146,17 @@ fn covered_field_consumer_returns_typed_instance_size_change() -> Result<(), Box
     let prior_envelope = ConfigurationSnapshot {
         snapshot: &prior,
         captured_at: EpochMillis::new(100)?,
+        tags: &[],
+        catalog: &catalog,
     };
     let current_envelope = ConfigurationSnapshot {
         snapshot: &current,
         captured_at: EpochMillis::new(200)?,
+        tags: &[],
+        catalog: &catalog,
     };
-    let result = compare_configuration_snapshots(
-        &prior_envelope,
-        &current_envelope,
-        &[],
-        &[],
-        &catalog,
-        &catalog,
-        &BTreeSet::new(),
-    )?;
+    let result =
+        compare_configuration_snapshots(&prior_envelope, &current_envelope, &BTreeSet::new())?;
     assert_eq!(
         result.fields,
         vec![CoveredFieldChange::Changed {
@@ -231,9 +226,9 @@ fn missing_details_are_unknown_after_a_valid_consumer_result() -> Result<(), Box
     let prior = snapshot(&catalog, &prior_rows, Completeness::Complete)?;
     let current = snapshot(&catalog, &current_rows, Completeness::Complete)?;
     let missing = snapshot(&catalog, &missing_rows, Completeness::Partial)?;
-    let prior_envelope = captured(&prior, 100)?;
-    let current_envelope = captured(&current, 200)?;
-    let successful = compare_configuration(&catalog, &prior_envelope, &current_envelope)?;
+    let prior_envelope = captured(&catalog, &prior, 100)?;
+    let current_envelope = captured(&catalog, &current, 200)?;
+    let successful = compare_configuration(&prior_envelope, &current_envelope)?;
     assert_eq!(successful.tags, TagComparison::Unknown);
     assert_eq!(
         successful.fields,
@@ -252,8 +247,8 @@ fn missing_details_are_unknown_after_a_valid_consumer_result() -> Result<(), Box
             },
         ]
     );
-    let missing_envelope = captured(&missing, 300)?;
-    let adverse = compare_configuration(&catalog, &prior_envelope, &missing_envelope)?;
+    let missing_envelope = captured(&catalog, &missing, 300)?;
+    let adverse = compare_configuration(&prior_envelope, &missing_envelope)?;
     assert_adverse_result(&adverse, detail)?;
     Ok(())
 }
@@ -265,9 +260,9 @@ fn recovered_detail_produces_fresh_configuration_result() -> Result<(), Box<dyn 
     let recovered_rows = [observation(8, Some("m7i.xlarge"), None)?];
     let prior = snapshot(&catalog, &prior_rows, Completeness::Complete)?;
     let recovered = snapshot(&catalog, &recovered_rows, Completeness::Complete)?;
-    let prior_envelope = captured(&prior, 100)?;
-    let recovered_envelope = captured(&recovered, 200)?;
-    let result = compare_configuration(&catalog, &prior_envelope, &recovered_envelope)?;
+    let prior_envelope = captured(&catalog, &prior, 100)?;
+    let recovered_envelope = captured(&catalog, &recovered, 200)?;
+    let result = compare_configuration(&prior_envelope, &recovered_envelope)?;
     assert_eq!(
         result.fields,
         vec![
@@ -354,9 +349,9 @@ fn fully_covered_field_presence_changes_are_typed_and_canonical() -> Result<(), 
             prior: Value::Text("new-detail".to_owned()),
         }]
     );
-    let prior_envelope = captured(&prior, 100)?;
-    let current_envelope = captured(&current, 200)?;
-    let aggregate_added = compare_configuration(&catalog, &prior_envelope, &current_envelope)?;
+    let prior_envelope = captured(&catalog, &prior, 100)?;
+    let current_envelope = captured(&catalog, &current, 200)?;
+    let aggregate_added = compare_configuration(&prior_envelope, &current_envelope)?;
     assert_eq!(aggregate_added.fields, added.fields);
     assert_eq!(aggregate_added.history.fields.len(), 1);
     assert_eq!(
@@ -367,10 +362,10 @@ fn fully_covered_field_presence_changes_are_typed_and_canonical() -> Result<(), 
             .map(|change| change.field),
         Some(field(3)?),
     );
-    let removal_prior_envelope = captured(&current, 100)?;
-    let removal_current_envelope = captured(&prior, 200)?;
+    let removal_prior_envelope = captured(&catalog, &current, 100)?;
+    let removal_current_envelope = captured(&catalog, &prior, 200)?;
     let aggregate_removed =
-        compare_configuration(&catalog, &removal_prior_envelope, &removal_current_envelope)?;
+        compare_configuration(&removal_prior_envelope, &removal_current_envelope)?;
     assert_eq!(aggregate_removed.fields, removed.fields);
     assert_eq!(aggregate_removed.history.fields.len(), 1);
     assert_eq!(
@@ -442,22 +437,18 @@ fn backward_capture_time_is_rejected() -> Result<(), Box<dyn Error>> {
     let prior_envelope = ConfigurationSnapshot {
         snapshot: &prior,
         captured_at: EpochMillis::new(200)?,
+        tags: &[],
+        catalog: &catalog,
     };
     let current_envelope = ConfigurationSnapshot {
         snapshot: &current,
         captured_at: EpochMillis::new(199)?,
+        tags: &[],
+        catalog: &catalog,
     };
 
     assert!(matches!(
-        compare_configuration_snapshots(
-            &prior_envelope,
-            &current_envelope,
-            &[],
-            &[],
-            &catalog,
-            &catalog,
-            &BTreeSet::new(),
-        ),
+        compare_configuration_snapshots(&prior_envelope, &current_envelope, &BTreeSet::new()),
         Err(inventory_assessment::history::h03::ConfigurationComparisonError::CaptureTimeOrder)
     ));
     Ok(())
@@ -484,21 +475,18 @@ fn tag_order_only_change_preserves_configuration_and_tag_results() -> Result<(),
     let prior_envelope = ConfigurationSnapshot {
         snapshot: &prior,
         captured_at: EpochMillis::new(100)?,
+        tags: &prior_tags,
+        catalog: &catalog,
     };
     let current_envelope = ConfigurationSnapshot {
         snapshot: &current,
         captured_at: EpochMillis::new(100)?,
+        tags: &current_tags,
+        catalog: &catalog,
     };
 
-    let result = compare_configuration_snapshots(
-        &prior_envelope,
-        &current_envelope,
-        &prior_tags,
-        &current_tags,
-        &catalog,
-        &catalog,
-        &BTreeSet::new(),
-    )?;
+    let result =
+        compare_configuration_snapshots(&prior_envelope, &current_envelope, &BTreeSet::new())?;
 
     assert!(result.fields.is_empty());
     assert_eq!(result.tags, TagComparison::Comparable(Vec::new()));
@@ -514,11 +502,10 @@ fn tag_order_only_change_preserves_configuration_and_tag_results() -> Result<(),
     )?];
     let incomplete = compare_configuration_snapshots(
         &prior_envelope,
-        &current_envelope,
-        &prior_tags,
-        &partial_tags,
-        &catalog,
-        &catalog,
+        &ConfigurationSnapshot {
+            tags: &partial_tags,
+            ..current_envelope
+        },
         &BTreeSet::new(),
     )?;
     assert_eq!(incomplete.fields, result.fields);
@@ -538,16 +525,15 @@ fn missing_tag_observation_is_unknown_not_removal() -> Result<(), Box<dyn Error>
         TagCoverage::Complete,
         vec![Tag::new("Name", "web")?],
     )?];
-    let prior_envelope = captured(&prior, 100)?;
-    let current_envelope = captured(&current, 200)?;
+    let prior_envelope = captured(&catalog, &prior, 100)?;
+    let current_envelope = captured(&catalog, &current, 200)?;
 
     let result = compare_configuration_snapshots(
-        &prior_envelope,
+        &ConfigurationSnapshot {
+            tags: &prior_tags,
+            ..prior_envelope
+        },
         &current_envelope,
-        &prior_tags,
-        &[],
-        &catalog,
-        &catalog,
         &BTreeSet::new(),
     )?;
 
@@ -566,20 +552,17 @@ fn capture_time_only_change_preserves_typed_configuration_result() -> Result<(),
     let prior_envelope = ConfigurationSnapshot {
         snapshot: &prior,
         captured_at: EpochMillis::new(100)?,
+        tags: &[],
+        catalog: &catalog,
     };
     let current_envelope = ConfigurationSnapshot {
         snapshot: &current,
         captured_at: EpochMillis::new(200)?,
+        tags: &[],
+        catalog: &catalog,
     };
-    let result = compare_configuration_snapshots(
-        &prior_envelope,
-        &current_envelope,
-        &[],
-        &[],
-        &catalog,
-        &catalog,
-        &BTreeSet::new(),
-    )?;
+    let result =
+        compare_configuration_snapshots(&prior_envelope, &current_envelope, &BTreeSet::new())?;
 
     assert!(result.fields.is_empty());
     assert!(result.history.fields.is_empty());
@@ -587,33 +570,20 @@ fn capture_time_only_change_preserves_typed_configuration_result() -> Result<(),
     let equal_time = ConfigurationSnapshot {
         snapshot: &current,
         captured_at: EpochMillis::new(200)?,
+        tags: &[],
+        catalog: &catalog,
     };
     let earlier_time = ConfigurationSnapshot {
         snapshot: &prior,
         captured_at: EpochMillis::new(150)?,
+        tags: &[],
+        catalog: &catalog,
     };
     assert!(
-        compare_configuration_snapshots(
-            &current_envelope,
-            &equal_time,
-            &[],
-            &[],
-            &catalog,
-            &catalog,
-            &BTreeSet::new(),
-        )
-        .is_ok()
+        compare_configuration_snapshots(&current_envelope, &equal_time, &BTreeSet::new()).is_ok()
     );
     assert!(matches!(
-        compare_configuration_snapshots(
-            &equal_time,
-            &earlier_time,
-            &[],
-            &[],
-            &catalog,
-            &catalog,
-            &BTreeSet::new(),
-        ),
+        compare_configuration_snapshots(&equal_time, &earlier_time, &BTreeSet::new()),
         Err(inventory_assessment::history::h03::ConfigurationComparisonError::CaptureTimeOrder)
     ));
     Ok(())
@@ -716,15 +686,15 @@ fn missing_required_detail_clears_success_and_does_not_publish_partial_results()
         &ConfigurationSnapshot {
             snapshot: &base,
             captured_at: EpochMillis::new(100)?,
+            tags: &base_tags,
+            catalog: &catalog,
         },
         &ConfigurationSnapshot {
             snapshot: &valid_head,
             captured_at: EpochMillis::new(200)?,
+            tags: &valid_tags,
+            catalog: &catalog,
         },
-        &base_tags,
-        &valid_tags,
-        &catalog,
-        &catalog,
         &required,
     )?;
     assert_eq!(accepted.history.comparability, Comparability::Comparable);
@@ -758,15 +728,15 @@ fn missing_required_detail_clears_success_and_does_not_publish_partial_results()
         &ConfigurationSnapshot {
             snapshot: &base,
             captured_at: EpochMillis::new(100)?,
+            tags: &base_tags,
+            catalog: &catalog,
         },
         &ConfigurationSnapshot {
             snapshot: &missing_detail_head,
             captured_at: EpochMillis::new(200)?,
+            tags: &valid_tags,
+            catalog: &catalog,
         },
-        &base_tags,
-        &valid_tags,
-        &catalog,
-        &catalog,
         &required,
     )?;
     assert_eq!(
@@ -820,15 +790,15 @@ fn configuration_history_publishes_edge_deltas_only_with_complete_edge_evidence(
         &ConfigurationSnapshot {
             snapshot: &base,
             captured_at: EpochMillis::new(100)?,
+            tags: &[],
+            catalog: &catalog,
         },
         &ConfigurationSnapshot {
             snapshot: &head_complete,
             captured_at: EpochMillis::new(200)?,
+            tags: &[],
+            catalog: &catalog,
         },
-        &[],
-        &[],
-        &catalog,
-        &catalog,
         &required,
     )?;
     assert_eq!(complete.history.comparability, Comparability::Comparable);
@@ -841,15 +811,15 @@ fn configuration_history_publishes_edge_deltas_only_with_complete_edge_evidence(
         &ConfigurationSnapshot {
             snapshot: &base,
             captured_at: EpochMillis::new(100)?,
+            tags: &[],
+            catalog: &catalog,
         },
         &ConfigurationSnapshot {
             snapshot: &head_unavailable,
             captured_at: EpochMillis::new(200)?,
+            tags: &[],
+            catalog: &catalog,
         },
-        &[],
-        &[],
-        &catalog,
-        &catalog,
         &required,
     )?;
     assert_eq!(unavailable.history.comparability, Comparability::Comparable);

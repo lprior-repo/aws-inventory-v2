@@ -1,9 +1,9 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
-#[path = "crates/assessment/src/finance/cur_attribution/decision.rs"]
-mod cur_attribution_decision;
 #[path = "crates/assessment/src/finance/bill/decision.rs"]
 mod bill_decision;
+#[path = "crates/assessment/src/finance/cur_attribution/decision.rs"]
+mod cur_attribution_decision;
 
 #[path = "crates/assessment/src/finance/charge_category/decision.rs"]
 mod charge_category_decision;
@@ -41,7 +41,7 @@ fn missing_usage_accounts_do_not_link() -> bool {
         usage_account: None,
         ..source
     };
-    target_decision::linkage_matches(source, target)
+    target_decision::linkage_matches(&source, &target)
 }
 
 #[cfg(inventory_verus)]
@@ -64,7 +64,7 @@ verus! {
             usage_account: None,
             ..source
         };
-        target_decision::linkage_matches(source, target)
+        target_decision::linkage_matches(&source, &target)
     }
 
     fn attribution_requires_exact_identity_dimensions(

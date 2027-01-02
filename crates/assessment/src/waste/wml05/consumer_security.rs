@@ -868,3 +868,76 @@ fn changed_stable_period_and_evidence_never_reach_publication() -> TestResult<()
     }
     Ok(())
 }
+
+#[test]
+fn priced_savings_require_usd_monthly_metadata() -> TestResult<()> {
+    let input = component_input("ic-metadata", 10)?;
+    let finding = wml_finding_for_input(&input)?;
+    let keys = [input.binding.resource.clone()];
+    let findings = [&finding];
+    let view = view_for(&findings, &keys)?;
+    let assessment = assess_wml(&view, &request(vec![input.clone()], WmlRates::test_rate(1)));
+    let current = current_recommendations(&view, &assessment);
+    assert_eq!(current.len(), 1);
+    let amount = priced_amount_text(&current[0]);
+    assert_eq!(amount.as_deref(), Some("0.000010"));
+    assert!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            amount.as_deref(),
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_some()
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            amount.as_deref(),
+            "EUR",
+            BillingPeriod::Annual,
+        ),
+        Err(SavingsInputError::InvalidCurrency)
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            amount.as_deref(),
+            "USD",
+            BillingPeriod::Annual,
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            Some("999.00"),
+            "EUR",
+            BillingPeriod::Annual,
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
+    let unpriced_assessment = assess_wml(&view, &request(vec![input], WmlRates::unsupported()));
+    let unpriced = current_recommendations(&view, &unpriced_assessment);
+    assert_eq!(unpriced.len(), 1);
+    assert!(
+        savings_input(
+            &view,
+            &unpriced_assessment,
+            &unpriced[0],
+            None,
+            "EUR",
+            BillingPeriod::Annual,
+        )?
+        .is_none()
+    );
+    Ok(())
+}

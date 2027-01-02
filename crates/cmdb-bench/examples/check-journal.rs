@@ -29,49 +29,89 @@ fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn decode(data: &[u8], suite_file: bool) -> Result<Value> {
-    let mut depth = 0_usize;
-    let mut keys = 0_usize;
-    let mut remaining = 8_000_000_usize;
-    let mut rows = None;
-    let mut quoted = false;
-    let mut bytes = data.iter();
-    while let Some(&b) = bytes.next() {
+#[derive(Default)]
+struct Scan {
+    depth: usize,
+    keys: usize,
+    remaining: usize,
+    rows: Option<usize>,
+    quoted: bool,
+}
+
+impl Scan {
+    fn byte(
+        &mut self,
+        b: u8,
+        bytes: &mut std::slice::Iter<'_, u8>,
+        suite_file: bool,
+    ) -> Result<()> {
+        if self.quoted {
+            self.quoted_byte(b, bytes);
+            return Ok(());
+        }
         match b {
-            b'\\' if quoted => {
+            b'"' => self.quoted = true,
+            b':' => self.keys = self.keys.saturating_add(1),
+            b'[' | b'{' | b',' => self.open(b, suite_file)?,
+            b']' | b'}' => self.close(),
+            _ => (),
+        }
+        Ok(())
+    }
+
+    fn quoted_byte(&mut self, b: u8, bytes: &mut std::slice::Iter<'_, u8>) {
+        match b {
+            b'\\' => {
                 bytes.next();
             }
-            b'"' => quoted = !quoted,
-            _ if quoted => (),
-            b':' => keys = keys.saturating_add(1),
-            b'[' | b'{' | b',' => {
-                remaining = remaining
-                    .checked_sub(1)
-                    .ok_or("JSON structure limit exceeded")?;
-                if b == b',' {
-                    if depth == 2
-                        && let Some(n) = &mut rows
-                    {
-                        *n = usize::checked_sub(*n, 1).ok_or("too many cases")?;
-                    }
-                } else {
-                    depth = depth.saturating_add(1);
-                    if suite_file && depth == 2 && b == b'[' {
-                        rows = Some(MAX_CASES.saturating_sub(1));
-                    }
-                }
-            }
-            b']' | b'}' => {
-                if depth == 2 {
-                    rows = None;
-                }
-                depth = depth.saturating_sub(1);
-            }
+            b'"' => self.quoted = false,
             _ => (),
         }
     }
+
+    fn open(&mut self, b: u8, suite_file: bool) -> Result<()> {
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or("JSON structure limit exceeded")?;
+        if b == b',' {
+            return self.comma();
+        }
+        self.depth = self.depth.saturating_add(1);
+        if suite_file && self.depth == 2 && b == b'[' {
+            self.rows = Some(MAX_CASES.saturating_sub(1));
+        }
+        Ok(())
+    }
+
+    fn comma(&mut self) -> Result<()> {
+        if self.depth == 2
+            && let Some(n) = &mut self.rows
+        {
+            *n = usize::checked_sub(*n, 1).ok_or("too many cases")?;
+        }
+        Ok(())
+    }
+
+    fn close(&mut self) {
+        if self.depth == 2 {
+            self.rows = None;
+        }
+        self.depth = self.depth.saturating_sub(1);
+    }
+}
+
+fn decode(data: &[u8], suite_file: bool) -> Result<Value> {
+    let mut scan = Scan {
+        remaining: 8_000_000,
+        ..Scan::default()
+    };
+    let mut bytes = data.iter();
+    while let Some(&b) = bytes.next() {
+        scan.byte(b, &mut bytes, suite_file)?;
+    }
     let value: Value = serde_json::from_slice(data)?;
-    if !value.is_object() || keys != key_count(&value) {
+    if !value.is_object() || scan.keys != key_count(&value) {
         return Err("expected a JSON object with unique keys".into());
     }
     Ok(value)
@@ -114,6 +154,33 @@ fn cases(path: &Path) -> Result<Cases> {
     Ok(expected)
 }
 
+fn ledger(path: &Path) -> Result<(usize, usize)> {
+    let data = read(path, 65_536)?;
+    let mut pending = BTreeSet::new();
+    let mut owned = 0_usize;
+    for (i, line) in std::str::from_utf8(&data)?
+        .split_inclusive('\n')
+        .enumerate()
+    {
+        if i >= 440 {
+            return Err("too many registrations".into());
+        }
+        let resolved_line = line.strip_suffix('\n').ok_or("torn registration")?;
+        let (state, name) = resolved_line
+            .split_once('\t')
+            .filter(|(_, name)| !name.is_empty() && !name.contains('\t'))
+            .ok_or("invalid registration")?;
+        match state {
+            "pending" if pending.insert(name) => (),
+            "owned" if pending.remove(name) => {
+                owned = owned.checked_add(1).ok_or("registration overflow")?
+            }
+            _ => return Err(format!("invalid registration ledger {}", path.display()).into()),
+        }
+    }
+    Ok((owned, pending.len()))
+}
+
 fn registrations(root: &Path) -> Result<(usize, usize)> {
     let workers = root.join("workers");
     let (mut owned, mut unconfirmed) = (0_usize, 0_usize);
@@ -126,34 +193,12 @@ fn registrations(root: &Path) -> Result<(usize, usize)> {
             if !path.try_exists()? {
                 continue;
             }
-            let data = read(&path, 65_536)?;
-            let mut pending = BTreeSet::new();
-            for (i, line) in std::str::from_utf8(&data)?
-                .split_inclusive('\n')
-                .enumerate()
-            {
-                if i >= 440 {
-                    return Err("too many registrations".into());
-                }
-                let resolved_line = line.strip_suffix('\n').ok_or("torn registration")?;
-                let (state, name) = resolved_line
-                    .split_once('\t')
-                    .filter(|(_, name)| !name.is_empty() && !name.contains('\t'))
-                    .ok_or("invalid registration")?;
-                match state {
-                    "pending" if pending.insert(name) => (),
-                    "owned" if pending.remove(name) => {
-                        owned = owned.checked_add(1).ok_or("registration overflow")?
-                    }
-                    _ => {
-                        return Err(
-                            format!("invalid registration ledger {}", path.display()).into()
-                        );
-                    }
-                }
-            }
+            let (worker_owned, worker_pending) = ledger(&path)?;
+            owned = owned
+                .checked_add(worker_owned)
+                .ok_or("registration overflow")?;
             unconfirmed = unconfirmed
-                .checked_add(pending.len())
+                .checked_add(worker_pending)
                 .ok_or("registration overflow")?;
         }
     }
@@ -200,22 +245,142 @@ fn median(sync: &[u64]) -> Result<Value> {
     }
 }
 
-fn check(root: &Path, expected: &Cases) -> Result<Value> {
-    let report = root.join("report.json");
-    let resolved_report = if report.try_exists()? {
-        let value = decode(&read(&report, LIMIT)?, true)?;
-        if !value.get("counts").is_some_and(Value::is_object) {
-            return Err("expected report counts object".into());
-        }
-        Some(serde_json::from_value::<Report>(value)?)
-    } else {
-        None
+struct Receipt<'a> {
+    status: &'a str,
+    id: &'a str,
+    latency: u64,
+    sha: &'a str,
+}
+
+fn receipt_status(status: Option<&str>) -> Result<&'static str> {
+    match status {
+        Some("Passed") => Ok("passed"),
+        Some("Cancelled") => Ok("cancelled"),
+        Some("Failed") => Ok("failed"),
+        Some("TimedOut") => Ok("timed_out"),
+        Some("Skipped") => Ok("skipped"),
+        _ => Err("invalid receipt status".into()),
+    }
+}
+
+fn parse_receipt<'a>(
+    fields: &mut std::str::SplitAsciiWhitespace<'a>,
+    position: &str,
+    index: usize,
+) -> Result<Receipt<'a>> {
+    if fields.next() != Some(position) {
+        return Err(format!("invalid receipt sequence at {index}").into());
+    }
+    let status = receipt_status(fields.next())?;
+    let id = fields.next().ok_or("missing receipt case")?;
+    let latency = fields
+        .next()
+        .and_then(|v| v.strip_prefix("journal_sync_ns="))
+        .filter(|v| v.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or("missing sync latency")?
+        .parse::<u64>()?;
+    let sha = fields
+        .next()
+        .and_then(|v| v.strip_prefix("journal_sha256="))
+        .ok_or("missing checksum")?;
+    Ok(Receipt {
+        status,
+        id,
+        latency,
+        sha,
+    })
+}
+
+struct Journal<'a> {
+    expected: &'a Cases,
+    seen: &'a mut BTreeSet<String>,
+    report: Option<&'a Report>,
+    index: usize,
+}
+
+fn verify_record(
+    record: &[u8],
+    fields: &mut std::str::SplitAsciiWhitespace<'_>,
+    receipt: &Receipt<'_>,
+    journal: &mut Journal<'_>,
+) -> Result<Value> {
+    let index = journal.index;
+    if fields.next().is_some()
+        || !record.ends_with(b"\n")
+        || base16ct::lower::encode_string(&Sha256::digest(record)) != receipt.sha
+    {
+        return Err(format!("journal checksum mismatch at {index}").into());
+    }
+    let row: Value = decode(record, false)?;
+    let entry = journal
+        .expected
+        .get(receipt.id)
+        .ok_or("unknown journal case")?;
+    if !journal.seen.insert(receipt.id.to_owned())
+        || row.get("entry") != Some(entry)
+        || row.get("status").and_then(Value::as_str) != Some(receipt.status)
+        || journal
+            .report
+            .is_some_and(|r| r.results.get(index) != Some(&row))
+    {
+        return Err(format!("unexpected journal entry at {index}").into());
+    }
+    Ok(row)
+}
+
+struct Completion<'a> {
+    expected: &'a Cases,
+    seen: &'a BTreeSet<String>,
+    unverified: usize,
+    sync_len: usize,
+    passed: bool,
+    unconfirmed: usize,
+}
+
+fn report_complete(report: Option<Report>, state: &Completion<'_>) -> Result<bool> {
+    let Some(present_report) = report else {
+        return Ok(false);
     };
-    let journal = read(&root.join("results.jsonl"), LIMIT)?;
-    let mut lines = journal.split_inclusive(|&b| b == b'\n');
-    let log = read(&root.join("sync.log"), LIMIT)?;
+    if state.seen.len() != state.expected.len()
+        || state.unverified != 0
+        || present_report.results.len() != state.sync_len
+    {
+        return Err("journal, report and manifest disagree".into());
+    }
+    let counts = present_report.counts;
+    let selected = state.expected.len();
+    Ok(state.passed
+        && state.unconfirmed == 0
+        && counts.passed == selected
+        && counts.selected.is_none_or(|n| n == selected)
+        && counts.executed.is_none_or(|n| n == selected)
+        && counts.failed == 0
+        && counts.cancelled == 0
+        && counts.timed_out == 0
+        && counts.skipped == 0)
+}
+
+fn load_report(root: &Path) -> Result<Option<Report>> {
+    let report = root.join("report.json");
+    if !report.try_exists()? {
+        return Ok(None);
+    }
+    let value = decode(&read(&report, LIMIT)?, true)?;
+    if !value.get("counts").is_some_and(Value::is_object) {
+        return Err("expected report counts object".into());
+    }
+    Ok(Some(serde_json::from_value::<Report>(value)?))
+}
+
+struct Log<'a> {
+    lines: std::slice::SplitInclusive<'a, u8, fn(&u8) -> bool>,
+    report: Option<&'a Report>,
+    expected: &'a Cases,
+    seen: &'a mut BTreeSet<String>,
+}
+
+fn scan_log(log: &[u8], state: &mut Log<'_>) -> Result<(Vec<u64>, bool, usize)> {
     let mut sync = Vec::new();
-    let mut seen = BTreeSet::new();
     let mut passed = true;
     for raw in log.split_inclusive(|&b| b == b'\n') {
         let line = String::from_utf8_lossy(raw);
@@ -223,80 +388,63 @@ fn check(root: &Path, expected: &Cases) -> Result<Value> {
             continue;
         }
         if !raw.ends_with(b"\n") {
-            if resolved_report.is_some() {
+            if state.report.is_some() {
                 return Err("torn receipt".into());
             }
             break;
         }
         let mut fields = line.split_ascii_whitespace();
         let index = sync.len();
-        let position = format!("[{}/{}]", index.saturating_add(1), expected.len());
-        if fields.next() != Some(position.as_str()) {
-            return Err(format!("invalid receipt sequence at {index}").into());
-        }
-        let status = match fields.next() {
-            Some("Passed") => "passed",
-            Some("Cancelled") => "cancelled",
-            Some("Failed") => "failed",
-            Some("TimedOut") => "timed_out",
-            Some("Skipped") => "skipped",
-            _ => return Err("invalid receipt status".into()),
-        };
-        let id = fields.next().ok_or("missing receipt case")?;
-        let latency = fields
-            .next()
-            .and_then(|v| v.strip_prefix("journal_sync_ns="))
-            .filter(|v| v.bytes().all(|b| b.is_ascii_digit()))
-            .ok_or("missing sync latency")?
-            .parse::<u64>()?;
-        let sha = fields
-            .next()
-            .and_then(|v| v.strip_prefix("journal_sha256="))
-            .ok_or("missing checksum")?;
-        let record = lines
+        let position = format!("[{}/{}]", index.saturating_add(1), state.expected.len());
+        let receipt = parse_receipt(&mut fields, &position, index)?;
+        let record = state
+            .lines
             .next()
             .ok_or("acknowledged record missing from journal")?;
-        if fields.next().is_some()
-            || !record.ends_with(b"\n")
-            || base16ct::lower::encode_string(&Sha256::digest(record)) != sha
-        {
-            return Err(format!("journal checksum mismatch at {index}").into());
-        }
-        let row: Value = decode(record, false)?;
-        let entry = expected.get(id).ok_or("unknown journal case")?;
-        if !seen.insert(id.to_owned())
-            || row.get("entry") != Some(entry)
-            || row.get("status").and_then(Value::as_str) != Some(status)
-            || resolved_report
-                .as_ref()
-                .is_some_and(|r| r.results.get(index) != Some(&row))
-        {
-            return Err(format!("unexpected journal entry at {index}").into());
-        }
-        passed &= status == "passed";
-        sync.push(latency);
+        verify_record(
+            record,
+            &mut fields,
+            &receipt,
+            &mut Journal {
+                expected: state.expected,
+                seen: state.seen,
+                report: state.report,
+                index,
+            },
+        )?;
+        passed &= receipt.status == "passed";
+        sync.push(receipt.latency);
     }
-    let unverified = lines.count();
+    let unverified = state.lines.by_ref().count();
+    Ok((sync, passed, unverified))
+}
+
+fn check(root: &Path, expected: &Cases) -> Result<Value> {
+    let resolved_report = load_report(root)?;
+    let journal = read(&root.join("results.jsonl"), LIMIT)?;
+    let log = read(&root.join("sync.log"), LIMIT)?;
+    let mut seen = BTreeSet::new();
+    let (mut sync, passed, unverified) = scan_log(
+        &log,
+        &mut Log {
+            lines: journal.split_inclusive(|&b| b == b'\n'),
+            report: resolved_report.as_ref(),
+            expected,
+            seen: &mut seen,
+        },
+    )?;
     let (owned, unconfirmed) = registrations(root)?;
-    let mut complete = false;
-    if let Some(present_report) = resolved_report {
-        if seen.len() != expected.len()
-            || unverified != 0
-            || present_report.results.len() != sync.len()
-        {
-            return Err("journal, report and manifest disagree".into());
-        }
-        let counts = present_report.counts;
-        complete = passed
-            && unconfirmed == 0
-            && counts.passed == expected.len()
-            && counts.selected.is_none_or(|n| n == expected.len())
-            && counts.executed.is_none_or(|n| n == expected.len())
-            && counts.failed == 0
-            && counts.cancelled == 0
-            && counts.timed_out == 0
-            && counts.skipped == 0;
-    }
+    let complete = report_complete(
+        resolved_report,
+        &Completion {
+            expected,
+            seen: &seen,
+            unverified,
+            sync_len: sync.len(),
+            passed,
+            unconfirmed,
+        },
+    )?;
     sync.sort_unstable();
     #[cfg(unix)]
     let device = std::os::unix::fs::MetadataExt::dev(&root.metadata()?);

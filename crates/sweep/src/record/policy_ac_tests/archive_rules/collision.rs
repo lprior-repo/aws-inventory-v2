@@ -197,13 +197,15 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
             );
         }
         let unresolved = rows::references(
-            &catalog,
-            plan,
-            &home,
+            &rows::ReferenceScope {
+                catalog: &catalog,
+                plan,
+                home: &home,
+                request: &actual_request,
+                parent: None,
+            },
             &selected,
             &observations,
-            &actual_request,
-            None,
         )?;
         assert_eq!(unresolved.len(), 1);
         let reference = unresolved.first().ok_or("analyzer reference absent")?;

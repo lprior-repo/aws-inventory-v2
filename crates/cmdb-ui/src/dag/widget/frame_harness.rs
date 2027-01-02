@@ -36,8 +36,8 @@ impl DagView {
         );
         let [Some(first), Some(middle), Some(last)] = self.resource_targets().map(|index| {
             index
-                .and_then(|item_index| self.dag.rect(item_index))
-                .map(layout_center)
+                .and_then(|item| self.dag.rect(item))
+                .map(|r| layout_center(&r))
         }) else {
             return center;
         };
@@ -65,32 +65,26 @@ impl DagView {
         let mut last = None;
         let mut count = 0_usize;
         for &index in self.dag.order() {
-            if self
-                .graph
-                .node(index)
-                .is_some_and(|node| node.kind().is_resource())
-            {
+            if self.is_resource(index) {
                 first.get_or_insert(index);
                 last = Some(index);
                 count = count.saturating_add(1);
             }
         }
-        let mut middle = None;
-        let mut resource_index = 0_usize;
-        for &index in self.dag.order() {
-            if self
-                .graph
-                .node(index)
-                .is_some_and(|node| node.kind().is_resource())
-            {
-                if resource_index == count / 2 {
-                    middle = Some(index);
-                    break;
-                }
-                resource_index = resource_index.saturating_add(1);
-            }
-        }
+        let middle = self
+            .dag
+            .order()
+            .iter()
+            .filter(|&&index| self.is_resource(index))
+            .nth(count / 2)
+            .copied();
         [first, middle, last]
+    }
+
+    fn is_resource(&self, index: usize) -> bool {
+        self.graph
+            .node(index)
+            .is_some_and(|node| node.kind().is_resource())
     }
 
     pub fn harness_click(&mut self, cx: &mut Cx, ordinal: u8) -> bool {
@@ -107,7 +101,7 @@ impl DagView {
         let Some(rect) = self.dag.rect(index) else {
             return false;
         };
-        let Some((x, y)) = visible_hit_point(rect, bounds) else {
+        let Some((x, y)) = visible_hit_point(&rect, &bounds) else {
             return false;
         };
         let abs = self.view.to_screen(self.rect, x, y);
@@ -151,26 +145,22 @@ impl DagView {
 }
 
 fn pan_route(pan: f64) -> f64 {
-    if pan <= 0.12 {
-        pan / 0.24
-    } else if pan <= 0.2 {
-        0.5
-    } else if pan <= 0.7 {
-        0.5 + (pan - 0.2)
-    } else {
-        1.0
+    match pan {
+        p if p <= 0.12 => (p / 0.24).clamp(0.0, 1.0),
+        p if p <= 0.2 => 0.5,
+        p if p <= 0.7 => (0.5 + (p - 0.2)).clamp(0.0, 1.0),
+        _ => 1.0,
     }
-    .clamp(0.0, 1.0)
 }
 
-fn layout_center(rect: LayoutRect) -> (f64, f64) {
+fn layout_center(rect: &LayoutRect) -> (f64, f64) {
     (
         f64::from(rect.x + rect.width * 0.5),
         f64::from(rect.center_y()),
     )
 }
 
-fn visible_hit_point(node: LayoutRect, bounds: LayoutRect) -> Option<(f32, f32)> {
+fn visible_hit_point(node: &LayoutRect, bounds: &LayoutRect) -> Option<(f32, f32)> {
     let left = node.x.max(bounds.x);
     let top = node.y.max(bounds.y);
     let right = node.right().min(bounds.right());
@@ -198,7 +188,7 @@ mod tests {
             width: 30.0,
             height: 30.0,
         };
-        let point = visible_hit_point(node, bounds);
+        let point = visible_hit_point(&node, &bounds);
         assert!(point.is_some(), "expected visible overlap");
         if let Some((x, y)) = point {
             assert!(bounds.contains(x, y));
@@ -219,7 +209,7 @@ mod tests {
             width: 30.0,
             height: 30.0,
         };
-        assert!(visible_hit_point(node, bounds).is_none());
+        assert!(visible_hit_point(&node, &bounds).is_none());
     }
 
     #[test]

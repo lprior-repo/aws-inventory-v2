@@ -1,4 +1,5 @@
 use super::*;
+use inventory_assessment::snapshot::s05::ReferenceRelation;
 
 #[test]
 fn resolved_target_membership_requires_full_identity_and_duplicate_nodes_are_rejected()
@@ -22,8 +23,7 @@ fn resolved_target_membership_requires_full_identity_and_duplicate_nodes_are_rej
     )?;
     let edges = [ReferenceOutcome::resolved(
         source,
-        "references",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("references", EdgeSource::ReviewedRule),
         target_reference,
         target,
         &["cross-account-volume"],

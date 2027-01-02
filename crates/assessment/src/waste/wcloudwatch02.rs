@@ -1425,29 +1425,33 @@ pub fn classify_with_prices(
         Ok(_quantity) if query.currency != Currency::USD => {
             Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
         }
-        Ok(quantity) => match quantity.checked_mul(10_000_000_000) {
-            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-            Some(scaled_quantity) => {
-                match UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(scaled_quantity))
-                {
-                    Err(_) => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-                    Ok(usage) => match price_item_quantity(index, query, usage) {
-                        Ok(priced) if cloudwatch_quote_binding_matches(index, query, &priced) => {
-                            Classification::Priced {
-                                monthly_savings: priced.priced().amount().scaled_units(),
-                            }
-                        }
-                        Ok(_) | Err(_) => {
-                            Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
-                        }
-                    },
-                }
-            }
-        },
+        Ok(quantity) => cloudwatch_scaled_classification(index, query, quantity),
     };
     CloudWatchQuoteOutcome {
         classification,
         currency: query.currency,
+    }
+}
+
+fn cloudwatch_scaled_classification(
+    index: &PriceIndex,
+    query: ItemRateQuery<'_>,
+    quantity: i128,
+) -> Classification {
+    let Some(scaled_quantity) = quantity.checked_mul(10_000_000_000) else {
+        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    };
+    let Ok(usage) = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(scaled_quantity))
+    else {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    };
+    match price_item_quantity(index, query, usage) {
+        Ok(priced) if cloudwatch_quote_binding_matches(index, query, &priced) => {
+            Classification::Priced {
+                monthly_savings: priced.priced().amount().scaled_units(),
+            }
+        }
+        Ok(_) | Err(_) => Classification::NotAssessed(NotAssessedReason::PriceUnavailable),
     }
 }
 
@@ -1507,23 +1511,12 @@ impl<'a> SavingsCandidate<'a> {
         let quote_not_newer_than_finding = quote_is_not_newer_than_finding(query, finding);
         let finding_matches_check = finding.finding().rule_id() == finding_rule_id(check)
             && finding.resource().kind.as_str() == "AWS::Logs::LogGroup";
-        let quote_matches_finding = if !finding_matches_check {
-            Classification::NotEligible
-        } else if !evidence_binding_matches {
-            Classification::NotAssessed(NotAssessedReason::EvidenceBindingMismatch)
-        } else if !quote_matches_resource_region || !quote_not_newer_than_finding {
-            match outcome.classification() {
-                Classification::Priced { .. } => {
-                    Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
-                }
-                classification @ (Classification::HygieneOnly
-                | Classification::BelowThreshold { .. }
-                | Classification::NotEligible
-                | Classification::NotAssessed(_)) => classification,
-            }
-        } else {
-            outcome.classification()
-        };
+        let quote_matches_finding = quote_binding_classification(
+            outcome.classification(),
+            finding_matches_check,
+            evidence_binding_matches,
+            quote_matches_resource_region && quote_not_newer_than_finding,
+        );
         let classification = match (quote_matches_finding, cleanup_safety) {
             (Classification::Priced { .. }, CleanupSafety::Unknown) => {
                 Classification::NotAssessed(NotAssessedReason::ProtectionStateUnknown)
@@ -1767,17 +1760,7 @@ where
             candidate.finding.resource(),
         );
         if let Some(previous) = seen.prior(key, candidate) {
-            if previous.classification != candidate.classification
-                || previous.amount != candidate.amount
-                || previous.finding.stable_id() != candidate.finding.stable_id()
-                || previous.finding.finding() != candidate.finding.finding()
-                || previous.finding.rank() != candidate.finding.rank()
-                || previous.finding.finding().period() != candidate.finding.finding().period()
-                || previous.finding.finding().selected_provenance()
-                    != candidate.finding.finding().selected_provenance()
-            {
-                return Err(CloudWatchSavingsError::ConflictingOutcome);
-            }
+            reject_conflicting_cloudwatch_candidate(previous, candidate)?;
             continue;
         }
         if let Some(input) = savings_input(candidate, currency, period)? {
@@ -1785,6 +1768,50 @@ where
         }
     }
     Ok(encode_savings_csv(view, safe_report, &inputs)?)
+}
+
+fn quote_binding_classification(
+    classification: Classification,
+    finding_matches_check: bool,
+    evidence_binding_matches: bool,
+    quote_matches_region_and_age: bool,
+) -> Classification {
+    if !finding_matches_check {
+        return Classification::NotEligible;
+    }
+    if !evidence_binding_matches {
+        return Classification::NotAssessed(NotAssessedReason::EvidenceBindingMismatch);
+    }
+    if quote_matches_region_and_age {
+        return classification;
+    }
+    match classification {
+        Classification::Priced { .. } => {
+            Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
+        }
+        classification @ (Classification::HygieneOnly
+        | Classification::BelowThreshold { .. }
+        | Classification::NotEligible
+        | Classification::NotAssessed(_)) => classification,
+    }
+}
+
+fn reject_conflicting_cloudwatch_candidate<'data>(
+    previous: &SavingsCandidate<'data>,
+    candidate: &SavingsCandidate<'data>,
+) -> Result<(), CloudWatchSavingsError> {
+    if previous.classification == candidate.classification
+        && previous.amount == candidate.amount
+        && previous.finding.stable_id() == candidate.finding.stable_id()
+        && previous.finding.finding() == candidate.finding.finding()
+        && previous.finding.rank() == candidate.finding.rank()
+        && previous.finding.finding().period() == candidate.finding.finding().period()
+        && previous.finding.finding().selected_provenance()
+            == candidate.finding.finding().selected_provenance()
+    {
+        return Ok(());
+    }
+    Err(CloudWatchSavingsError::ConflictingOutcome)
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ use crate::ops::certificate_expiry::{
 };
 use crate::ops::health_change::{
     HealthEventCategory, HealthEventDelivery, HealthEventStatus, ScheduledChange,
+    ScheduledChangeInput,
 };
 use crate::ops::service_retirement::{
     RetirementInputError, RetirementNoticeRecord, parse_retirement_notice,
@@ -499,26 +500,26 @@ fn health_budget_changes(undated_source: &str) -> Result<[ScheduledChange; 2], B
         id: ResourceId::parse(&"x".repeat(SHORT_ID_BYTES))?,
         ..target.clone()
     };
-    let dated = ScheduledChange::new(
-        ARN.into(),
-        "health".into(),
-        HealthEventStatus::Scheduled,
-        Some(vec![target.clone(); RESOURCES_PER_CHANGE]),
-        Region::Global,
-        EpochMillis::new(0)?,
-        None,
-    )?;
+    let dated = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: ARN.into(),
+        source_id: "health".into(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: Some(vec![target.clone(); RESOURCES_PER_CHANGE]),
+        region: Region::Global,
+        start: EpochMillis::new(0)?,
+        end: None,
+    })?;
     let mut undated_targets = vec![target; RESOURCES_PER_CHANGE.saturating_sub(1)];
     undated_targets.push(short_target);
-    let undated = ScheduledChange::new(
-        ARN.into(),
-        undated_source.into(),
-        HealthEventStatus::Scheduled,
-        Some(undated_targets),
-        Region::Global,
-        EpochMillis::new(i64::MAX)?,
-        None,
-    )?;
+    let undated = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: ARN.into(),
+        source_id: undated_source.into(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: Some(undated_targets),
+        region: Region::Global,
+        start: EpochMillis::new(i64::MAX)?,
+        end: None,
+    })?;
     Ok([dated, undated])
 }
 
@@ -591,15 +592,15 @@ fn tied_health_rows_order_by_resources_without_changing_the_targets() -> Result<
             kind: Kind::parse("AWS::Test::Node")?,
             id: ResourceId::parse(id)?,
         };
-        Ok(ScheduledChange::new(
-            ARN.into(),
-            SOURCE.into(),
-            HealthEventStatus::Scheduled,
-            Some(vec![key]),
-            Region::Global,
+        Ok(ScheduledChange::new(ScheduledChangeInput {
+            event_arn: ARN.into(),
+            source_id: SOURCE.into(),
+            status: HealthEventStatus::Scheduled,
+            affected_resources: Some(vec![key]),
+            region: Region::Global,
             start,
-            Some(end),
-        )?)
+            end: Some(end),
+        })?)
     };
     let mut changes = [change("z")?, change("a")?];
     for reverse in [true, false] {

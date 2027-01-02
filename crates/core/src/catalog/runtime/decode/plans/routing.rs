@@ -16,7 +16,7 @@ pub(super) fn read_indexed(
     let Some(value) = fields.get(15)? else {
         return Ok(RequestRouting::Regional);
     };
-    let map = super::map(value)?;
+    let map = super::map(&value)?;
     match metadata::integer(map, 1)? {
         0 => {
             metadata::only_fields(map, &[1])?;
@@ -95,7 +95,7 @@ pub(super) fn branches_indexed(
     Ok(branches.into_boxed_slice())
 }
 fn branch(value: &ValueRef<'_>) -> Result<ExecutionBranch, RuntimeCatalogError> {
-    let map = super::map(*value)?;
+    let map = super::map(value)?;
     metadata::only_fields(map, &[1, 2, 3, 4, 5, 6, 7])?;
     let discriminator = metadata::text(map, 1)?;
     if !valid_branch_name(&discriminator) {

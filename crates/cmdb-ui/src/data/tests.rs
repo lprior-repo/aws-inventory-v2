@@ -868,20 +868,24 @@ fn summary_names_records_for_each_inventory_class() {
             ..Filter::default()
         });
         for count in [0, 1, 5] {
-            data.set_counts(Counts {
-                resources: count,
-                ..Counts::default()
-            });
-            let suffix = if count == 1 { "" } else { "s" };
-            if !class.is_deployment_scope() {
-                assert_eq!(data.status_line(), format!("0 of {count} {noun}{suffix}"));
-            }
-            assert_eq!(
-                data.summary(),
-                format!("{count} {noun}{suffix} · 0 accounts · 0 Regions · 0 services")
-            );
+            assert_summary_for_count(&mut data, class, noun, count);
         }
     }
+}
+
+fn assert_summary_for_count(data: &mut Data, class: RecordClass, noun: &str, count: u64) {
+    data.set_counts(Counts {
+        resources: count,
+        ..Counts::default()
+    });
+    let suffix = if count == 1 { "" } else { "s" };
+    if !class.is_deployment_scope() {
+        assert_eq!(data.status_line(), format!("0 of {count} {noun}{suffix}"));
+    }
+    assert_eq!(
+        data.summary(),
+        format!("{count} {noun}{suffix} · 0 accounts · 0 Regions · 0 services")
+    );
 }
 
 #[test]

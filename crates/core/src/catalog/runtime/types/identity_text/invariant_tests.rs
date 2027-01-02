@@ -13,7 +13,7 @@ fn compile_operand<'a>(
     member: Option<&ValueConstraints<'a>>,
     cache: &mut IdentityPatternCache<'a>,
 ) -> Result<IdentityTextOperand<'a>, RuntimeCatalogError> {
-    IdentityTextOperand::compile(source, path, None, member.copied(), cache)
+    IdentityTextOperand::compile(source, path, None, member, cache)
 }
 
 fn plan_with<'a>(operand: IdentityTextOperand<'a>) -> IdentityTextPlan<'a> {
@@ -55,15 +55,12 @@ fn given_response_or_request_source_when_compiled_then_only_modeled_sources_pass
 fn given_length_bounds_when_validated_then_acceptance_matches_the_exact_character_interval()
 -> TestResult {
     let mut bounded_cache = IdentityPatternCache::default();
-    let bounded = CompiledTextConstraints::compile(
-        ValueConstraints {
-            min_length: Some(2),
-            max_length: Some(3),
-            ..ValueConstraints::default()
-        },
-        None,
-        &mut bounded_cache,
-    )?;
+    let target = ValueConstraints {
+        min_length: Some(2),
+        max_length: Some(3),
+        ..ValueConstraints::default()
+    };
+    let bounded = CompiledTextConstraints::compile(&target, None, &mut bounded_cache)?;
     for length in 0..=6 {
         let text = "x".repeat(length);
         assert_eq!(
@@ -73,15 +70,12 @@ fn given_length_bounds_when_validated_then_acceptance_matches_the_exact_characte
         );
     }
     let mut empty_cache = IdentityPatternCache::default();
-    let empty = CompiledTextConstraints::compile(
-        ValueConstraints {
-            min_length: Some(0),
-            max_length: Some(0),
-            ..ValueConstraints::default()
-        },
-        None,
-        &mut empty_cache,
-    )?;
+    let target = ValueConstraints {
+        min_length: Some(0),
+        max_length: Some(0),
+        ..ValueConstraints::default()
+    };
+    let empty = CompiledTextConstraints::compile(&target, None, &mut empty_cache)?;
     assert!(empty.accepts(""));
     assert!(!empty.accepts("a"));
     assert!(!empty.accepts("ab"));
@@ -92,17 +86,15 @@ fn given_length_bounds_when_validated_then_acceptance_matches_the_exact_characte
 fn given_distinct_shape_and_member_patterns_when_validated_then_acceptance_requires_both()
 -> TestResult {
     let mut cache = IdentityPatternCache::default();
-    let rules = CompiledTextConstraints::compile(
-        ValueConstraints {
-            pattern: Some("^[a-z]+$"),
-            ..ValueConstraints::default()
-        },
-        Some(ValueConstraints {
-            pattern: Some("^a.*z$"),
-            ..ValueConstraints::default()
-        }),
-        &mut cache,
-    )?;
+    let target = ValueConstraints {
+        pattern: Some("^[a-z]+$"),
+        ..ValueConstraints::default()
+    };
+    let member = ValueConstraints {
+        pattern: Some("^a.*z$"),
+        ..ValueConstraints::default()
+    };
+    let rules = CompiledTextConstraints::compile(&target, Some(&member), &mut cache)?;
     for (text, expected) in [
         ("az", true),
         ("abz", true),

@@ -239,14 +239,14 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
         "pending pairs must be durable work, not authoritative tags"
     );
     let pair = pairs
-        .iter()?
+        .try_iter()?
         .next()
         .context("checkpoint contains no tag pair")??;
     let inventory_core::record::ValueRef::List(list_pair) = pair else {
         anyhow::bail!("checkpoint tag pair is not a list");
     };
     let values = list_pair
-        .iter()?
+        .try_iter()?
         .collect::<std::result::Result<Vec<_>, _>>()?;
     anyhow::ensure!(matches!(
         values.as_slice(),

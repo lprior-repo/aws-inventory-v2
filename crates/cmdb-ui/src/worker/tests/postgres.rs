@@ -85,26 +85,43 @@ async fn postgres_given_swept_rows_when_worker_refreshes_then_table_counts_and_m
     result
 }
 
-async fn await_ontology(worker: &DataWorker) -> TestResult<crate::ontology::model::OntologyModel> {
-    let waited = tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        for _ in 0..20_000_000 {
-            for event in worker.drain() {
-                if let WorkerEvent::Ontology {
-                    model,
-                    error: None,
-                    samples: _,
-                } = event
-                {
-                    return Ok(model);
-                }
-            }
-            tokio::task::yield_now().await;
+async fn poll_ontology(
+    worker: &DataWorker,
+) -> Result<crate::ontology::model::OntologyModel, String> {
+    for _ in 0..20_000_000 {
+        if let Some(model) = drain_ontology_model(worker) {
+            return Ok(model);
         }
-        Err::<crate::ontology::model::OntologyModel, String>(
-            "ontology event poll budget exhausted".to_owned(),
-        )
-    })
-    .await;
+        tokio::task::yield_now().await;
+    }
+    Err::<crate::ontology::model::OntologyModel, String>(
+        "ontology event poll budget exhausted".to_owned(),
+    )
+}
+
+fn drain_ontology_model(worker: &DataWorker) -> Option<crate::ontology::model::OntologyModel> {
+    for event in worker.drain() {
+        if let Some(model) = ontology_event_model(event) {
+            return Some(model);
+        }
+    }
+    None
+}
+
+fn ontology_event_model(event: WorkerEvent) -> Option<crate::ontology::model::OntologyModel> {
+    match event {
+        WorkerEvent::Ontology {
+            model,
+            error: None,
+            samples: _,
+        } => Some(model),
+        _ => None,
+    }
+}
+
+async fn await_ontology(worker: &DataWorker) -> TestResult<crate::ontology::model::OntologyModel> {
+    let waited =
+        tokio::time::timeout(std::time::Duration::from_secs(20), poll_ontology(worker)).await;
     waited
         .map_err(|elapsed| Box::new(elapsed) as Box<dyn std::error::Error>)?
         .map_err(|msg| {

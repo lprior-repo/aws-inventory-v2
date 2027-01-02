@@ -17,9 +17,10 @@ use std::collections::BTreeSet;
 
 use inventory_assessment::snapshot::s13::{
     Claim, Committed, LeaseIdentity, MAX_BINDINGS_BYTES, MAX_CONTEXT_BYTES, MAX_SCOPE_BYTES,
-    MAX_SWEEP_BYTES, MAX_TOKEN_BYTES, Outcome, Page, QualifiedPage, QualifiedRestoreManifest,
-    QueueState, RestoreManifest, ScopeAddress, ScopeCheckpoint, ScopeIdentity, ScopeState, Seed,
-    SweepError, claim, claim_source, claimable, commit, commit_with_children_qualified,
+    MAX_SWEEP_BYTES, MAX_TOKEN_BYTES, Outcome, Page, QualifiedPage, QualifiedPageProgress,
+    QualifiedRestoreManifest, QueueLimits, QueueState, RestoreManifest, ScopeAddress,
+    ScopeCheckpoint, ScopeIdentity, ScopeState, Seed, SweepError, claim, claim_source, claimable,
+    commit, commit_with_children_qualified,
 };
 use inventory_assessment::snapshot::s15::{
     ChildEvidence, ChildUpdate, ExpectedChildPlan, SnapshotSession, SourcePage,
@@ -138,9 +139,7 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
     assert!(matches!(
         QueueState::restore_qualified_checked(
             SWEEP,
-            2,
-            4,
-            one_under,
+            QueueLimits::new(2, 4, one_under),
             QualifiedRestoreManifest::new(&addresses, history_len, logical_bytes, digest),
             std::iter::empty::<ScopeCheckpoint<'_>>(),
         ),
@@ -156,9 +155,7 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
     let manifest = QualifiedRestoreManifest::new(&addresses, history_len, logical_bytes, digest);
     let mut inner_queue = QueueState::restore_qualified_checked(
         SWEEP,
-        2,
-        4,
-        max_bytes,
+        QueueLimits::new(2, 4, max_bytes),
         manifest,
         queue.into_scopes(),
     )
@@ -171,11 +168,13 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
         QualifiedPage::new(
             first_claim.lease.clone(),
             &second_source,
-            1,
-            Some(b"first-next".to_vec()),
-            None,
-            false,
-            None,
+            QualifiedPageProgress {
+                observed_at_ms: 1,
+                next_token: Some(b"first-next".to_vec()),
+                continuation_digest: None,
+                done: false,
+                keep_ms: None,
+            },
         )
         .err(),
         Some(SweepError::Stale)
@@ -183,11 +182,13 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
     let malformed = QualifiedPage::new(
         first_claim.lease.clone(),
         &first_source,
-        1,
-        Some(b"first-next".to_vec()),
-        None,
-        false,
-        None,
+        QualifiedPageProgress {
+            observed_at_ms: 1,
+            next_token: Some(b"first-next".to_vec()),
+            continuation_digest: None,
+            done: false,
+            keep_ms: None,
+        },
     )?;
     assert_eq!(
         commit_with_children_qualified(&mut inner_queue, malformed, Vec::new()),
@@ -213,11 +214,13 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
         let page = QualifiedPage::new(
             claim.lease,
             source,
-            2,
-            Some(next.to_vec()),
-            Some(current_digest),
-            false,
-            None,
+            QualifiedPageProgress {
+                observed_at_ms: 2,
+                next_token: Some(next.to_vec()),
+                continuation_digest: Some(current_digest),
+                done: false,
+                keep_ms: None,
+            },
         )?;
         commit_with_children_qualified(&mut inner_queue, page, Vec::new())
             .map_err(|error| format!("{source_name} qualified page commit: {error}"))?;
@@ -248,9 +251,7 @@ fn qualified_sources_with_identical_scopes_restore_and_commit_independently() ->
     );
     let mut restored = QueueState::restore_qualified_checked(
         SWEEP,
-        2,
-        4,
-        next_logical_bytes,
+        QueueLimits::new(2, 4, next_logical_bytes),
         next_manifest,
         inner_queue.into_scopes(),
     )?;
@@ -367,9 +368,7 @@ fn qualified_source_addresses_roundtrip_without_legacy_alias() -> TestResult {
     assert!(
         QueueState::restore_checked(
             SWEEP,
-            2,
-            2,
-            bytes,
+            QueueLimits::new(2, 2, bytes),
             RestoreManifest {
                 scopes: &legacy_scopes,
                 history_len: 0,
@@ -382,9 +381,7 @@ fn qualified_source_addresses_roundtrip_without_legacy_alias() -> TestResult {
     );
     let mut restored = QueueState::restore_qualified_checked(
         SWEEP,
-        2,
-        2,
-        bytes,
+        QueueLimits::new(2, 2, bytes),
         manifest,
         [
             ScopeCheckpoint {
@@ -449,9 +446,7 @@ fn restore_queue_with_sweep(
     let manifest = restore_manifest(&source, scopes);
     QueueState::restore_checked(
         sweep,
-        max_scopes,
-        max_tokens,
-        max_bytes,
+        QueueLimits::new(max_scopes, max_tokens, max_bytes),
         manifest,
         source.into_scopes(),
     )
@@ -483,9 +478,7 @@ where
     let manifest = restore_manifest(&source, scopes);
     QueueState::restore_checked(
         sweep,
-        max_scopes,
-        max_tokens,
-        max_bytes,
+        QueueLimits::new(max_scopes, max_tokens, max_bytes),
         manifest,
         source.into_scopes().map(map),
     )
@@ -1004,8 +997,12 @@ fn restore_compacts_oversized_token_and_history_capacities() -> TestResult {
         checkpoint.history.reserve_exact(255);
         checkpoint
     });
-    let restored =
-        QueueState::restore_checked(SWEEP, 1, 1, manifest.logical_bytes, manifest, inflated)?;
+    let restored = QueueState::restore_checked(
+        SWEEP,
+        QueueLimits::new(1, 1, manifest.logical_bytes),
+        manifest,
+        inflated,
+    )?;
     let mut checkpoints = restored.into_scopes();
     let checkpoint = checkpoints.next().ok_or(SweepError::InvalidCheckpoint)?;
     assert_eq!(checkpoint.identity.scope(), &[7]);

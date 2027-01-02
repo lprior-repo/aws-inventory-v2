@@ -55,16 +55,17 @@ impl SweepPartition {
 
     pub fn from_home_region(region: &str) -> Result<Self, StoreError> {
         Region::parse(region).map_err(|_| StoreError::Invalid("invalid partition home region"))?;
-        let partition = if region.starts_with("cn-") {
-            Self::AwsCn
-        } else if region.starts_with("us-gov-") {
-            Self::AwsUsGov
-        } else if Self::Aws.accepts_region(region) {
-            Self::Aws
-        } else {
-            return Err(StoreError::Invalid("unsupported AWS partition"));
-        };
-        Ok(partition)
+        Self::home_partition(region).ok_or(StoreError::Invalid("unsupported AWS partition"))
+    }
+
+    fn home_partition(region: &str) -> Option<Self> {
+        if region.starts_with("cn-") {
+            return Some(Self::AwsCn);
+        }
+        if region.starts_with("us-gov-") {
+            return Some(Self::AwsUsGov);
+        }
+        Self::Aws.accepts_region(region).then_some(Self::Aws)
     }
 }
 

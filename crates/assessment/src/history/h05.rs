@@ -5,6 +5,7 @@ use crate::snapshot::{
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{self, Read};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 #[path = "h05/decision.rs"]
@@ -471,11 +472,9 @@ fn read_bounded(file: &mut File, aggregate_limit: u64) -> Result<Vec<u8>, Histor
     let mut bytes = Vec::new();
     let mut reader = file.take(limit.saturating_add(1));
     let mut chunk = [0_u8; 8_192];
-    loop {
-        let read = reader.read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
+    let mut pending = NonZeroUsize::new(reader.read(&mut chunk)?);
+    while let Some(nonzero) = pending {
+        let read = nonzero.get();
         let next_len = bytes
             .len()
             .checked_add(read)
@@ -489,6 +488,7 @@ fn read_bounded(file: &mut File, aggregate_limit: u64) -> Result<Vec<u8>, Histor
             .try_reserve(read)
             .map_err(|_| HistoryError::Allocation)?;
         bytes.extend_from_slice(chunk.get(..read).ok_or(HistoryError::Allocation)?);
+        pending = NonZeroUsize::new(reader.read(&mut chunk)?);
     }
     if u64::try_from(bytes.len()).map_err(|_| SnapshotError::FileSize)? != length {
         return Err(HistoryError::FileDigestMismatch);
@@ -513,11 +513,9 @@ fn verify_indexed_file_digest(snapshot: &IndexedFile) -> Result<(), HistoryError
     let mut hasher = Sha256::new();
     let mut bytes_read = 0_u64;
     let mut chunk = [0_u8; 8_192];
-    loop {
-        let read = reader.read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
+    let mut pending = NonZeroUsize::new(reader.read(&mut chunk)?);
+    while let Some(nonzero) = pending {
+        let read = nonzero.get();
         bytes_read = bytes_read
             .checked_add(u64::try_from(read).map_err(|_| SnapshotError::FileSize)?)
             .ok_or(HistoryError::HistoryInputBytesExceeded)?;
@@ -526,6 +524,7 @@ fn verify_indexed_file_digest(snapshot: &IndexedFile) -> Result<(), HistoryError
         }
         let bytes = chunk.get(..read).ok_or(HistoryError::FileDigestMismatch)?;
         hasher.update(bytes);
+        pending = NonZeroUsize::new(reader.read(&mut chunk)?);
     }
     if bytes_read != snapshot.file_len || reader.get_ref().metadata()?.len() != snapshot.file_len {
         return Err(HistoryError::FileDigestMismatch);

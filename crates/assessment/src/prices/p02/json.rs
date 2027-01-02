@@ -185,6 +185,16 @@ pub(super) fn parse(bytes: &[u8]) -> Result<StrictValue, DecodeError> {
     .map(StrictValue)
 }
 
+enum ArrayContinue {
+    More,
+    Done,
+}
+
+enum ObjectContinue {
+    More,
+    Done,
+}
+
 struct Budget {
     nodes: usize,
     items: usize,
@@ -298,25 +308,41 @@ impl<'a> Decoder<'a> {
             return Ok(Value::Array(values));
         }
         let applies_to = matches!(path, ValuePath::AppliesTo);
-        loop {
-            if applies_to
-                && let Err(limit) = charge(&mut self.budget.applies_to, 1, DecodeError::AppliesTo)
-            {
-                self.skip_whitespace();
-                return Err(match self.remaining.first() {
-                    Some(b'"' | b'{' | b'[' | b'n' | b't' | b'f' | b'-' | b'0'..=b'9') => limit,
-                    _ => DecodeError::Syntax,
-                });
+        let mut continuation = ArrayContinue::More;
+        while let ArrayContinue::More = continuation {
+            if applies_to {
+                self.charge_applies_to()?;
             }
-            let value = self.value(depth, ValuePath::Other)?;
-            values.try_reserve(1)?;
-            values.push(value);
-            self.skip_whitespace();
-            if self.consume(b']') {
-                return Ok(Value::Array(values));
-            }
-            self.expect(b',')?;
+            continuation = self.push_array_value(&mut values, depth)?;
         }
+        Ok(Value::Array(values))
+    }
+
+    fn charge_applies_to(&mut self) -> Result<(), DecodeError> {
+        if let Err(limit) = charge(&mut self.budget.applies_to, 1, DecodeError::AppliesTo) {
+            self.skip_whitespace();
+            return Err(match self.remaining.first() {
+                Some(b'"' | b'{' | b'[' | b'n' | b't' | b'f' | b'-' | b'0'..=b'9') => limit,
+                _ => DecodeError::Syntax,
+            });
+        }
+        Ok(())
+    }
+
+    fn push_array_value(
+        &mut self,
+        values: &mut Vec<Value>,
+        depth: usize,
+    ) -> Result<ArrayContinue, DecodeError> {
+        let value = self.value(depth, ValuePath::Other)?;
+        values.try_reserve(1)?;
+        values.push(value);
+        self.skip_whitespace();
+        if self.consume(b']') {
+            return Ok(ArrayContinue::Done);
+        }
+        self.expect(b',')?;
+        Ok(ArrayContinue::More)
     }
 
     fn object(&mut self, depth: usize, path: ValuePath) -> Result<Value, DecodeError> {
@@ -327,29 +353,52 @@ impl<'a> Decoder<'a> {
             return Map::from_entries(entries).map(Value::Object);
         }
         let limit = path.object_limit();
-        loop {
-            if let Some((max_entries, error)) = limit
-                && entries.len() == max_entries
-            {
-                return Err(match self.remaining.first() {
-                    Some(b'"') => error(),
-                    _ => DecodeError::Syntax,
-                });
-            }
-            charge(&mut self.budget.items, 1, DecodeError::Items)?;
-            let key = self.string()?;
-            self.skip_whitespace();
-            self.expect(b':')?;
-            let value = self.value(depth, path.object_child(&key))?;
-            reserve_entry(&mut entries, limit)?;
-            entries.push((key, value));
-            self.skip_whitespace();
-            if self.consume(b'}') {
-                return Map::from_entries(entries).map(Value::Object);
-            }
-            self.expect(b',')?;
-            self.skip_whitespace();
+        let mut continuation = ObjectContinue::More;
+        while let ObjectContinue::More = continuation {
+            self.check_object_limit(entries.len(), limit)?;
+            continuation = self.push_object_entry(&mut entries, depth, path, limit)?;
         }
+        Map::from_entries(entries).map(Value::Object)
+    }
+
+    fn check_object_limit(
+        &self,
+        len: usize,
+        limit: Option<ObjectLimit>,
+    ) -> Result<(), DecodeError> {
+        let Some((max_entries, error)) = limit else {
+            return Ok(());
+        };
+        if len != max_entries {
+            return Ok(());
+        }
+        Err(match self.remaining.first() {
+            Some(b'"') => error(),
+            _ => DecodeError::Syntax,
+        })
+    }
+
+    fn push_object_entry(
+        &mut self,
+        entries: &mut Vec<(String, Value)>,
+        depth: usize,
+        path: ValuePath,
+        limit: Option<ObjectLimit>,
+    ) -> Result<ObjectContinue, DecodeError> {
+        charge(&mut self.budget.items, 1, DecodeError::Items)?;
+        let key = self.string()?;
+        self.skip_whitespace();
+        self.expect(b':')?;
+        let value = self.value(depth, path.object_child(&key))?;
+        reserve_entry(entries, limit)?;
+        entries.push((key, value));
+        self.skip_whitespace();
+        if self.consume(b'}') {
+            return Ok(ObjectContinue::Done);
+        }
+        self.expect(b',')?;
+        self.skip_whitespace();
+        Ok(ObjectContinue::More)
     }
 
     fn string(&mut self) -> Result<String, DecodeError> {

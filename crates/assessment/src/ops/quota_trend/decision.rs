@@ -176,18 +176,18 @@ pub(super) fn less_than(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(updated => ensures
-    match old_endpoints {
-        None => updated == (parts, parts),
-        Some((first, _)) => updated == (first, parts),
+    match *old_endpoints {
+        None => updated == (*parts, *parts),
+        Some((first, _)) => updated == (first, *parts),
     },
 ))]
 pub(super) fn update_endpoints(
-    old_endpoints: Option<(DecimalParts, DecimalParts)>,
-    parts: DecimalParts,
+    old_endpoints: &Option<(DecimalParts, DecimalParts)>,
+    parts: &DecimalParts,
 ) -> (DecimalParts, DecimalParts) {
-    match old_endpoints {
-        None => (parts, parts),
-        Some((first, _)) => (first, parts),
+    match *old_endpoints {
+        None => (*parts, *parts),
+        Some((first, _)) => (first, *parts),
     }
 }
 
@@ -211,23 +211,23 @@ pub(super) fn compare(left: DecimalParts, right: DecimalParts) -> Ordering {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
-    valid(first), valid(last),
+    valid(*first), valid(*last),
     ensures match result {
         Some((direction, parts)) => valid(parts) && match direction {
-            Ordering::Less => units(first) < units(last)
-                && units(parts) == units(last) - units(first),
-            Ordering::Equal => units(first) == units(last) && units(parts) == 0,
-            Ordering::Greater => units(first) > units(last)
-                && units(parts) == units(first) - units(last),
+            Ordering::Less => units(*first) < units(*last)
+                && units(parts) == units(*last) - units(*first),
+            Ordering::Equal => units(*first) == units(*last) && units(parts) == 0,
+            Ordering::Greater => units(*first) > units(*last)
+                && units(parts) == units(*first) - units(*last),
         },
         None => false,
     },
 ))]
 pub(super) fn net_change(
-    first: DecimalParts,
-    last: DecimalParts,
+    first: &DecimalParts,
+    last: &DecimalParts,
 ) -> Option<(Ordering, DecimalParts)> {
-    let order = compare(first, last);
+    let order = compare(*first, *last);
     let magnitude = match order {
         Ordering::Less => difference(last, first)?,
         Ordering::Equal => DecimalParts {
@@ -241,14 +241,14 @@ pub(super) fn net_change(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
-    valid(upper), valid(lower),
+    valid(*upper), valid(*lower),
     ensures match result {
-        Some(parts) => units(upper) >= units(lower) && valid(parts)
-            && units(parts) == units(upper) - units(lower),
-        None => units(upper) < units(lower),
+        Some(parts) => units(*upper) >= units(*lower) && valid(parts)
+            && units(parts) == units(*upper) - units(*lower),
+        None => units(*upper) < units(*lower),
     },
 ))]
-pub(super) fn difference(upper: DecimalParts, lower: DecimalParts) -> Option<DecimalParts> {
+pub(super) fn difference(upper: &DecimalParts, lower: &DecimalParts) -> Option<DecimalParts> {
     if less_than(upper.whole, upper.fraction, lower.whole, lower.fraction) {
         return None;
     }

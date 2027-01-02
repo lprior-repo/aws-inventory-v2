@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::{
     collections::BTreeSet,
     env,
@@ -41,7 +42,11 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(e) = fs::remove_dir_all(&self.0) {
-            eprintln!("could not clean {}: {e}", self.0.display());
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "could not clean {}: {e}",
+                self.0.display()
+            );
         }
     }
 }
@@ -299,8 +304,11 @@ fn main() -> Check {
         .lines()
         .find(|line| line.contains("states generated,") && line.contains("distinct states found"))
         .ok_or("missing TLC state census")?;
-    println!(
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
         "{census} Four matching native/TLC/compiled Verus receipts {observed:?}; hard-error and stale-requeue controls rejected"
-    );
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
     Ok(())
 }

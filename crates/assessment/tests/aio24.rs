@@ -17,8 +17,8 @@ use inventory_assessment::ops::calendar::MilestoneKind;
 use inventory_assessment::ops::o24::{
     AssessmentInputError, ConditionalReason, EnrollmentState, ExtendedSupportAssessment,
     ExtendedSupportRequest, ExtendedSupportTier, MAX_SUPPORT_EVIDENCE_ID_BYTES, SupportEnrollment,
-    SupportRateItem, SupportTierWindow, SupportUsageSegment, SupportUsageWindow,
-    assess_extended_support,
+    SupportRateItem, SupportTierEvidence, SupportTierWindow, SupportUsageEvidence,
+    SupportUsageSegment, SupportUsageWindow, assess_extended_support,
 };
 use inventory_assessment::ops::rds_exposure::{RdsDeployment, RdsDeploymentError};
 use inventory_assessment::ops::rds_lifecycle::{
@@ -259,17 +259,21 @@ fn tier_windows(region: &Region) -> Result<[SupportTierWindow<'_>; 2], Box<dyn s
             ExtendedSupportTier::YearsOneAndTwo,
             instant(SUPPORT_START)?,
             instant(FIRST_TIER_END)?,
-            FIRST_USAGE,
-            "pricing-tier:1-2",
-            item(FIRST_USAGE, region)?,
+            SupportTierEvidence {
+                usage_type: FIRST_USAGE,
+                source_id: "pricing-tier:1-2",
+                item: item(FIRST_USAGE, region)?,
+            },
         )?,
         SupportTierWindow::new(
             ExtendedSupportTier::YearThree,
             instant(FIRST_TIER_END)?,
             instant(SUPPORT_EXCLUSIVE_END)?,
-            THIRD_USAGE,
-            "pricing-tier:3",
-            item(THIRD_USAGE, region)?,
+            SupportTierEvidence {
+                usage_type: THIRD_USAGE,
+                source_id: "pricing-tier:3",
+                item: item(THIRD_USAGE, region)?,
+            },
         )?,
     ])
 }
@@ -289,25 +293,31 @@ fn usage_segments<'a>(
             deployment,
             instant("2027-01-01T00:00:00Z")?,
             instant("2027-01-01T02:00:00Z")?,
-            vcpu_hours("4")?,
-            third,
-            "usage:window:1a",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("4")?,
+                tier_window: third,
+                source_id: "usage:window:1a",
+            },
         )?,
         SupportUsageSegment::new(
             deployment,
             instant("2027-01-01T02:00:00Z")?,
             instant("2027-01-01T05:00:00Z")?,
-            vcpu_hours("6")?,
-            third,
-            "usage:window:1b",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("6")?,
+                tier_window: third,
+                source_id: "usage:window:1b",
+            },
         )?,
         SupportUsageSegment::new(
             deployment,
             instant("2027-01-01T05:00:00Z")?,
             instant("2027-01-01T06:00:00Z")?,
-            vcpu_hours("1")?,
-            third,
-            "usage:window:2",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("1")?,
+                tier_window: third,
+                source_id: "usage:window:2",
+            },
         )?,
     ])
 }
@@ -453,17 +463,21 @@ fn captured_official_rds_year_three_rate_prices_with_source_provenance()
             ExtendedSupportTier::YearsOneAndTwo,
             instant(SUPPORT_START)?,
             instant(FIRST_TIER_END)?,
-            FIRST_USAGE,
-            "pricing-tier:1-2",
-            item(FIRST_USAGE, &region)?,
+            SupportTierEvidence {
+                usage_type: FIRST_USAGE,
+                source_id: "pricing-tier:1-2",
+                item: item(FIRST_USAGE, &region)?,
+            },
         )?,
         SupportTierWindow::new(
             ExtendedSupportTier::YearThree,
             instant(FIRST_TIER_END)?,
             instant(SUPPORT_EXCLUSIVE_END)?,
-            THIRD_USAGE,
-            "pricing-tier:3",
-            official_third_item,
+            SupportTierEvidence {
+                usage_type: THIRD_USAGE,
+                source_id: "pricing-tier:3",
+                item: official_third_item,
+            },
         )?,
     ];
     let third_tier = windows.get(1).ok_or("missing year-three tier")?;
@@ -473,9 +487,11 @@ fn captured_official_rds_year_three_rate_prices_with_source_provenance()
         &deployment,
         start,
         end,
-        vcpu_hours("1")?,
-        third_tier,
-        "usage:captured-official-year-three",
+        SupportUsageEvidence {
+            vcpu_hours: vcpu_hours("1")?,
+            tier_window: third_tier,
+            source_id: "usage:captured-official-year-three",
+        },
     )?;
     let request = ExtendedSupportRequest {
         deployment: &deployment,
@@ -524,17 +540,21 @@ fn tier_transition_prices_each_adjacent_rate_at_the_exact_cutoff()
                 fixture.deployment,
                 start,
                 boundary,
-                vcpu_hours("1")?,
-                first,
-                "usage:first-before-cutoff",
+                SupportUsageEvidence {
+                    vcpu_hours: vcpu_hours("1")?,
+                    tier_window: first,
+                    source_id: "usage:first-before-cutoff",
+                },
             )?,
             SupportUsageSegment::new(
                 fixture.deployment,
                 boundary,
                 end,
-                vcpu_hours("1")?,
-                third,
-                "usage:third-after-cutoff",
+                SupportUsageEvidence {
+                    vcpu_hours: vcpu_hours("1")?,
+                    tier_window: third,
+                    source_id: "usage:third-after-cutoff",
+                },
             )?,
         ];
         let request = ExtendedSupportRequest {
@@ -637,9 +657,11 @@ fn exact_boundary_and_usage_coverage_gaps_never_price() -> Result<(), Box<dyn st
             fixture.deployment,
             instant("2027-01-01T00:00:00Z")?,
             instant("2027-01-01T00:30:00Z")?,
-            vcpu_hours("1")?,
-            third_window,
-            "usage:before",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("1")?,
+                tier_window: third_window,
+                source_id: "usage:before",
+            },
         )?];
         check_eq!(
             assess_extended_support(request(&fixture, fixture.enrollment, &before))?,
@@ -664,9 +686,11 @@ fn exact_boundary_and_usage_coverage_gaps_never_price() -> Result<(), Box<dyn st
                 fixture.deployment,
                 instant("2027-01-01T00:00:00Z")?,
                 instant("2027-01-01T00:30:00Z")?,
-                UsageQuantity::new(Unit::Requests, DecimalScaled::parse("1")?)?,
-                fixture.windows.first().ok_or("missing fixture tier")?,
-                "usage:bad-unit",
+                SupportUsageEvidence {
+                    vcpu_hours: UsageQuantity::new(Unit::Requests, DecimalScaled::parse("1")?,)?,
+                    tier_window: fixture.windows.first().ok_or("missing fixture tier")?,
+                    source_id: "usage:bad-unit",
+                },
             )
             .err(),
             Some(AssessmentInputError::UnitMismatch),
@@ -722,9 +746,11 @@ fn missing_price_at_usage_start_is_conditional() -> Result<(), Box<dyn std::erro
             fixture.deployment,
             start,
             end,
-            vcpu_hours("1")?,
-            third_window,
-            "usage:before-rate-effective-date",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("1")?,
+                tier_window: third_window,
+                source_id: "usage:before-rate-effective-date",
+            },
         )?];
         let request = ExtendedSupportRequest {
             deployment: fixture.deployment,
@@ -778,9 +804,11 @@ fn mismatched_calendar_and_sku_tier_are_conditional_not_costs()
                 ExtendedSupportTier::YearsOneAndTwo,
                 instant("2024-03-01T00:00:00Z")?,
                 instant("2026-03-01T00:00:00Z")?,
-                THIRD_USAGE,
-                "pricing-tier:bad",
-                item(THIRD_USAGE, &Region::parse(REGION)?)?,
+                SupportTierEvidence {
+                    usage_type: THIRD_USAGE,
+                    source_id: "pricing-tier:bad",
+                    item: item(THIRD_USAGE, &Region::parse(REGION)?)?,
+                },
             )
             .err(),
             Some(AssessmentInputError::UsageTierMismatch),
@@ -824,9 +852,11 @@ fn offer_region_must_match_the_selected_offer_dimensions() -> Result<(), Box<dyn
                 ExtendedSupportTier::YearsOneAndTwo,
                 instant("2024-03-01T00:00:00Z")?,
                 instant("2026-03-01T00:00:00Z")?,
-                FIRST_USAGE,
-                "pricing-tier:1-2",
-                mismatched_item,
+                SupportTierEvidence {
+                    usage_type: FIRST_USAGE,
+                    source_id: "pricing-tier:1-2",
+                    item: mismatched_item,
+                },
             )?,
             *fixture.windows.get(1).ok_or("missing third-year tier")?,
         ];
@@ -837,9 +867,11 @@ fn offer_region_must_match_the_selected_offer_dimensions() -> Result<(), Box<dyn
             fixture.deployment,
             start,
             end,
-            vcpu_hours("1")?,
-            first_window,
-            "usage:wrong-dimensions",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("1")?,
+                tier_window: first_window,
+                source_id: "usage:wrong-dimensions",
+            },
         )?];
         let request = ExtendedSupportRequest {
             deployment: fixture.deployment,
@@ -948,9 +980,11 @@ fn no_cost_before_inclusive_extended_support_boundary() -> Result<(), Box<dyn st
             fixture.deployment,
             start,
             end,
-            vcpu_hours("1")?,
-            first_window,
-            "usage:before-support-start",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("1")?,
+                tier_window: first_window,
+                source_id: "usage:before-support-start",
+            },
         )?];
         let request = ExtendedSupportRequest {
             deployment: fixture.deployment,
@@ -982,9 +1016,11 @@ fn inclusive_extended_end_date_usage_is_priced() -> Result<(), Box<dyn std::erro
             fixture.deployment,
             start,
             end,
-            vcpu_hours("1")?,
-            tier,
-            "usage:inclusive-support-end",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("1")?,
+                tier_window: tier,
+                source_id: "usage:inclusive-support-end",
+            },
         )?];
         let inclusive_request = ExtendedSupportRequest {
             deployment: fixture.deployment,
@@ -1018,17 +1054,21 @@ fn noncalendar_tier_boundary_is_not_priced() -> Result<(), Box<dyn std::error::E
                 ExtendedSupportTier::YearsOneAndTwo,
                 instant(SUPPORT_START)?,
                 shifted_boundary,
-                FIRST_USAGE,
-                "pricing-tier:shifted-1-2",
-                item(FIRST_USAGE, &region)?,
+                SupportTierEvidence {
+                    usage_type: FIRST_USAGE,
+                    source_id: "pricing-tier:shifted-1-2",
+                    item: item(FIRST_USAGE, &region)?,
+                },
             )?,
             SupportTierWindow::new(
                 ExtendedSupportTier::YearThree,
                 shifted_boundary,
                 instant(SUPPORT_EXCLUSIVE_END)?,
-                THIRD_USAGE,
-                "pricing-tier:shifted-3",
-                item(THIRD_USAGE, &region)?,
+                SupportTierEvidence {
+                    usage_type: THIRD_USAGE,
+                    source_id: "pricing-tier:shifted-3",
+                    item: item(THIRD_USAGE, &region)?,
+                },
             )?,
         ];
         let segments = usage_segments(fixture.deployment, &windows)?;
@@ -1071,9 +1111,11 @@ fn no_cost_at_and_after_exclusive_support_end_boundary() -> Result<(), Box<dyn s
                 fixture.deployment,
                 start,
                 finish,
-                vcpu_hours("1")?,
-                third_window,
-                source_id,
+                SupportUsageEvidence {
+                    vcpu_hours: vcpu_hours("1")?,
+                    tier_window: third_window,
+                    source_id,
+                },
             )?];
             let request = ExtendedSupportRequest {
                 deployment: fixture.deployment,
@@ -1120,9 +1162,11 @@ fn conflicting_rds_usage_type_alias_is_rejected() -> Result<(), Box<dyn std::err
             ExtendedSupportTier::YearsOneAndTwo,
             instant(SUPPORT_START)?,
             instant(FIRST_TIER_END)?,
-            FIRST_USAGE,
-            "pricing-tier:conflicting-alias",
-            bad_item,
+            SupportTierEvidence {
+                usage_type: FIRST_USAGE,
+                source_id: "pricing-tier:conflicting-alias",
+                item: bad_item,
+            },
         ),
         Err(AssessmentInputError::ItemMismatch),
     );
@@ -1154,9 +1198,11 @@ fn region_dimensions_reject_wrong_offer_even_when_region_is_index_region()
                 ExtendedSupportTier::YearsOneAndTwo,
                 instant("2024-03-01T00:00:00Z")?,
                 instant("2026-03-01T00:00:00Z")?,
-                FIRST_USAGE,
-                "pricing-tier:1-2",
-                wrong_item,
+                SupportTierEvidence {
+                    usage_type: FIRST_USAGE,
+                    source_id: "pricing-tier:1-2",
+                    item: wrong_item,
+                },
             )?,
             *fixture.windows.get(1).ok_or("missing third-year tier")?,
         ];
@@ -1192,9 +1238,11 @@ fn enrollment_and_usage_type_parsing_are_bounded() -> Result<(), Box<dyn std::er
                 ExtendedSupportTier::YearsOneAndTwo,
                 instant("2024-03-01T00:00:00Z")?,
                 instant("2026-03-01T00:00:00Z")?,
-                "USE1-OrdinaryUsage:Yr1-Yr2:PostgreSQL17",
-                "pricing-tier:ordinary",
-                item(FIRST_USAGE, &Region::parse(REGION)?)?,
+                SupportTierEvidence {
+                    usage_type: "USE1-OrdinaryUsage:Yr1-Yr2:PostgreSQL17",
+                    source_id: "pricing-tier:ordinary",
+                    item: item(FIRST_USAGE, &Region::parse(REGION)?)?,
+                },
             )
             .err(),
             Some(AssessmentInputError::UnsupportedUsageType),

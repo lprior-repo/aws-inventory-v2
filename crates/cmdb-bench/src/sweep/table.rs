@@ -1,5 +1,6 @@
 use super::summary::SweepLines;
 use crate::compare::{Range, Row, Table};
+use crate::error::{BenchResult, text};
 #[derive(Debug)]
 pub(crate) struct Sample {
     pub cold_wall_ms: u64,
@@ -12,7 +13,7 @@ pub(crate) struct Sample {
     pub warm_rows_logged: u64,
     pub warm_rows_unlogged: u64,
 }
-pub(crate) fn spread(name: &str, values: &[u64]) -> Result<Row, String> {
+pub(crate) fn spread(name: &str, values: &[u64]) -> BenchResult<Row> {
     let mut sorted = values.to_vec();
     sorted.sort_unstable();
     let min = sorted.first().copied().ok_or("no samples")?;
@@ -36,7 +37,7 @@ pub(crate) fn spread(name: &str, values: &[u64]) -> Result<Row, String> {
         range: Some(Range { min, median, max }),
     })
 }
-fn ratio(numerator: u64, scale: u128, denominator: u64) -> Result<Option<u64>, String> {
+fn ratio(numerator: u64, scale: u128, denominator: u64) -> BenchResult<Option<u64>> {
     if denominator == 0 {
         return Ok(None);
     }
@@ -44,11 +45,9 @@ fn ratio(numerator: u64, scale: u128, denominator: u64) -> Result<Option<u64>, S
         .checked_mul(scale)
         .and_then(|number| number.checked_div(u128::from(denominator)))
         .ok_or("measurement ratio overflow")?;
-    u64::try_from(result)
-        .map(Some)
-        .map_err(|error| error.to_string())
+    u64::try_from(result).map(Some).map_err(text)
 }
-fn values(sample: &Sample) -> Result<Vec<(&'static str, Option<u64>)>, String> {
+fn values(sample: &Sample) -> BenchResult<Vec<(&'static str, Option<u64>)>> {
     let get = |key| sample.cold.get(key);
     if !sample.cold.process_metrics_available || !sample.warm.process_metrics_available {
         return Err(
@@ -93,7 +92,7 @@ fn values(sample: &Sample) -> Result<Vec<(&'static str, Option<u64>)>, String> {
         ),
     ])
 }
-pub(crate) fn rows(samples: &[Sample]) -> Result<Vec<Row>, String> {
+pub(crate) fn rows(samples: &[Sample]) -> BenchResult<Vec<Row>> {
     let values = samples.iter().map(values).collect::<Result<Vec<_>, _>>()?;
     let first = values.first().ok_or("no runs")?;
     first
@@ -138,7 +137,7 @@ pub(crate) fn render(table: &Table) -> String {
         },
     )
 }
-pub(super) async fn publish(table: &Table, out: Option<&std::path::Path>) -> Result<(), String> {
+pub(super) async fn publish(table: &Table, out: Option<&std::path::Path>) -> BenchResult {
     let output = render(table);
     if table
         .headers
@@ -147,15 +146,14 @@ pub(super) async fn publish(table: &Table, out: Option<&std::path::Path>) -> Res
         && let Some(path) = out
     {
         use std::io::Write;
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(std::path::Path::new("."));
-        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-        temp.write_all(output.as_bytes())
-            .map_err(|e| e.to_string())?;
-        temp.as_file().sync_all().map_err(|e| e.to_string())?;
-        temp.persist_noclobber(path).map_err(|e| e.to_string())?;
+        let parent = match path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            Some(parent) => parent,
+            None => std::path::Path::new("."),
+        };
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(text)?;
+        temp.write_all(output.as_bytes()).map_err(text)?;
+        temp.as_file().sync_all().map_err(text)?;
+        temp.persist_noclobber(path).map_err(text)?;
     }
     print!("{output}");
     Ok(())
@@ -164,7 +162,7 @@ pub(super) async fn publish(table: &Table, out: Option<&std::path::Path>) -> Res
 mod tests {
     use super::*;
     #[test]
-    fn median_of_one_two_three_and_max_values() -> Result<(), String> {
+    fn median_of_one_two_three_and_max_values() -> BenchResult {
         assert_eq!(
             spread("x", &[7])?,
             Row {
@@ -198,7 +196,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn rates_use_the_steps_per_second_units() -> Result<(), String> {
+    fn rates_use_the_steps_per_second_units() -> BenchResult {
         let sample = fixed_sample(1)?;
         let values = values(&sample)?;
         assert!(values.contains(&("P5.cold_resources_per_second", Some(200))));
@@ -208,7 +206,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn raw_table_round_trips() -> Result<(), String> {
+    fn raw_table_round_trips() -> BenchResult {
         let table = Table {
             headers: vec![("profile".into(), "thin".into())],
             rows: vec![spread("P1.x", &[1, 2, 3])?],
@@ -216,7 +214,7 @@ mod tests {
         assert_eq!(crate::compare::parse_table(&render(&table))?, table);
         Ok(())
     }
-    fn fixed_sample(n: u64) -> Result<Sample, String> {
+    fn fixed_sample(n: u64) -> BenchResult<Sample> {
         let times = |value: u64| value.checked_mul(n).ok_or("fixture overflow".to_string());
         let rows = times(400)?;
         let attempts = times(12)?;
@@ -246,7 +244,7 @@ mod tests {
         })
     }
     #[test]
-    fn fixed_runs_map_every_p_row_to_hand_computed_medians() -> Result<(), String> {
+    fn fixed_runs_map_every_p_row_to_hand_computed_medians() -> BenchResult {
         let rows = rows(&[fixed_sample(3)?, fixed_sample(1)?, fixed_sample(2)?])?;
         let expected = [
             ("P1.cold_wall_ms", 4000),
@@ -273,18 +271,18 @@ mod tests {
         expected.iter().try_for_each(|(name, median)| {
             let row = rows.iter().find(|row| row.name == *name).ok_or(*name)?;
             assert_eq!(row.range.ok_or("missing range")?.median, *median, "{name}");
-            Ok::<_, String>(())
+            Ok::<_, crate::error::BenchError>(())
         })
     }
     #[test]
-    fn unavailable_process_metrics_never_become_numbers() -> Result<(), String> {
+    fn unavailable_process_metrics_never_become_numbers() -> BenchResult {
         let mut sample = fixed_sample(1)?;
         sample.cold.process_metrics_available = false;
         assert!(rows(&[sample]).is_err());
         Ok(())
     }
     #[test]
-    fn mixed_rate_availability_never_reports_a_partial_sample_range() -> Result<(), String> {
+    fn mixed_rate_availability_never_reports_a_partial_sample_range() -> BenchResult {
         let mut missing = fixed_sample(2)?;
         missing.cold_wall_ms = 0;
         let table = rows(&[fixed_sample(1)?, missing])?;
@@ -293,7 +291,7 @@ mod tests {
                 .iter()
                 .find(|row| row.name == name)
                 .map(|row| row.range)
-                .ok_or_else(|| format!("missing row {name}"))
+                .ok_or_else(|| text(format!("missing row {name}")))
         };
         assert_eq!(find("P5.cold_resources_per_second")?, None);
         assert_eq!(
@@ -316,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_denominators_render_unavailable_without_losing_other_rows() -> Result<(), String> {
+    fn zero_denominators_render_unavailable_without_losing_other_rows() -> BenchResult {
         let sample = fixed_sample(0)?;
         let rows = rows(&[sample])?;
         let output = render(&Table {
@@ -338,8 +336,8 @@ mod tests {
         Ok(())
     }
     #[tokio::test]
-    async fn failed_collector_table_is_printable_but_never_written() -> Result<(), String> {
-        let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    async fn failed_collector_table_is_printable_but_never_written() -> BenchResult {
+        let directory = tempfile::tempdir().map_err(text)?;
         let path = directory.path().join("refused.tsv");
         let mut table = Table {
             headers: vec![("collector.success".into(), "no".into())],
@@ -350,9 +348,7 @@ mod tests {
         table.headers = vec![("collector.success".into(), "yes".into())];
         publish(&table, Some(&path)).await?;
         assert_eq!(
-            tokio::fs::read_to_string(path)
-                .await
-                .map_err(|error| error.to_string())?,
+            tokio::fs::read_to_string(path).await.map_err(text)?,
             render(&table)
         );
         Ok(())

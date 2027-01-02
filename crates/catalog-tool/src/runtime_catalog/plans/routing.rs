@@ -178,7 +178,7 @@ fn compile_branch_bindings(
                 super::super::model_path::resolve(*service, ctx.operation.input()?, path.as_str())?
                     .1;
             let resolved_value =
-                super::fixed_input::compile(*service, target, value, path.as_str())?;
+                super::fixed_input::compile(service, target, value, path.as_str())?;
             super::binding_record(
                 path,
                 2,

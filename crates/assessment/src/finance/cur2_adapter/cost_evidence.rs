@@ -131,19 +131,7 @@ impl Cur2CostEvidence {
         for (shard_index, shard) in shards.iter().enumerate() {
             let row_end = row_cursor.checked_add(shard.row_count)?;
             let shard_rows = rows.get(row_cursor..row_end)?;
-            for (row_offset, row) in shard_rows.iter().enumerate() {
-                let expected_row_number = row_offset.checked_add(1)?;
-                let selected_column_present = match row.selected_cost_column {
-                    Cur2CostColumn::NetUnblendedCost => shard.has_net_unblended_cost,
-                    Cur2CostColumn::UnblendedCost => shard.has_unblended_cost,
-                };
-                if row.shard_index != shard_index
-                    || !selected_column_present
-                    || row.source_row_number != expected_row_number
-                {
-                    return None;
-                }
-            }
+            validate_shard_rows(shard_index, shard, shard_rows)?;
             row_cursor = row_end;
         }
         if row_cursor != rows.len() {
@@ -151,4 +139,25 @@ impl Cur2CostEvidence {
         }
         Some(Self { shards, rows })
     }
+}
+
+fn validate_shard_rows(
+    shard_index: usize,
+    shard: &Cur2CostShardEvidence,
+    shard_rows: &[Cur2CostRowEvidence],
+) -> Option<()> {
+    for (row_offset, row) in shard_rows.iter().enumerate() {
+        let expected_row_number = row_offset.checked_add(1)?;
+        let selected_column_present = match row.selected_cost_column {
+            Cur2CostColumn::NetUnblendedCost => shard.has_net_unblended_cost,
+            Cur2CostColumn::UnblendedCost => shard.has_unblended_cost,
+        };
+        if row.shard_index != shard_index
+            || !selected_column_present
+            || row.source_row_number != expected_row_number
+        {
+            return None;
+        }
+    }
+    Some(())
 }

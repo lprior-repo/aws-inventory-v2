@@ -171,6 +171,13 @@ enum ObsMutation {
 }
 
 #[derive(Clone, Copy, Debug)]
+struct PriceValues {
+    quantity: i128,
+    rate: i128,
+    amount: i128,
+}
+
+#[derive(Clone, Copy, Debug)]
 enum PriceMutation {
     None,
     Missing,
@@ -192,7 +199,7 @@ enum PriceMutation {
     Overflow,
     Inexact,
     AmountMismatch,
-    Values(i128, i128, i128),
+    Values(&'static PriceValues),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -212,13 +219,7 @@ struct Control {
 }
 
 const fn c(id: CheckId, observation: O, price: P, expected: Expect) -> Control {
-    Control {
-        id,
-        subject: 7,
-        observation,
-        price,
-        expected,
-    }
+    cs(7, id, observation, price, expected)
 }
 
 const fn cs(subject: u64, id: CheckId, observation: O, price: P, expected: Expect) -> Control {
@@ -237,10 +238,28 @@ fn apply_observation(control: &Control) -> Observation<u64> {
     let mut value = observation(control.id, control.subject);
     match control.price {
         P::Zero => value.signal.as_mut().required().billable_quantity_scaled = Some(0),
-        P::Values(quantity, _, _) => {
-            value.signal.as_mut().required().billable_quantity_scaled = Some(quantity);
+        P::Values(values) => {
+            value.signal.as_mut().required().billable_quantity_scaled = Some(values.quantity);
         }
-        _ => {}
+        P::None
+        | P::Missing
+        | P::Subject
+        | P::Id
+        | P::Interval
+        | P::Unit
+        | P::Source
+        | P::ProvenanceMissing
+        | P::RateMismatch
+        | P::Unverified
+        | P::Stale
+        | P::ProductMismatch
+        | P::CurrencyMismatch
+        | P::NegativeQuantity
+        | P::NegativeRate
+        | P::NegativeAmount
+        | P::Overflow
+        | P::Inexact
+        | P::AmountMismatch => {}
     }
     match control.observation {
         O::None => {}
@@ -346,13 +365,13 @@ fn apply_price(control: &Control) -> Option<Price<u64>> {
             provenance.rate_minor_per_scaled_hour = value.rate_minor_per_scaled_hour;
         }
         P::AmountMismatch => value.amount_minor = 24,
-        P::Values(quantity, rate, amount) => {
-            value.quantity_scaled = quantity;
-            value.rate_minor_per_scaled_hour = rate;
-            value.amount_minor = amount;
+        P::Values(values) => {
+            value.quantity_scaled = values.quantity;
+            value.rate_minor_per_scaled_hour = values.rate;
+            value.amount_minor = values.amount;
             let provenance = value.rate_provenance.as_mut().required();
-            provenance.quantity_scaled = quantity;
-            provenance.rate_minor_per_scaled_hour = rate;
+            provenance.quantity_scaled = values.quantity;
+            provenance.rate_minor_per_scaled_hour = values.rate;
         }
     }
     Some(value)
@@ -427,7 +446,17 @@ independent_controls! {
 
 #[test]
 fn listener_closure_and_pair_configuration_fail_closed() {
+    listener_closure_fail_closed();
+    pair_configuration_fail_closed();
+}
+
+fn listener_closure_fail_closed() {
     let listener = observation(Listener, 7);
+    assert_listener_incomplete_references(listener);
+    assert_listener_exclusions(listener);
+}
+
+fn assert_listener_incomplete_references(listener: Observation<u64>) {
     for mutate in 0..4 {
         let mut incomplete = listener;
         let references = incomplete
@@ -441,7 +470,8 @@ fn listener_closure_and_pair_configuration_fail_closed() {
             0 => references.rule_count = None,
             1 => references.target_count = None,
             2 => references.service_count = None,
-            _ => references.owner_verified = None,
+            3 => references.owner_verified = None,
+            _ => unreachable!(),
         }
         let expected = if mutate == 3 {
             N::MissingOwnerVerification
@@ -457,6 +487,9 @@ fn listener_closure_and_pair_configuration_fail_closed() {
             matches!(report.items.first(), Some(Item::Unknown { reason, .. }) if *reason == expected)
         );
     }
+}
+
+fn assert_listener_exclusions(listener: Observation<u64>) {
     for (shared, health_check, references) in [
         (true, false, false),
         (false, true, false),
@@ -477,7 +510,14 @@ fn listener_closure_and_pair_configuration_fail_closed() {
         }
         assert_eq!(classify(excluded, None), Classification::NoMatch);
     }
+}
 
+fn pair_configuration_fail_closed() {
+    assert_pair_configuration_match();
+    assert_pair_configuration_rejections();
+}
+
+fn pair_fixture() -> (Observation<u64>, Observation<u64>) {
     let first = observation(Duplicate, 7);
     let mut second = observation(Duplicate, 8);
     let pair = DuplicatePairEvidence {
@@ -501,6 +541,11 @@ fn listener_closure_and_pair_configuration_fail_closed() {
     let mut inner_first = first;
     inner_first.signal.as_mut().required().duplicate_pair = Some(pair);
     second.signal.as_mut().required().duplicate_pair = Some(pair);
+    (inner_first, second)
+}
+
+fn assert_pair_configuration_match() {
+    let (inner_first, second) = pair_fixture();
     assert_eq!(
         classify(inner_first, None),
         Classification::Match(Box::new(Assessment {
@@ -521,7 +566,10 @@ fn listener_closure_and_pair_configuration_fail_closed() {
     );
     let report = assess_report(&[inner_first, second], &[]).required();
     assert_eq!(report.items.len(), 1);
+}
 
+fn assert_pair_configuration_rejections() {
+    let (inner_first, _) = pair_fixture();
     let mut changed_targets = inner_first;
     changed_targets
         .signal
@@ -557,7 +605,8 @@ fn listener_closure_and_pair_configuration_fail_closed() {
         match mutate {
             0 => next_pair.second_configuration = None,
             1 => next_pair.ownership = PairOwnership::Unverified,
-            _ => next_pair.configuration_window = None,
+            2 => next_pair.configuration_window = None,
+            _ => unreachable!(),
         }
         let expected = if mutate == 1 {
             N::MissingPairOwnership
@@ -592,37 +641,7 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
         assert_eq!(first.items.get(0).required().id(), id);
         assert_eq!(first.items.get(0).required().subject(), &77);
         if id == Listener {
-            let Item::Assessed(assessment) = &first.items.get(0).required() else {
-                fixture_failure("listener batch result must preserve the assessed unpriced match");
-            };
-            assert_eq!(assessment.pricing, U::NoAvoidableCharge);
-
-            for (expected_reason, mutate) in
-                [(N::MissingInterval, 0u8), (N::MissingDependencySource, 1u8)]
-            {
-                let mut rejected_evidence = evidence;
-                match mutate {
-                    0 => rejected_evidence.interval = None,
-                    _ => rejected_evidence.dependency_source = None,
-                }
-                let rejected = assess_batch(&[rejected_evidence], &[own_price]).required();
-                assert_eq!(rejected.items.len(), 1);
-                assert!(matches!(
-                    rejected.items.get(0).required(),
-                    Item::Unknown { reason, .. } if *reason == expected_reason
-                ));
-                let rejected_report = assess_report(&[rejected_evidence], &[own_price]).required();
-                assert_eq!(rejected_report.items, rejected.items);
-                assert!(matches!(
-                    rejected.items.get(0).required(),
-                    Item::Unknown { reason: actual, .. } if *actual == expected_reason
-                ));
-
-                let recovered = assess_batch(&[evidence], &[own_price]).required();
-                assert_eq!(recovered, first);
-                let recovered_report = assess_report(&[evidence], &[own_price]).required();
-                assert_eq!(recovered_report.items, first.items);
-            }
+            assert_listener_rejection_recovery(evidence, own_price, &first);
         }
         let report = assess_report(&[evidence], &[own_price, other_price]).required();
         assert_eq!(report.items, first.items);
@@ -642,6 +661,43 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
         if id == Listener {
             assert_eq!(match_assessment.pricing, U::NoAvoidableCharge);
         }
+    }
+}
+
+fn assert_listener_rejection_recovery(
+    evidence: Observation<u64>,
+    own_price: Price<u64>,
+    first: &Batch<u64>,
+) {
+    let Item::Assessed(assessment) = &first.items.get(0).required() else {
+        fixture_failure("listener batch result must preserve the assessed unpriced match");
+    };
+    assert_eq!(assessment.pricing, U::NoAvoidableCharge);
+
+    for (expected_reason, mutate) in [(N::MissingInterval, 0u8), (N::MissingDependencySource, 1u8)]
+    {
+        let mut rejected_evidence = evidence;
+        match mutate {
+            0 => rejected_evidence.interval = None,
+            _ => rejected_evidence.dependency_source = None,
+        }
+        let rejected = assess_batch(&[rejected_evidence], &[own_price]).required();
+        assert_eq!(rejected.items.len(), 1);
+        assert!(matches!(
+            rejected.items.get(0).required(),
+            Item::Unknown { reason, .. } if *reason == expected_reason
+        ));
+        let rejected_report = assess_report(&[rejected_evidence], &[own_price]).required();
+        assert_eq!(rejected_report.items, rejected.items);
+        assert!(matches!(
+            rejected.items.get(0).required(),
+            Item::Unknown { reason: actual, .. } if *actual == expected_reason
+        ));
+
+        let recovered = assess_batch(&[evidence], &[own_price]).required();
+        assert_eq!(recovered, *first);
+        let recovered_report = assess_report(&[evidence], &[own_price]).required();
+        assert_eq!(recovered_report.items, first.items);
     }
 }
 
@@ -908,44 +964,51 @@ fn policy_table_has_stable_ids_sources_units_thresholds_lookback_and_exclusions(
         Duplicate.as_str(),
         "balancing.duplicate_overlapping_lb_footprint"
     );
-    for id in CheckId::ALL {
-        let policy = id.policy();
-        match id {
-            Listener => {
-                assert_eq!(
-                    policy.eligible_kind,
-                    "AWS::ElasticLoadBalancingV2::Listener"
-                );
-                assert_eq!(
-                    policy.sources,
-                    [AwsSource::DescribeListeners, AwsSource::DescribeRules]
-                );
-            }
-            Duplicate => {
-                assert_eq!(
-                    policy.eligible_kind,
-                    "AWS::ElasticLoadBalancingV2::LoadBalancer"
-                );
-                assert_eq!(
-                    policy.sources,
-                    [
-                        AwsSource::DescribeLoadBalancers,
-                        AwsSource::DescribeListeners
-                    ]
-                );
-            }
+    assert_policy_table(Listener);
+    assert_policy_table(Duplicate);
+    assert_policy_thresholds();
+}
+
+fn assert_policy_table(id: CheckId) {
+    let policy = id.policy();
+    match id {
+        Listener => {
+            assert_eq!(
+                policy.eligible_kind,
+                "AWS::ElasticLoadBalancingV2::Listener"
+            );
+            assert_eq!(
+                policy.sources,
+                [AwsSource::DescribeListeners, AwsSource::DescribeRules]
+            );
         }
-        assert_eq!(policy.aws_service, "Elastic Load Balancing v2");
-        assert_eq!(policy.core.lookback_ms, LOOKBACK_MS);
-        assert_eq!(
-            policy.exclusions,
-            [Exclusion::Protection, Exclusion::RetentionLock]
-        );
-        assert!(!policy.units.is_empty());
-        assert!(!policy.evidenced_signal.is_empty());
-        assert!(!policy.threshold_rule.is_empty());
-        assert!(!policy.remediation_guidance.is_empty());
+        Duplicate => {
+            assert_eq!(
+                policy.eligible_kind,
+                "AWS::ElasticLoadBalancingV2::LoadBalancer"
+            );
+            assert_eq!(
+                policy.sources,
+                [
+                    AwsSource::DescribeLoadBalancers,
+                    AwsSource::DescribeListeners
+                ]
+            );
+        }
     }
+    assert_eq!(policy.aws_service, "Elastic Load Balancing v2");
+    assert_eq!(policy.core.lookback_ms, LOOKBACK_MS);
+    assert_eq!(
+        policy.exclusions,
+        [Exclusion::Protection, Exclusion::RetentionLock]
+    );
+    assert!(!policy.units.is_empty());
+    assert!(!policy.evidenced_signal.is_empty());
+    assert!(!policy.threshold_rule.is_empty());
+    assert!(!policy.remediation_guidance.is_empty());
+}
+
+fn assert_policy_thresholds() {
     assert_eq!(Listener.core().threshold, 0);
     assert!(!Listener.core().at_least);
     assert_eq!(Duplicate.core().threshold, 1);

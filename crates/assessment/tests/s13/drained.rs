@@ -3,7 +3,7 @@ use super::{
     page, queue, snapshot, state,
 };
 use inventory_assessment::snapshot::s13::{
-    QueueState, RestoreManifest, ScopeCheckpoint, Seed, commit_with_children,
+    QueueLimits, QueueState, RestoreManifest, ScopeCheckpoint, Seed, commit_with_children,
 };
 use inventory_core::record::{FieldId, Key, Record, Value};
 use sha2::{Digest, Sha256};
@@ -114,9 +114,7 @@ fn public_restore_rejects_completed_partial_or_malformed_cursor() -> TestResult 
         assert!(matches!(
             QueueState::restore_checked(
                 SWEEP,
-                1,
-                0,
-                manifest.logical_bytes,
+                QueueLimits::new(1, 0, manifest.logical_bytes),
                 manifest,
                 [checkpoint],
             ),
@@ -138,9 +136,7 @@ fn public_restore_accepts_partial_and_unmarked_live_cursor_controls() -> TestRes
         let manifest = manifest_for(&checkpoint, &scopes);
         let restored = QueueState::restore_checked(
             SWEEP,
-            1,
-            0,
-            manifest.logical_bytes,
+            QueueLimits::new(1, 0, manifest.logical_bytes),
             manifest,
             [checkpoint],
         )?;

@@ -1,8 +1,7 @@
-
 use std::{
     env,
     fs::{self, DirBuilder, File},
-    io::{self, ErrorKind, Read},
+    io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
     thread,
@@ -50,7 +49,11 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(err) = fs::remove_dir_all(&self.0) {
-            eprintln!("could not clean {}: {err}", self.0.display());
+            let _diagnostic = writeln!(
+                io::stderr().lock(),
+                "could not clean {}: {err}",
+                self.0.display()
+            );
         }
     }
 }
@@ -97,7 +100,7 @@ impl Check<'_> {
             .chain(err.lines())
             .filter(|line| markers.iter().any(|marker| line.contains(marker)))
         {
-            println!("{line}");
+            writeln!(io::stdout().lock(), "{line}")?;
         }
         Ok(out)
     }
@@ -269,9 +272,9 @@ fn run() -> Result<(), AnyError> {
             "native_mutant",
             101,
             &[
-            "2 passed; 2 failed",
-            "cancellation_during_clear_sample_revokes_permission ... FAILED",
-            "cancellation_does_not_sample_or_latch_expiration ... FAILED",
+                "2 passed; 2 failed",
+                "cancellation_during_clear_sample_revokes_permission ... FAILED",
+                "cancellation_does_not_sample_or_latch_expiration ... FAILED",
             ][..],
         ),
     ] {
@@ -314,7 +317,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("{err}");
+            let _diagnostic = writeln!(io::stderr().lock(), "{err}");
             ExitCode::FAILURE
         }
     }

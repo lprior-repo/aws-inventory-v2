@@ -301,9 +301,9 @@ pub open spec fn classify_spec(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == !quantities_valid_spec(e),
+    result == !quantities_valid_spec(*e),
 ))]
-fn quantities_are_invalid(e: WorkloadEvidence) -> bool {
+fn quantities_are_invalid(e: &WorkloadEvidence) -> bool {
     matches!(e.observed_running_hours, Some(hours) if hours < 0)
         || matches!(e.lookback_hours, Some(hours) if hours < 0)
         || matches!(e.scheduled_window_hours, Some(hours) if hours < 0)
@@ -344,14 +344,14 @@ pub fn classify(
 ) -> Classification {
     if e.deployed_resource_digest.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
-    } else if quantities_are_invalid(e) {
+    } else if quantities_are_invalid(&e) {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else {
         match HourlyRate::resolve(rate.usd_scaled_per_hour) {
             None => Classification::NotAssessed(NotAssessedReason::MissingOnDemandRate),
             Some(hourly) => match check {
-                CheckId::OffHoursNonprodRuntime => classify_off_hours(e, hourly, threshold),
-                CheckId::UnmatchedReservedInstance => classify_unmatched(e, hourly, threshold),
+                CheckId::OffHoursNonprodRuntime => classify_off_hours(&e, hourly, threshold),
+                CheckId::UnmatchedReservedInstance => classify_unmatched(&e, hourly, threshold),
             },
         }
     }
@@ -383,9 +383,9 @@ fn price_hours(hours: i128, rate: HourlyRate, threshold: i128) -> Classification
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_off_hours_spec(e, rate.scaled(), threshold),
+    result == classify_off_hours_spec(*e, rate.scaled(), threshold),
 ))]
-fn classify_off_hours(e: WorkloadEvidence, rate: HourlyRate, threshold: i128) -> Classification {
+fn classify_off_hours(e: &WorkloadEvidence, rate: HourlyRate, threshold: i128) -> Classification {
     #[cfg(inventory_verus)]
     proof! { reveal(checked_rate_delta_spec); }
     if !matches!(e.workload_class, WorkloadClass::NonProduction) {
@@ -417,9 +417,9 @@ fn classify_off_hours(e: WorkloadEvidence, rate: HourlyRate, threshold: i128) ->
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_unmatched_spec(e, rate.scaled(), threshold),
+    result == classify_unmatched_spec(*e, rate.scaled(), threshold),
 ))]
-fn classify_unmatched(e: WorkloadEvidence, rate: HourlyRate, threshold: i128) -> Classification {
+fn classify_unmatched(e: &WorkloadEvidence, rate: HourlyRate, threshold: i128) -> Classification {
     if e.reservation_scope.is_none()
         || e.uncovered_scope.is_none()
         || e.reservation_scope != e.uncovered_scope

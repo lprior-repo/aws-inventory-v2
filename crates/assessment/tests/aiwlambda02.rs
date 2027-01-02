@@ -126,30 +126,32 @@ fn finding_with_source_period_reference(
             b"lambda:ListVersionsByFunction+lambda:ListAliases".as_slice()
         }
     };
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        if basis == AmountBasis::Absent {
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        coverage_class: if basis == AmountBasis::Absent {
             CoverageClass::NoCoverage
         } else {
             CoverageClass::Fresh
         },
-        if basis == AmountBasis::Absent {
+        reason_code: if basis == AmountBasis::Absent {
             ReasonCode::FieldAbsent
         } else {
             ReasonCode::None
         },
-        1_735_689_600_000,
-        1000,
-        basis,
-    )?;
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: basis,
+    })?;
     Ok(Finding::new(
-        input.check.as_str().as_bytes(),
-        b"1",
-        key.id.as_str().as_bytes(),
-        source,
-        evidence_reference,
-        period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: input.check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: key.id.as_str().as_bytes(),
+            evidence_source: source,
+            evidence_reference,
+            period,
+            envelope,
+        },
     )?)
 }
 

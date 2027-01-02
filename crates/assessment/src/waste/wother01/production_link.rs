@@ -467,49 +467,90 @@ pub fn assess_idle_batch(
     }
     // Record verified successes first so same-batch adverse evidence supersedes
     // them regardless of caller ordering.
+    let mut context = BatchRecordContext {
+        log: &mut log,
+        unpriced_findings: &mut unpriced_findings,
+        periodless: &mut periodless,
+        cache_classifications: &cache_classifications,
+        redshift_classifications: &redshift_classifications,
+    };
     for idle_pass in [true, false] {
-        for (classification, evidence) in cache_classifications.iter().zip(cache_evidence) {
-            if matches!(classification.classification(), Classification::Idle { .. }) != idle_pass {
-                continue;
-            }
-            let period_hint = find_batch_period(
-                classification,
-                CheckId::IdleElastiCacheCluster,
-                &cache_classifications,
-                &redshift_classifications,
-            );
-            record_batch_outcome(
-                classification,
-                evidence,
-                CheckId::IdleElastiCacheCluster,
-                period_hint,
-                &mut log,
-                &mut unpriced_findings,
-                &mut periodless,
-            )?;
-        }
-        for (classification, evidence) in redshift_classifications.iter().zip(redshift_evidence) {
-            if matches!(classification.classification(), Classification::Idle { .. }) != idle_pass {
-                continue;
-            }
-            let period_hint = find_batch_period(
-                classification,
-                CheckId::IdleRedshiftCluster,
-                &cache_classifications,
-                &redshift_classifications,
-            );
-            record_batch_outcome(
-                classification,
-                evidence,
-                CheckId::IdleRedshiftCluster,
-                period_hint,
-                &mut log,
-                &mut unpriced_findings,
-                &mut periodless,
-            )?;
-        }
+        record_cache_pass(
+            idle_pass,
+            &cache_classifications,
+            cache_evidence,
+            &mut context,
+        )?;
+        record_redshift_pass(
+            idle_pass,
+            &redshift_classifications,
+            redshift_evidence,
+            &mut context,
+        )?;
     }
     publish_idle_batch(log, subject_count, &keys, unpriced_findings, &periodless)
+}
+
+struct BatchRecordContext<'a, 'b> {
+    log: &'a mut crate::evidence::fact::FindingLog,
+    unpriced_findings: &'a mut Vec<IdleUnpricedFinding>,
+    periodless: &'a mut Vec<PeriodlessObservation<'b>>,
+    cache_classifications: &'a [BoundClassification],
+    redshift_classifications: &'a [BoundClassification],
+}
+
+fn record_cache_pass<'a>(
+    idle_pass: bool,
+    classifications: &[BoundClassification],
+    evidence: &[IdleEvidenceBinding<'a>],
+    context: &mut BatchRecordContext<'_, 'a>,
+) -> Result<(), IdleAssessmentError> {
+    for (classification, evidence) in classifications.iter().zip(evidence) {
+        if matches!(classification.classification(), Classification::Idle { .. }) != idle_pass {
+            continue;
+        }
+        let period_hint = find_batch_period(
+            classification,
+            CheckId::IdleElastiCacheCluster,
+            context.cache_classifications,
+            context.redshift_classifications,
+        );
+        record_batch_outcome(
+            classification,
+            evidence,
+            CheckId::IdleElastiCacheCluster,
+            period_hint,
+            context,
+        )?;
+    }
+    Ok(())
+}
+
+fn record_redshift_pass<'a>(
+    idle_pass: bool,
+    classifications: &[BoundClassification],
+    evidence: &[IdleEvidenceBinding<'a>],
+    context: &mut BatchRecordContext<'_, 'a>,
+) -> Result<(), IdleAssessmentError> {
+    for (classification, evidence) in classifications.iter().zip(evidence) {
+        if matches!(classification.classification(), Classification::Idle { .. }) != idle_pass {
+            continue;
+        }
+        let period_hint = find_batch_period(
+            classification,
+            CheckId::IdleRedshiftCluster,
+            context.cache_classifications,
+            context.redshift_classifications,
+        );
+        record_batch_outcome(
+            classification,
+            evidence,
+            CheckId::IdleRedshiftCluster,
+            period_hint,
+            context,
+        )?;
+    }
+    Ok(())
 }
 
 fn find_batch_period(
@@ -538,10 +579,11 @@ fn record_batch_outcome<'a>(
     evidence: &IdleEvidenceBinding<'a>,
     check: CheckId,
     period_hint: Option<u64>,
-    log: &mut crate::evidence::fact::FindingLog,
-    unpriced_findings: &mut Vec<IdleUnpricedFinding>,
-    periodless: &mut Vec<PeriodlessObservation<'a>>,
+    context: &mut BatchRecordContext<'_, 'a>,
 ) -> Result<(), IdleAssessmentError> {
+    let log = &mut *context.log;
+    let unpriced_findings = &mut *context.unpriced_findings;
+    let periodless = &mut *context.periodless;
     // Keep invalid-window outcomes pending until their subject period is known from
     // another same-batch observation, or the existing fact log.
     let period = period_hint.or_else(|| {

@@ -1,6 +1,6 @@
 use super::{
     ComparisonSource, ConfigComparisonError, DeclarationSourceAssociation,
-    DeclarationSourceUnknownReason,
+    DeclarationSourceUnknownReason, SourceBoundConfigComparisonInput,
 };
 use crate::iac::cdk_assembly::ArtifactFile;
 use crate::iac::declared_config::{DeclaredConfigPreview, DeclaredConfigPreviewInput};
@@ -147,24 +147,43 @@ impl<'preview, 'artifact> AssociationMatcher<'preview, 'artifact> {
             .entries
             .binary_search_by(|entry| key_order(&entry.key, key))
             .ok()?;
+        let first = self.equal_key_start(key, position);
+        let end = self.equal_key_end(key, position);
+        Some((position, first, end))
+    }
+
+    fn equal_key_start<'key_id, 'key_artifact>(
+        &self,
+        key: &DeclarationKey<'key_id, 'key_artifact>,
+        position: usize,
+    ) -> usize {
         let mut first = position;
-        while let Some(previous) = first.checked_sub(1)
-            && self
+        while let Some(previous) = first.checked_sub(1) {
+            if !self
                 .entries
                 .get(previous)
                 .is_some_and(|entry| keys_equal(&entry.key, key))
-        {
+            {
+                break;
+            }
             first = previous;
         }
+        first
+    }
+
+    fn equal_key_end<'key_id, 'key_artifact>(
+        &self,
+        key: &DeclarationKey<'key_id, 'key_artifact>,
+        position: usize,
+    ) -> usize {
         let mut end = position.saturating_add(1);
-        while self
-            .entries
-            .get(end)
-            .is_some_and(|entry| keys_equal(&entry.key, key))
-        {
+        while let Some(entry) = self.entries.get(end) {
+            if !keys_equal(&entry.key, key) {
+                break;
+            }
             end = end.saturating_add(1);
         }
-        Some((position, first, end))
+        end
     }
 
     fn associate<'key_id, 'key_artifact>(
@@ -261,23 +280,20 @@ fn unknown_association(
     Arc::new(DeclarationSourceAssociation::SourceUnknown { reason })
 }
 
-pub(super) fn bind_source_associations<'a, 'preview, 'source>(
-    input: DeclaredConfigPreviewInput<'a>,
-    artifact: ArtifactFile<'a>,
-    repository: &'a str,
-    revision: &'a str,
-    provenance: &[SourceProvenance<'source>],
+pub(super) fn bind_source_associations<'a, 'preview>(
+    source: &SourceBoundConfigComparisonInput<'a, '_>,
     previews: &'preview [DeclaredConfigPreview],
 ) -> Result<Box<[Arc<DeclarationSourceAssociation>]>, ConfigComparisonError> {
-    if !artifact_matches_input(&input, &artifact) {
+    if !artifact_matches_input(&source.input, &source.artifact) {
         return Err(ConfigComparisonError::SourceBindingInputMismatch);
     }
-    let provenance_index = ProvenanceIndex::new(provenance, repository, revision)?;
-    let matcher = AssociationMatcher::new(&input, previews)?;
+    let provenance_index =
+        ProvenanceIndex::new(source.provenance, source.repository, source.revision)?;
+    let matcher = AssociationMatcher::new(&source.input, previews)?;
     visit_source_declarations(
-        &input,
-        &artifact,
-        (&(repository, revision), provenance),
+        &source.input,
+        &source.artifact,
+        (&(source.repository, source.revision), source.provenance),
         &provenance_index,
         &matcher,
     )?;

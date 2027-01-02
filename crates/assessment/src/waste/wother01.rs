@@ -432,18 +432,31 @@ pub use decision::{
 };
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SeriesValidation<'a> {
+    pub series: &'a Series,
+    pub rule: &'a MetricRule,
+    pub cluster_id: &'a str,
+    pub region_id: &'a str,
+    pub scope_id: &'a str,
+    pub start: i64,
+    pub end: i64,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == spec::validate_series_metadata_spec(
-    series, rule, cluster_id@, region_id@, scope_id@, start, end,
+    request.series, *request.rule, request.cluster_id@, request.region_id@, request.scope_id@, request.start, request.end,
 )))]
-fn validate_series_metadata(
-    series: &Series,
-    rule: MetricRule,
-    cluster_id: &str,
-    region_id: &str,
-    scope_id: &str,
-    start: i64,
-    end: i64,
-) -> Result<bool, NotAssessedReason> {
+fn validate_series_metadata(request: &SeriesValidation<'_>) -> Result<bool, NotAssessedReason> {
+    let SeriesValidation {
+        series,
+        rule,
+        cluster_id,
+        region_id,
+        scope_id,
+        start,
+        end,
+    } = *request;
     if series.identity != rule.identity {
         return Err(NotAssessedReason::WrongMetric);
     }
@@ -750,15 +763,15 @@ pub fn classify_cache(input: &CacheInput) -> Classification {
         };
         let all_zero = match classify_series_for_resource(
             check,
-            decision::classify_decision(validate_series_metadata(
-                &node.processed_commands,
-                rule,
-                &input.cluster_id,
-                &input.region_id,
-                &node.node_id,
-                input.window_start_ms,
+            decision::classify_decision(validate_series_metadata(&SeriesValidation {
+                series: &node.processed_commands,
+                rule: &rule,
+                cluster_id: &input.cluster_id,
+                region_id: &input.region_id,
+                scope_id: &node.node_id,
+                start: input.window_start_ms,
                 end,
-            )),
+            })),
         ) {
             Ok(all_zero) => all_zero,
             Err(classification) => return classification,
@@ -859,30 +872,30 @@ pub fn classify_redshift(input: &RedshiftInput) -> Classification {
     }
     let cpu_zero = match classify_series_for_resource(
         check,
-        decision::classify_decision(validate_series_metadata(
-            &input.cpu,
-            cpu_rule,
-            &input.cluster_id,
-            &input.region_id,
-            &input.cluster_id,
-            input.window_start_ms,
+        decision::classify_decision(validate_series_metadata(&SeriesValidation {
+            series: &input.cpu,
+            rule: &cpu_rule,
+            cluster_id: &input.cluster_id,
+            region_id: &input.region_id,
+            scope_id: &input.cluster_id,
+            start: input.window_start_ms,
             end,
-        )),
+        })),
     ) {
         Ok(all_zero) => all_zero,
         Err(classification) => return classification,
     };
     let connections_zero = match classify_series_for_resource(
         check,
-        decision::classify_decision(validate_series_metadata(
-            &input.connections,
-            connections_rule,
-            &input.cluster_id,
-            &input.region_id,
-            &input.cluster_id,
-            input.window_start_ms,
+        decision::classify_decision(validate_series_metadata(&SeriesValidation {
+            series: &input.connections,
+            rule: &connections_rule,
+            cluster_id: &input.cluster_id,
+            region_id: &input.region_id,
+            scope_id: &input.cluster_id,
+            start: input.window_start_ms,
             end,
-        )),
+        })),
     ) {
         Ok(all_zero) => all_zero,
         Err(classification) => return classification,

@@ -38,6 +38,37 @@ pub enum ProtectionState {
     RetainedPolicy,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StaleAmiChainObservations {
+    pub newest_epoch_day: Observed<i64>,
+    pub window_start: Observed<i64>,
+    pub window_end: Observed<i64>,
+    pub chain_complete: Observed<bool>,
+    pub chain_nonempty: Observed<bool>,
+    pub protection: Observed<ProtectionState>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StaleAmiChainInput {
+    pub chain: StaleAmiChainObservations,
+    pub newest_ami_creation_epoch_day: Observed<i64>,
+    pub live_launch_template_reference: Observed<bool>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DuplicateScheduleObservations {
+    pub window_start: Observed<i64>,
+    pub window_end: Observed<i64>,
+    pub entries_complete: Observed<bool>,
+    pub schedules_complete: Observed<bool>,
+    pub schedule_value: Observed<bool>,
+    pub occurrence_count: Observed<i64>,
+    pub protection: Observed<ProtectionState>,
+}
+
 #[cfg(not(inventory_verus))]
 pub use flux_core::{
     DUPLICATE_SCHEDULE_COUNT, DUPLICATE_SCHEDULE_LOOKBACK_DAYS, STALE_AMI_AGE_DAYS,
@@ -235,34 +266,20 @@ pub(crate) fn newest_epoch_day(days: &[i64]) -> Observed<i64> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_stale_ami_chain_spec(
-        newest_snapshot_epoch_day,
-        newest_ami_creation_epoch_day,
-        live_launch_template_reference,
-        window,
-        chain_complete,
-        chain_nonempty,
-        protection,
+        input.chain.newest_epoch_day,
+        input.newest_ami_creation_epoch_day,
+        input.live_launch_template_reference,
+        (input.chain.window_start, input.chain.window_end),
+        input.chain.chain_complete,
+        input.chain.chain_nonempty,
+        input.chain.protection,
     ),
 ))]
 #[must_use]
-pub fn classify_stale_ami_chain(
-    newest_snapshot_epoch_day: Observed<i64>,
-    newest_ami_creation_epoch_day: Observed<i64>,
-    live_launch_template_reference: Observed<bool>,
-    window: (Observed<i64>, Observed<i64>),
-    chain_complete: Observed<bool>,
-    chain_nonempty: Observed<bool>,
-    protection: Observed<ProtectionState>,
-) -> CoreOutcome {
-    let (window_start, window_end) = window;
-    let chain_outcome = classify_stale_ami(
-        newest_snapshot_epoch_day,
-        window_start,
-        window_end,
-        chain_complete,
-        chain_nonempty,
-        protection,
-    );
+pub fn classify_stale_ami_chain(input: &StaleAmiChainInput) -> CoreOutcome {
+    let chain = &input.chain;
+    let window_end = chain.window_end;
+    let chain_outcome = classify_stale_ami(chain);
     if !matches!(chain_outcome, CoreOutcome::Waste { .. }) {
         return chain_outcome;
     }
@@ -270,7 +287,7 @@ pub fn classify_stale_ami_chain(
         Observed::Known(end) => end,
         Observed::Missing | Observed::Partial => return CoreOutcome::MissingChainWindowEnd,
     };
-    let ami_day = match newest_ami_creation_epoch_day {
+    let ami_day = match input.newest_ami_creation_epoch_day {
         Observed::Known(day) if day <= end => day,
         Observed::Known(day) => {
             return CoreOutcome::InvalidObservation {
@@ -280,7 +297,7 @@ pub fn classify_stale_ami_chain(
         }
         Observed::Missing | Observed::Partial => return CoreOutcome::MissingAmiCreationDate,
     };
-    match live_launch_template_reference {
+    match input.live_launch_template_reference {
         Observed::Missing | Observed::Partial => {
             return CoreOutcome::MissingLaunchTemplateReferences;
         }
@@ -307,23 +324,24 @@ pub fn classify_stale_ami_chain(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_stale_ami_spec(
+        observations.newest_epoch_day,
+        observations.window_start,
+        observations.window_end,
+        observations.chain_complete,
+        observations.chain_nonempty,
+        observations.protection,
+    ),
+))]
+#[must_use]
+pub fn classify_stale_ami(observations: &StaleAmiChainObservations) -> CoreOutcome {
+    let StaleAmiChainObservations {
         newest_epoch_day,
         window_start,
         window_end,
         chain_complete,
         chain_nonempty,
         protection,
-    ),
-))]
-#[must_use]
-pub fn classify_stale_ami(
-    newest_epoch_day: Observed<i64>,
-    window_start: Observed<i64>,
-    window_end: Observed<i64>,
-    chain_complete: Observed<bool>,
-    chain_nonempty: Observed<bool>,
-    protection: Observed<ProtectionState>,
-) -> CoreOutcome {
+    } = *observations;
     let (start, end) = match (window_start, window_end) {
         (Observed::Known(start), Observed::Known(end)) if start <= end => (start, end),
         (Observed::Known(start), Observed::Known(end)) => {
@@ -844,6 +862,19 @@ mod schedule_pair_identity {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_duplicate_schedules_spec(
+        observations.window_start,
+        observations.window_end,
+        observations.entries_complete,
+        observations.schedules_complete,
+        observations.schedule_value,
+        observations.occurrence_count,
+        observations.protection,
+    ),
+))]
+pub(crate) fn classify_duplicate_schedules(
+    observations: &DuplicateScheduleObservations,
+) -> CoreOutcome {
+    let DuplicateScheduleObservations {
         window_start,
         window_end,
         entries_complete,
@@ -851,17 +882,7 @@ mod schedule_pair_identity {
         schedule_value,
         occurrence_count,
         protection,
-    ),
-))]
-pub(crate) fn classify_duplicate_schedules(
-    window_start: Observed<i64>,
-    window_end: Observed<i64>,
-    entries_complete: Observed<bool>,
-    schedules_complete: Observed<bool>,
-    schedule_value: Observed<bool>,
-    occurrence_count: Observed<i64>,
-    protection: Observed<ProtectionState>,
-) -> CoreOutcome {
+    } = *observations;
     let (start, end) = match (window_start, window_end) {
         (Observed::Known(start), Observed::Known(end)) if start <= end => (start, end),
         (Observed::Known(start), Observed::Known(end)) => {
@@ -947,10 +968,11 @@ pub(crate) fn classify_duplicate_schedules(
 mod native {
     use super::{
         AMI_CHAIN_SOURCE, CheckId, CheckResult, CoreOutcome, DUPLICATE_SCHEDULE_COUNT,
-        DUPLICATE_SCHEDULE_LOOKBACK_DAYS, Disposition, EconomicEffect, EvidenceSummary,
-        FindingClass, FindingReason, MissingField, NoEconomicClaimReason, NoFindingReason,
-        NotAssessedReason, Observed, PLAN_SCHEDULE_SOURCE, PredicateObserved, Remediation,
-        ResourceKind, STALE_AMI_AGE_DAYS, Wbackup03Evidence, classify_duplicate_schedules,
+        DUPLICATE_SCHEDULE_LOOKBACK_DAYS, Disposition, DuplicateScheduleObservations,
+        EconomicEffect, EvidenceSummary, FindingClass, FindingReason, MissingField,
+        NoEconomicClaimReason, NoFindingReason, NotAssessedReason, Observed, PLAN_SCHEDULE_SOURCE,
+        PredicateObserved, Remediation, ResourceKind, STALE_AMI_AGE_DAYS, StaleAmiChainInput,
+        StaleAmiChainObservations, Wbackup03Evidence, classify_duplicate_schedules,
         classify_stale_ami_chain, newest_epoch_day, policy_for, schedule_pair_identity,
     };
 
@@ -1202,31 +1224,34 @@ mod native {
         }
         let mut schedule_count = Observed::Missing;
         let outcome = match check {
-            CheckId::StaleAmiBackingChain => classify_stale_ami_chain(
-                ev.newest_snapshot_epoch_day,
-                match &ev.ami_creation_epoch_days {
+            CheckId::StaleAmiBackingChain => classify_stale_ami_chain(&StaleAmiChainInput {
+                chain: StaleAmiChainObservations {
+                    newest_epoch_day: ev.newest_snapshot_epoch_day,
+                    window_start: ev.window_start_epoch_day,
+                    window_end: ev.window_end_epoch_day,
+                    chain_complete: ev.chain_complete,
+                    chain_nonempty: ev.chain_nonempty,
+                    protection: ev.protection,
+                },
+                newest_ami_creation_epoch_day: match &ev.ami_creation_epoch_days {
                     Observed::Known(days) => newest_epoch_day(days),
                     Observed::Missing | Observed::Partial => Observed::Missing,
                 },
-                ev.live_launch_template_reference,
-                (ev.window_start_epoch_day, ev.window_end_epoch_day),
-                ev.chain_complete,
-                ev.chain_nonempty,
-                ev.protection,
-            ),
+                live_launch_template_reference: ev.live_launch_template_reference,
+            }),
             CheckId::DuplicatePolicySchedules => {
                 let (schedule_value, occurrence_count) =
                     schedule_pair_identity::derive(&ev.schedule_pairs);
                 schedule_count = occurrence_count;
-                classify_duplicate_schedules(
-                    ev.window_start_epoch_day,
-                    ev.window_end_epoch_day,
-                    ev.entries_complete,
-                    ev.schedules_complete,
+                classify_duplicate_schedules(&DuplicateScheduleObservations {
+                    window_start: ev.window_start_epoch_day,
+                    window_end: ev.window_end_epoch_day,
+                    entries_complete: ev.entries_complete,
+                    schedules_complete: ev.schedules_complete,
                     schedule_value,
                     occurrence_count,
-                    ev.protection,
-                )
+                    protection: ev.protection,
+                })
             }
         };
         CheckResult {

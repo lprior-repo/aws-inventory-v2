@@ -11,7 +11,7 @@ use inventory_core::inventory::ResourceKey;
 use inventory_core::record::MAX_RECORD_BYTES;
 use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored, ecs};
 use inventory_read::model::{GraphEdge, GraphNode, MAX_PAGE_LIMIT, resource_key};
-use inventory_read::pg::{RecordRef, RecordVisitError, SnapshotGeneration};
+use inventory_read::pg::{RecordRef, RecordVisitBounds, RecordVisitError, SnapshotGeneration};
 use inventory_relationships::tags::TagQuery;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -58,7 +58,7 @@ impl ClassificationInput {
 async fn apply_task_definition_evidence(
     snapshot: &mut DatabaseSnapshot,
     inputs: &mut [ClassificationInput],
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
 ) -> Result<(), String> {
     if !inputs
         .iter()
@@ -68,7 +68,7 @@ async fn apply_task_definition_evidence(
     }
     let live = inputs
         .iter()
-        .filter_map(|input| ecs::live_definition(input.stored(), catalog))
+        .filter_map(|input| ecs::live_definition(input.stored(), *catalog))
         .map(str::to_owned)
         .collect::<HashSet<_>>();
     let mut definitions = inputs.iter_mut().filter(|input| {
@@ -80,25 +80,44 @@ async fn apply_task_definition_evidence(
         if batch.is_empty() {
             return Ok(());
         }
-        let keys = batch
-            .iter()
-            .map(|input| resource_key(input.identity.each_ref().map(AsRef::as_ref)))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        let candidates = snapshot
-            .inactive_task_definitions(&keys)
+        apply_definition_batch(snapshot, &mut batch, catalog)
             .await
-            .map_err(|e| e.to_string())?;
-        for candidate in candidates {
-            if let Some(input) = batch.get_mut(candidate.index) {
-                input.inactive = ecs::inactive_definition(
-                    input.stored(),
-                    catalog,
-                    &candidate.request,
-                    &candidate.record,
-                );
-            }
+            .map_err(|error| error.to_string())?;
+    }
+}
+
+async fn apply_definition_batch(
+    snapshot: &mut DatabaseSnapshot,
+    batch: &mut [&mut ClassificationInput],
+    catalog: &Catalog<'_>,
+) -> Result<(), DefinitionError> {
+    let keys = batch
+        .iter()
+        .map(|input| resource_key(input.identity.each_ref().map(AsRef::as_ref)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| DefinitionError(error.to_string()))?;
+    let candidates = snapshot
+        .inactive_task_definitions(&keys)
+        .await
+        .map_err(|error| DefinitionError(error.to_string()))?;
+    for candidate in candidates {
+        if let Some(input) = batch.get_mut(candidate.index) {
+            input.inactive = ecs::inactive_definition(
+                input.stored(),
+                *catalog,
+                &candidate.request,
+                &candidate.record,
+            );
         }
+    }
+    Ok(())
+}
+
+struct DefinitionError(String);
+
+impl std::fmt::Display for DefinitionError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
     }
 }
 
@@ -197,9 +216,11 @@ impl Deployed {
         snapshot
             .visit_records_bounded(
                 RECORD_BATCH,
-                MAX_ESTATE_ROWS,
-                MAX_ESTATE_INPUT_BYTES,
-                MAX_RECORD_BYTES,
+                &RecordVisitBounds {
+                    max_rows: MAX_ESTATE_ROWS,
+                    max_bytes: MAX_ESTATE_INPUT_BYTES,
+                    max_record_bytes: MAX_RECORD_BYTES,
+                },
                 |record| {
                     if record.kind == "AWS::IAM::ManagedPolicy" {
                         policies.insert(
@@ -218,7 +239,7 @@ impl Deployed {
             )
             .await
             .map_err(record_visit_error)?;
-        apply_task_definition_evidence(snapshot, &mut inputs, catalog).await?;
+        apply_task_definition_evidence(snapshot, &mut inputs, &catalog).await?;
         let assigned = supplemental.attached_sso_roles(&policies);
         let mut pass = Self {
             generation,
@@ -277,7 +298,8 @@ impl Deployed {
                 classified.disposition = EstateDisposition::Excluded;
                 classified.reason = EstateReason::RuleExcluded;
             }
-            self.record_classification(classified, &parts)?;
+            self.record_classification(&classified, &parts)?;
+            std::sync::Arc::make_mut(&mut self.records).push(classified);
         }
         classifier
             .finish_classification()
@@ -286,7 +308,7 @@ impl Deployed {
 
     fn record_classification(
         &mut self,
-        classified: inventory_assessment::evidence::estate::EstateRecord,
+        classified: &inventory_assessment::evidence::estate::EstateRecord,
         parts: &[&str; 4],
     ) -> Result<(), String> {
         match classified.disposition {
@@ -298,7 +320,6 @@ impl Deployed {
             EstateDisposition::Unknown => self.unclassified = self.unclassified.saturating_add(1),
             EstateDisposition::Unreadable => self.unreadable = self.unreadable.saturating_add(1),
         }
-        std::sync::Arc::make_mut(&mut self.records).push(classified);
         Ok(())
     }
 
@@ -351,7 +372,7 @@ impl Deployed {
         if !rows.is_sorted_by(|a, b| !compare(a, b).is_gt()) {
             rows.sort_unstable_by(compare);
         }
-        super::supplement::apply(&mut rows)?;
+        super::supplement::apply(&mut rows).map_err(|error| error.to_string())?;
         Ok(rows)
     }
 
@@ -534,14 +555,7 @@ impl<'a> Connections<'a> {
         if a == b {
             return true;
         }
-        let relation = match self.relations.get(label) {
-            Some(id) => *id,
-            None => {
-                let id = self.relations.len();
-                self.relations.insert(label.into(), id);
-                id
-            }
-        };
+        let relation = self.relation_id(label);
         if !self.seen.insert((a, b, relation)) {
             return true;
         }
@@ -561,6 +575,15 @@ impl<'a> Connections<'a> {
             provenance: provenance.to_owned(),
         });
         true
+    }
+
+    fn relation_id(&mut self, label: &str) -> usize {
+        if let Some(id) = self.relations.get(label) {
+            return *id;
+        }
+        let id = self.relations.len();
+        self.relations.insert(label.into(), id);
+        id
     }
 }
 
@@ -600,14 +623,15 @@ enum Search<'a> {
 impl<'a> Search<'a> {
     fn parse(query: &'a str) -> Self {
         if query.is_empty() {
-            Self::All
-        } else if let Some(id) = query.strip_prefix("id=") {
-            Self::ExactId(id)
-        } else if let Some(search) = query.strip_prefix("tag:") {
-            Self::Tag(TagQuery::new(search))
-        } else {
-            Self::Text(query.to_ascii_lowercase())
+            return Self::All;
         }
+        if let Some(id) = query.strip_prefix("id=") {
+            return Self::ExactId(id);
+        }
+        if let Some(search) = query.strip_prefix("tag:") {
+            return Self::Tag(TagQuery::new(search));
+        }
+        Self::Text(query.to_ascii_lowercase())
     }
 
     fn includes(&self, row: &Row, text: &mut String) -> bool {

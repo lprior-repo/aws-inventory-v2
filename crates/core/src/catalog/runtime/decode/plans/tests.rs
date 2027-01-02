@@ -420,3 +420,49 @@ fn v9_payload_fields_must_be_exactly_the_integer_pair() -> Result<(), Box<dyn st
     }
     Ok(())
 }
+
+#[test]
+fn review_evidence_preserves_independent_flags_and_rejects_unknown_values()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fields = |[machine, manual, fixture, emulator]: [i64; 4]| {
+        map_bytes([
+            (1, Value::Text("source".into())),
+            (2, Value::Text("reviewer".into())),
+            (3, Value::Text("date".into())),
+            (4, Value::Text("version".into())),
+            (5, Value::Int(machine)),
+            (6, Value::Int(manual)),
+            (7, Value::Int(fixture)),
+            (8, Value::Int(emulator)),
+        ])
+    };
+    for flags in [
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1],
+        [1; 4],
+        [0; 4],
+    ] {
+        let bytes = fields(flags)?;
+        let evidence = review(MapRef::from_bytes_bounded(&bytes)?)?.evidence;
+        assert_eq!(
+            [
+                evidence.machine_reviewed,
+                evidence.manually_reviewed,
+                evidence.fixture_tested,
+                evidence.emulator_tested
+            ]
+            .map(i64::from),
+            flags
+        );
+    }
+    for invalid in [[2, 0, 0, 0], [0, -1, 0, 0], [0, 0, 2, 0], [0, 0, 0, -1]] {
+        let bytes = fields(invalid)?;
+        assert!(matches!(
+            review(MapRef::from_bytes_bounded(&bytes)?),
+            Err(RuntimeCatalogError::Capability)
+        ));
+    }
+    Ok(())
+}

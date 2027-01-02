@@ -309,8 +309,8 @@ fn byte_array_eq<const N: usize>(left: [u8; N], right: [u8; N]) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == sha256_zero_spec(sha)))]
-fn sha256_all_zero(sha: [u8; 32]) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == sha256_zero_spec(*sha)))]
+fn sha256_all_zero(sha: &[u8; 32]) -> bool {
     sha[0] == 0
         && sha[1] == 0
         && sha[2] == 0
@@ -357,13 +357,13 @@ fn price_unit_eq(left: PriceUnit, right: PriceUnit) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
-fn region_binding_eq(left: RegionBinding, right: RegionBinding) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (*left == *right)))]
+fn region_binding_eq(left: &RegionBinding, right: &RegionBinding) -> bool {
     let result = left.length == right.length && byte_array_eq(left.bytes, right.bytes);
     #[cfg(inventory_verus)]
     proof! {
-        assert(result ==> left =~= right);
-        assert(left == right ==> result);
+        assert(result ==> *left =~= *right);
+        assert(*left == *right ==> result);
     }
     result
 }
@@ -396,8 +396,8 @@ pub fn configuration_eq(left: LoadBalancerConfiguration, right: LoadBalancerConf
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
-fn interval_eq(left: Interval, right: Interval) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (*left == *right)))]
+fn interval_eq(left: &Interval, right: &Interval) -> bool {
     left.start_ms == right.start_ms
         && left.end_ms == right.end_ms
         && left.complete == right.complete
@@ -405,8 +405,8 @@ fn interval_eq(left: Interval, right: Interval) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
-fn option_interval_eq(left: Option<Interval>, right: Option<Interval>) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (*left == *right)))]
+fn option_interval_eq(left: &Option<Interval>, right: &Option<Interval>) -> bool {
     match (left, right) {
         (None, None) => true,
         (Some(present_left), Some(present_right)) => interval_eq(present_left, present_right),
@@ -598,8 +598,8 @@ fn partial_quantity_ceiling(remainder_ms: i128) -> i128 {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantity_within_interval_spec(interval, quantity_scaled)))]
-pub(super) fn quantity_within_interval(interval: Interval, quantity_scaled: i128) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == quantity_within_interval_spec(*interval, quantity_scaled)))]
+pub(super) fn quantity_within_interval(interval: &Interval, quantity_scaled: i128) -> bool {
     if quantity_scaled < 0 || interval.start_ms < 0 || interval.end_ms <= interval.start_ms {
         return false;
     }
@@ -656,7 +656,7 @@ pub(super) fn quantity_within_interval(interval: Interval, quantity_scaled: i128
                 scale > 0,
                 max_remainder as int == remainder_ms as int * scale / 3_600_000;
         reveal(money_scale_spec);
-        assert(result == quantity_within_interval_spec(interval, quantity_scaled)) by {
+        assert(result == quantity_within_interval_spec(*interval, quantity_scaled)) by {
             vstd::arithmetic::div_mod::lemma_fundamental_div_mod(duration, 3_600_000);
             vstd::arithmetic::div_mod::lemma_mod_bound(duration, 3_600_000);
             vstd::arithmetic::div_mod::lemma_fundamental_div_mod(quantity, scale);
@@ -1172,7 +1172,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
         }
         return Some(NotAssessedReason::InvalidSignal);
     }
-    let quantity_valid = quantity_within_interval(interval, quantity_scaled);
+    let quantity_valid = quantity_within_interval(&interval, quantity_scaled);
     #[cfg(inventory_verus)]
     proof! {
         reveal(observation_fault_spec);
@@ -1247,7 +1247,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
                 || !facts.subject_in_pair
                 || pair.first_configuration.is_none()
                 || pair.second_configuration.is_none()
-                || !option_interval_eq(pair.configuration_window, observation.interval);
+                || !option_interval_eq(&pair.configuration_window, &observation.interval);
             if pair_configuration_invalid {
                 #[cfg(inventory_verus)]
                 proof! {
@@ -1323,7 +1323,7 @@ fn observation_fault<S: Copy + Ord + PartialEq>(
 )))]
 fn eligible_core_matches<S: Copy + Ord + PartialEq>(
     observation: &Observation<S>,
-    policy: PolicyCore,
+    policy: &PolicyCore,
 ) -> bool {
     matches!(
         (observation.kind, policy.kind),
@@ -1354,11 +1354,11 @@ fn eligible_core_matches<S: Copy + Ord + PartialEq>(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_signal_spec(signal, policy, interval, facts)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_signal_spec(signal, *policy, *interval, facts)))]
 fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
     signal: Option<Signal<S>>,
-    policy: PolicyCore,
-    interval: Option<Interval>,
+    policy: &PolicyCore,
+    interval: &Option<Interval>,
     facts: SubjectFacts,
 ) -> bool {
     let result = match signal {
@@ -1394,16 +1394,13 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
                         && !references.health_check
                 }
                 (SignalUnit::OverlappingLoadBalancers, None, Some(pair)) => {
-                    match (pair.first_configuration, pair.second_configuration) {
-                        (Some(_), Some(_)) => {
-                            !facts.pair_ids_equal
-                                && facts.subject_in_pair
-                                && facts.configurations_equal
-                                && option_interval_eq(pair.configuration_window, interval)
-                                && matches!(pair.ownership, PairOwnership::Redundant)
-                        }
-                        _ => false,
-                    }
+                    pair.first_configuration.is_some()
+                        && pair.second_configuration.is_some()
+                        && !facts.pair_ids_equal
+                        && facts.subject_in_pair
+                        && facts.configurations_equal
+                        && option_interval_eq(&pair.configuration_window, interval)
+                        && matches!(pair.ownership, PairOwnership::Redundant)
                 }
                 _ => false,
             };
@@ -1430,7 +1427,7 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
     proof! {
         reveal(decision::threshold_met_spec);
         reveal(eligible_signal_spec);
-        assert(result == eligible_signal_spec(signal, policy, interval, facts));
+        assert(result == eligible_signal_spec(signal, *policy, *interval, facts));
     }
     result
 }
@@ -1439,9 +1436,9 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_spec(*observation, facts)))]
 fn eligible<S: Copy + Ord + PartialEq>(observation: &Observation<S>, facts: SubjectFacts) -> bool {
     let policy = observation.id.core();
-    let core_matches = eligible_core_matches(observation, policy);
+    let core_matches = eligible_core_matches(observation, &policy);
     let signal_matches =
-        eligible_signal_matches(observation.signal, policy, observation.interval, facts);
+        eligible_signal_matches(observation.signal, &policy, &observation.interval, facts);
     let result = core_matches && signal_matches;
     #[cfg(inventory_verus)]
     proof! {
@@ -1709,7 +1706,7 @@ fn price_fault<S: Copy + PartialEq>(
                 if !matches!(provenance.verification, RateVerification::Verified) {
                     return UnpricedReason::UnverifiedRate;
                 }
-                if sha256_all_zero(provenance.source_sha256) {
+                if sha256_all_zero(&provenance.source_sha256) {
                     return UnpricedReason::MissingProvenance;
                 }
                 if !price_unit_eq(provenance.product, price.unit)
@@ -1717,13 +1714,13 @@ fn price_fault<S: Copy + PartialEq>(
                 {
                     return UnpricedReason::ProductMismatch;
                 }
-                if !region_binding_eq(provenance.region, observation.region) {
+                if !region_binding_eq(&provenance.region, &observation.region) {
                     return UnpricedReason::RegionMismatch;
                 }
                 if !byte_array_eq(provenance.currency, *b"USD") {
                     return UnpricedReason::CurrencyMismatch;
                 }
-                if !interval_eq(provenance.interval, price.interval) {
+                if !interval_eq(&provenance.interval, &price.interval) {
                     return UnpricedReason::IntervalMismatch;
                 }
                 if !rate_date_eq(provenance.rate_date, start_date)
@@ -1985,72 +1982,7 @@ pub fn assess_batch<S: Copy + Ord + PartialEq>(
     }
     let mut items = Vec::new();
     for (index, observation) in observations.iter().enumerate() {
-        if observations
-            .iter()
-            .take(index)
-            .any(|prior| same_key(prior, observation))
-        {
-            continue;
-        }
-        if observations
-            .iter()
-            .any(|other| same_key(observation, other) && !same_pair_evidence(observation, other))
-        {
-            push(
-                &mut items,
-                Item::Unknown {
-                    id: observation.id,
-                    subject: observation.subject,
-                    region: observation.region,
-                    reason: NotAssessedReason::ConflictingEvidence,
-                },
-            )?;
-            continue;
-        }
-        let mut selected = None;
-        let mut foreign_region = None;
-        let mut conflict = false;
-        for price in prices {
-            if price.id != observation.id || price.subject != observation.subject {
-                continue;
-            }
-            if !price_key(observation, price) {
-                if foreign_region.is_none() {
-                    foreign_region = Some(*price);
-                }
-                continue;
-            }
-            match selected {
-                None => selected = Some(*price),
-                Some(previous) if previous != *price => conflict = true,
-                Some(_) => {}
-            }
-        }
-        if selected.is_none() {
-            selected = foreign_region;
-        }
-        let selection = if conflict {
-            PriceSelection::Conflict
-        } else {
-            match selected {
-                Some(price) => PriceSelection::One(Box::new(price)),
-                None => PriceSelection::Missing,
-            }
-        };
-        let facts = subject_facts(observation, selected.map(|price| price.subject));
-        match classify_selection(*observation, selection, facts) {
-            Classification::Match(assessment) => push(&mut items, Item::Assessed(assessment))?,
-            Classification::Unknown(reason) => push(
-                &mut items,
-                Item::Unknown {
-                    id: observation.id,
-                    subject: observation.subject,
-                    region: observation.region,
-                    reason,
-                },
-            )?,
-            Classification::NoMatch => {}
-        }
+        assess_observation(&mut items, observations, prices, index, observation)?;
     }
     items.sort_unstable_by(|left, right| {
         left.subject()
@@ -2059,6 +1991,106 @@ pub fn assess_batch<S: Copy + Ord + PartialEq>(
             .then_with(|| left.region().as_str().cmp(right.region().as_str()))
     });
     Ok(Batch { items })
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn assess_observation<S: Copy + Ord + PartialEq>(
+    items: &mut Vec<Item<S>>,
+    observations: &[Observation<S>],
+    prices: &[Price<S>],
+    index: usize,
+    observation: &Observation<S>,
+) -> Result<(), BatchError> {
+    if observations
+        .iter()
+        .take(index)
+        .any(|prior| same_key(prior, observation))
+    {
+        return Ok(());
+    }
+    if observations
+        .iter()
+        .any(|other| same_key(observation, other) && !same_pair_evidence(observation, other))
+    {
+        return push(
+            items,
+            Item::Unknown {
+                id: observation.id,
+                subject: observation.subject,
+                region: observation.region,
+                reason: NotAssessedReason::ConflictingEvidence,
+            },
+        );
+    }
+    let selection_state = select_price(observation, prices);
+    let selected = selection_state.selected.or(selection_state.foreign_region);
+    let selection = if selection_state.conflict {
+        PriceSelection::Conflict
+    } else {
+        match selected {
+            Some(price) => PriceSelection::One(Box::new(price)),
+            None => PriceSelection::Missing,
+        }
+    };
+    let facts = subject_facts(observation, selected.map(|price| price.subject));
+    match classify_selection(*observation, selection, facts) {
+        Classification::Match(assessment) => push(items, Item::Assessed(assessment)),
+        Classification::Unknown(reason) => push(
+            items,
+            Item::Unknown {
+                id: observation.id,
+                subject: observation.subject,
+                region: observation.region,
+                reason,
+            },
+        ),
+        Classification::NoMatch => Ok(()),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PriceSelectionState<S> {
+    selected: Option<Price<S>>,
+    foreign_region: Option<Price<S>>,
+    conflict: bool,
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn select_price<S: Copy + Ord + PartialEq>(
+    observation: &Observation<S>,
+    prices: &[Price<S>],
+) -> PriceSelectionState<S> {
+    let mut state = PriceSelectionState {
+        selected: None,
+        foreign_region: None,
+        conflict: false,
+    };
+    for price in prices {
+        select_price_for(observation, price, &mut state);
+    }
+    state
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn select_price_for<S: Copy + Ord + PartialEq>(
+    observation: &Observation<S>,
+    price: &Price<S>,
+    state: &mut PriceSelectionState<S>,
+) {
+    if price.id != observation.id || price.subject != observation.subject {
+        return;
+    }
+    if !price_key(observation, price) {
+        if state.foreign_region.is_none() {
+            state.foreign_region = Some(*price);
+        }
+        return;
+    }
+    match state.selected {
+        None => state.selected = Some(*price),
+        Some(previous) if previous != *price => state.conflict = true,
+        Some(_) => {}
+    }
 }
 
 #[cfg(not(any(inventory_verus, flux)))]

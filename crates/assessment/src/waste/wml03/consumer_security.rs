@@ -579,3 +579,102 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
         }
     }
 }
+
+#[test]
+fn priced_savings_require_usd_monthly_metadata() {
+    let key = resource_key("AWS::SageMaker::NotebookInstance", "ml-notebook-0abc1234")
+        .expect("resource key");
+    let finding = ml_finding(
+        CheckId::UnattachedNotebookStorage.as_str().as_bytes(),
+        "ml-notebook-0abc1234",
+        b"cur://ml",
+        AmountBasis::Gross {
+            usd_micros: 10_000_000,
+        },
+        23,
+        17,
+    )
+    .expect("finding");
+    let keys = [key];
+    let findings = [&finding];
+    let view = view_for(&findings, &keys).expect("view");
+    let assessment = assess_ml(
+        &view,
+        &request(
+            vec![notebook_input("ml-notebook-0abc1234", 10)],
+            MlRates::resolved(1),
+        ),
+    );
+    let current = current_recommendations(&view, &assessment);
+    assert_eq!(current.len(), 1);
+    let amount = priced_amount_text(&current[0]);
+    assert_eq!(amount.as_deref(), Some("0.000010"));
+    assert!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            amount.as_deref(),
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .expect("USD/Monthly accepted")
+        .is_some()
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            amount.as_deref(),
+            "EUR",
+            BillingPeriod::Annual,
+        ),
+        Err(SavingsInputError::InvalidCurrency)
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            amount.as_deref(),
+            "USD",
+            BillingPeriod::Annual,
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            Some("999.00"),
+            "EUR",
+            BillingPeriod::Annual,
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
+    let unpriced_assessment = assess_ml(
+        &view,
+        &request(
+            vec![notebook_input("ml-notebook-0abc1234", 10)],
+            MlRates {
+                rate_per_unit: None,
+            },
+        ),
+    );
+    let unpriced = current_recommendations(&view, &unpriced_assessment);
+    assert_eq!(unpriced.len(), 1);
+    assert!(
+        savings_input(
+            &view,
+            &unpriced_assessment,
+            &unpriced[0],
+            None,
+            "EUR",
+            BillingPeriod::Annual,
+        )
+        .expect("unpriced is not an error")
+        .is_none()
+    );
+}

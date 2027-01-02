@@ -56,21 +56,31 @@ fn cpu_cases_roundtrip_without_accepting_unknown_fields() -> SuiteResult {
 #[test]
 fn record_workloads_verify_every_operation_and_shape() -> SuiteResult {
     for shape in [Shape::Text, Shape::Mixed, Shape::Nested] {
-        for fields in [1, 4, 64] {
-            for payload in [0, 16] {
-                for operation in super::record_operations() {
-                    let result = records::run(operation, fields, payload, shape, 71)?;
-                    check(
-                        result.operations > 0 && result.checks > 0,
-                        "record workload omitted work or correctness checks",
-                    )?;
-                    check(
-                        result.latencies_ns.is_empty(),
-                        "record batches must not become request latency observations",
-                    )?;
-                }
-            }
+        verify_record_shape(shape)?;
+    }
+    Ok(())
+}
+
+fn verify_record_shape(shape: Shape) -> SuiteResult {
+    for fields in [1, 4, 64] {
+        for payload in [0, 16] {
+            verify_record_payload(shape, fields, payload)?;
         }
+    }
+    Ok(())
+}
+
+fn verify_record_payload(shape: Shape, fields: u16, payload: u16) -> SuiteResult {
+    for operation in super::record_operations() {
+        let result = records::run(operation, fields, payload, shape, 71)?;
+        check(
+            result.operations > 0 && result.checks > 0,
+            "record workload omitted work or correctness checks",
+        )?;
+        check(
+            result.latencies_ns.is_empty(),
+            "record batches must not become request latency observations",
+        )?;
     }
     Ok(())
 }

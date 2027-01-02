@@ -270,10 +270,7 @@ fn same_digest(left: &[u8], right: &[u8]) -> bool {
     macro_rules! compare {
         ($emit:ident $($spec:tt)*) => {
             $emit! {
-                while index < 32 $($spec)* {
-                    let (Some(a), Some(b)) = (left.get(index), right.get(index)) else {
-                        return false;
-                    };
+                while let (Some(a), Some(b)) = (left.get(index), right.get(index)) $($spec)* {
                     if *a != *b {
                         return false;
                     }

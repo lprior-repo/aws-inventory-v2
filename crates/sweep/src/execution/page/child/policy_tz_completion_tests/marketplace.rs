@@ -86,11 +86,13 @@ async fn seeded<'a, 'catalog>(
         .ok_or("missing SearchAgreements")?;
     let mut work = Vec::new();
     crate::execution::draining::append_plan_work(
-        &scenario.account,
-        &scenario.home,
-        &scenario.sweep,
+        &crate::execution::draining::RootScopeInput {
+            account: &scenario.account,
+            home: &scenario.home,
+            sweep: &scenario.sweep,
+            regions: &[Region::Global],
+        },
         plan,
-        &[Region::Global],
         &mut work,
     )?;
     scenario.store.seed_works(&work).await?;

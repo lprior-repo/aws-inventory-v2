@@ -23,6 +23,22 @@ use inventory_core::{
     inventory::{ReferenceTarget, ResourceId},
 };
 
+pub(crate) struct IdentityScope<'a, 'catalog> {
+    pub catalog: &'a RuntimeCatalog<'catalog>,
+    pub identity_context: record::IdentityContext<'a>,
+    pub plan: &'a CallablePlan<'catalog>,
+    pub region: &'a Region,
+    pub request: &'a Record,
+}
+
+pub(crate) struct ReferenceScope<'a, 'catalog> {
+    pub catalog: &'a RuntimeCatalog<'catalog>,
+    pub plan: &'a CallablePlan<'catalog>,
+    pub home: &'a RegionId,
+    pub request: &'a Record,
+    pub parent: Option<&'a ResourceKey>,
+}
+
 pub(crate) struct RowIdentity {
     key: ResourceKey,
     name: Option<Arc<str>>,
@@ -35,27 +51,16 @@ impl AsRef<ResourceKey> for RowIdentity {
 }
 
 pub(super) fn identities(
-    catalog: &RuntimeCatalog<'_>,
-    identity: record::IdentityContext<'_>,
-    plan: &CallablePlan<'_>,
-    region: &Region,
+    scope: IdentityScope<'_, '_>,
     rows: &[impl RecordRead],
-    request: &Record,
     contexts: &[DiscoveryContext],
 ) -> Result<Vec<RowIdentity>, SweepError> {
     check_rows(rows, contexts)?;
     let mut identities = Vec::new();
     identities.try_reserve(rows.len())?;
     rows.iter().zip(contexts).try_for_each(|(row, ancestry)| {
-        let key = primary_key(
-            record::IdentityContext { ..identity },
-            plan,
-            region,
-            row,
-            request,
-            ancestry,
-        )?;
-        let name = resource_name(catalog, &key.kind, row)?;
+        let key = primary_key(&scope, row, ancestry)?;
+        let name = resource_name(scope.catalog, &key.kind, row)?;
         identities.push(RowIdentity { key, name });
         Ok::<_, SweepError>(())
     })?;
@@ -114,54 +119,49 @@ pub(super) fn tags(
 
 #[cfg(test)]
 pub(super) fn observation(
-    catalog: &RuntimeCatalog<'_>,
-    identity_context: record::IdentityContext<'_>,
-    plan: &CallablePlan<'_>,
-    region: &Region,
+    scope: IdentityScope<'_, '_>,
     row: Record,
-    request: &Record,
     ancestry: &DiscoveryContext,
 ) -> Result<Observation, SweepError> {
-    let key = primary_key(identity_context, plan, region, &row, request, ancestry)?;
-    let name = resource_name(catalog, &key.kind, &row)?;
-    Ok(Observation::new(key, row, plan.hash_exclusions(), name)?
-        .with_facet_precedence(plan.facet_precedence()))
+    let key = primary_key(&scope, &row, ancestry)?;
+    let name = resource_name(scope.catalog, &key.kind, &row)?;
+    Ok(
+        Observation::new(key, row, scope.plan.hash_exclusions(), name)?
+            .with_facet_precedence(scope.plan.facet_precedence()),
+    )
 }
 
 fn primary_key(
-    identity: record::IdentityContext<'_>,
-    plan: &CallablePlan<'_>,
-    region: &Region,
+    scope: &IdentityScope<'_, '_>,
     row: &dyn RecordRead,
-    request: &Record,
     ancestry: &DiscoveryContext,
 ) -> Result<ResourceKey, SweepError> {
-    let account = identity.account;
-    let id = primary_id(row, plan, identity, ancestry, request)?;
-    let kind = resource_projection::classify(plan, row)?;
+    let account = scope.identity_context.account;
+    let id = primary_id(scope, row, ancestry)?;
+    let kind = resource_projection::classify(scope.plan, row)?;
     record::trusted_arn::validate_kind_arn(&kind, id.as_str())?;
     Ok(ResourceKey {
         account: account.clone(),
-        region: region.clone(),
+        region: scope.region.clone(),
         kind,
         id,
     })
 }
 
 fn primary_id(
+    scope: &IdentityScope<'_, '_>,
     row: &dyn RecordRead,
-    plan: &CallablePlan<'_>,
-    identity: record::IdentityContext<'_>,
     ancestry: &DiscoveryContext,
-    request: &Record,
 ) -> Result<inventory_core::inventory::ResourceId, SweepError> {
-    let validation = record::IdentityTextValidation::Modeled(plan.identity_text("primary")?);
+    let validation = record::IdentityTextValidation::Modeled(scope.plan.identity_text("primary")?);
     record::resource_id_validated(
         row,
-        plan.identity(),
-        Some(identity),
+        scope.plan.identity(),
+        Some(record::IdentityContext {
+            ..scope.identity_context
+        }),
         ancestry,
-        request,
+        scope.request,
         &validation,
     )
 }
@@ -184,13 +184,9 @@ fn resource_name(
 }
 
 pub(crate) fn references(
-    catalog: &RuntimeCatalog<'_>,
-    plan: &CallablePlan<'_>,
-    home: &RegionId,
+    scope: &ReferenceScope<'_, '_>,
     rows: &[Record],
     observations: &[impl AsRef<ResourceKey>],
-    actual_request: &Record,
-    parent: Option<&ResourceKey>,
 ) -> Result<Vec<UnresolvedReference>, SweepError> {
     let mut output = Vec::new();
     const MAX_CACHED_KINDS: usize = 8;
@@ -206,21 +202,26 @@ pub(crate) fn references(
             let key = observation.as_ref();
             let context = relations::Context {
                 row,
-                request: actual_request,
+                request: scope.request,
                 observation,
-                home,
-                parent,
+                home: scope.home,
+                parent: scope.parent,
             };
             if let Some((_, supported)) = supported_by_kind
                 .iter()
                 .find(|(kind, _)| *kind == &key.kind)
             {
-                context.append_supported_plan(plan, supported, &mut output, MAX_PAGE_REFERENCES)?;
+                context.append_supported_plan(
+                    scope.plan,
+                    supported,
+                    &mut output,
+                    MAX_PAGE_REFERENCES,
+                )?;
             } else if supported_by_kind.len() < max_cached_kinds {
                 let mut supported = Vec::new();
                 context.append_plan_recording(
-                    catalog,
-                    plan,
+                    scope.catalog,
+                    scope.plan,
                     &mut output,
                     MAX_PAGE_REFERENCES,
                     &mut supported,
@@ -228,21 +229,20 @@ pub(crate) fn references(
                 supported_by_kind.try_reserve(1)?;
                 supported_by_kind.push((&key.kind, supported));
             } else {
-                context.append_plan(catalog, plan, &mut output, MAX_PAGE_REFERENCES)?;
+                context.append_plan(scope.catalog, scope.plan, &mut output, MAX_PAGE_REFERENCES)?;
             }
-            append_trust(&mut output, catalog, plan, key, row)
+            append_trust(&mut output, scope, key, row)
         })?;
     Ok(output)
 }
 
 fn append_trust(
     output: &mut Vec<UnresolvedReference>,
-    catalog: &RuntimeCatalog<'_>,
-    plan: &CallablePlan<'_>,
+    scope: &ReferenceScope<'_, '_>,
     key: &ResourceKey,
     row: &Record,
 ) -> Result<(), SweepError> {
-    let trust = resource_projection::trust_references(catalog, plan, key, row)?;
+    let trust = resource_projection::trust_references(scope.catalog, scope.plan, key, row)?;
     if output
         .len()
         .checked_add(trust.len())

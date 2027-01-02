@@ -15,8 +15,8 @@ mod decision;
 
 pub use self::decision::SectionStatus;
 use self::decision::{
-    ScopeOutcomeClass, outcome_is_complete, outcome_is_partial, outcome_is_unavailable,
-    outcome_is_unknown,
+    EvidenceProjection, ScopeOutcomeClass, outcome_is_complete, outcome_is_partial,
+    outcome_is_unavailable, outcome_is_unknown,
 };
 
 pub const MAX_SECTIONS: usize = 64;
@@ -542,28 +542,38 @@ impl<'a> ViewBuilder<'a> {
         finding_resources: &[FindingResourceBinding<'a>],
         existing_index: Option<Result<usize, usize>>,
     ) -> Result<(), ViewError> {
-        let SectionInput {
-            id,
-            status,
-            findings,
-            eligible_resources,
-            default_resources,
-            resource_coverage,
-            expected_scopes,
-            scope_outcomes,
-            source_links,
-            scope_explanations,
-            observed_at_ms,
-        } = input;
-        if id.is_empty() || id.len() > MAX_SECTION_ID_BYTES {
+        let inner_existing_index =
+            self.validate_section_placement(&input, replace_existing, existing_index)?;
+        validate_section_input(&input, finding_resources.len())?;
+        let prepared = prepare_coverage(&input)?;
+        validate_denominators(&input, &prepared)?;
+        validate_section_status(&input, &prepared)?;
+        let id = input.id;
+        let section = build_section_view(input, finding_resources, prepared)?;
+        self.store_section(inner_existing_index, section)?;
+        self.remove_rejected_section(id);
+        Ok(())
+    }
+
+    fn validate_section_placement(
+        &self,
+        input: &SectionInput<'a, '_>,
+        replace_existing: bool,
+        existing_index: Option<Result<usize, usize>>,
+    ) -> Result<Result<usize, usize>, ViewError> {
+        if input.id.is_empty() || input.id.len() > MAX_SECTION_ID_BYTES {
             return Err(ViewError::InvalidSectionId);
         }
-        let inner_existing_index = existing_index
-            .unwrap_or_else(|| self.sections.binary_search_by(|section| section.id.cmp(id)));
+        let inner_existing_index = match existing_index {
+            Some(index) => index,
+            None => self
+                .sections
+                .binary_search_by(|section| section.id.cmp(input.id)),
+        };
         let rejected_index = self
             .rejected_sections
             .iter()
-            .position(|rejected| *rejected == id);
+            .position(|rejected| *rejected == input.id);
         if replace_existing && inner_existing_index.is_err() && rejected_index.is_none() {
             return Err(ViewError::SectionNotFound);
         }
@@ -581,261 +591,15 @@ impl<'a> ViewBuilder<'a> {
         {
             return Err(ViewError::TooManySections);
         }
-        if scope_outcomes.len() > MAX_SCOPE_OUTCOMES {
-            return Err(ViewError::TooManyScopeOutcomes);
-        }
-        if findings.len() > MAX_FINDINGS {
-            return Err(ViewError::TooManyFindings);
-        }
-        if finding_resources.len() > MAX_FINDINGS {
-            return Err(ViewError::TooManyFindings);
-        }
-        if source_links.len() > MAX_SOURCE_LINKS {
-            return Err(ViewError::TooManySourceLinks);
-        }
-        if resource_coverage.len() > MAX_RESOURCE_COVERAGE {
-            return Err(ViewError::TooManyResourceCoverage);
-        }
-        if scope_explanations.len() > MAX_SCOPE_OUTCOMES {
-            return Err(ViewError::TooManyScopeExplanations);
-        }
-        if scope_explanations.iter().any(|explanation| {
-            explanation.explanation.is_empty()
-                || explanation.explanation.len() > MAX_SCOPE_EXPLANATION_BYTES
-        }) {
-            return Err(ViewError::InvalidScopeExplanation);
-        }
-        if source_links
-            .iter()
-            .any(|(_, source)| source.is_empty() || source.len() > MAX_SOURCE_LINK_BYTES)
-            || scope_outcomes.iter().any(|scope| {
-                scope.evidence_source.is_empty()
-                    || scope.evidence_source.len() > MAX_SOURCE_LINK_BYTES
-            })
-            || resource_coverage.iter().any(|resource| {
-                resource.evidence_source.is_empty()
-                    || resource.evidence_source.len() > MAX_SOURCE_LINK_BYTES
-            })
-            || scope_explanations.iter().any(|explanation| {
-                explanation.evidence_source.is_empty()
-                    || explanation.evidence_source.len() > MAX_SOURCE_LINK_BYTES
-            })
-        {
-            return Err(ViewError::InvalidSourceLink);
-        }
-        let mut scopes = crate::try_vec_exact(scope_outcomes.len(), ViewError::Allocation)?;
-        scopes.extend(scope_outcomes.iter().copied());
-        scopes.sort_unstable_by(|left, right| left.scope.cmp(right.scope));
-        if scopes.array_windows::<2>().any(|[a, b]| a.scope == b.scope) {
-            return Err(ViewError::InvalidDenominator);
-        }
-        let outcome_counts = count_outcomes(&scopes)?;
-        let complete_scopes = outcome_counts.complete;
-        let partial_scopes = outcome_counts.partial;
-        let unavailable_scopes = outcome_counts.unavailable;
-        let unknown_scopes = outcome_counts.unknown;
-        let mut coverage = crate::try_vec_exact(resource_coverage.len(), ViewError::Allocation)?;
-        coverage.extend(resource_coverage.iter().copied());
-        coverage.sort_unstable_by(|left, right| left.resource.cmp(right.resource));
-        if coverage
-            .array_windows::<2>()
-            .any(|[a, b]| a.resource == b.resource)
-        {
-            return Err(ViewError::DuplicateResourceCoverage);
-        }
-        if scopes.iter().any(|scope| {
-            scope.scope.parent().is_some_and(|parent| {
-                coverage
-                    .binary_search_by(|item| item.resource.cmp(parent))
-                    .is_err()
-            })
-        }) {
-            return Err(ViewError::MissingResourceCoverage);
-        }
-        let coverage_counts = count_resource_coverage(&coverage)?;
-        let (eligible, observed) = eligible_resources.counts();
-        let (default_count, observed_defaults) = default_resources.counts();
-        let population_not_collected = coverage.is_empty()
-            && eligible.is_none()
-            && default_count.is_none()
-            && matches!(expected_scopes, ScopeDenominator::Known { expected } if expected > 0)
-            && scopes
-                .iter()
-                .any(|scope| scope.outcome == ScopeOutcome::Unobserved);
-        if coverage_counts.unknown == 0 {
-            if !population_not_collected
-                && ((eligible, observed)
-                    != (
-                        Some(coverage_counts.eligible),
-                        Some(coverage_counts.observed_eligible),
-                    )
-                    || (default_count, observed_defaults)
-                        != (
-                            Some(coverage_counts.defaults),
-                            Some(coverage_counts.observed_defaults),
-                        ))
-            {
-                return Err(ViewError::InvalidDenominator);
-            }
-        } else if eligible.is_some() || default_count.is_some() {
-            return Err(ViewError::InvalidDenominator);
-        }
-        if observed.is_some_and(|value| eligible.is_some_and(|total| value > total))
-            || observed_defaults
-                .is_some_and(|value| default_count.is_some_and(|total| value > total))
-        {
-            return Err(ViewError::InvalidDenominator);
-        }
-        let evidence_complete = coverage_counts.unknown == 0
-            && scopes
-                .iter()
-                .all(|scope| outcome_is_complete(scope_outcome_class(scope.outcome)))
-            && findings.iter().copied().all(finding_evidence_complete);
-        let actual_expected = match expected_scopes {
-            ScopeDenominator::Known { expected } => {
-                if usize::try_from(expected).ok() != Some(scope_outcomes.len()) {
-                    return Err(ViewError::InvalidDenominator);
-                }
-                Some(expected)
-            }
-            ScopeDenominator::Unknown => None,
-        };
-        let eligible_counts = (
-            eligible.is_some(),
-            eligible.unwrap_or(0),
-            observed.unwrap_or(0),
-        );
-        let default_counts = (
-            default_count.is_some(),
-            default_count.unwrap_or(0),
-            observed_defaults.unwrap_or(0),
-        );
-        let scope_counts = (
-            actual_expected.is_some(),
-            actual_expected.unwrap_or(0),
-            complete_scopes,
-            unknown_scopes,
-        );
-        if !decision::coverage_counts_valid(eligible_counts, default_counts, scope_counts) {
-            return Err(ViewError::InvalidDenominator);
-        }
-        if !decision::section_admissible(
-            status,
-            eligible_counts,
-            default_counts,
-            scope_counts,
-            evidence_complete,
-        ) {
-            return Err(ViewError::InvalidStatus);
-        }
-        if status == SectionStatus::Complete
-            && scopes.is_empty()
-            && coverage.is_empty()
-            && findings.is_empty()
-        {
-            return Err(ViewError::InvalidStatus);
-        }
-        if scope_explanations.len() != outcome_counts.incomplete {
-            return Err(ViewError::ScopeExplanationCountMismatch);
-        }
-        let mut explanations =
-            crate::try_vec_exact(scope_explanations.len(), ViewError::Allocation)?;
-        explanations.extend(scope_explanations.iter().copied());
-        explanations.sort_unstable_by(|left, right| left.scope.cmp(right.scope));
-        let mut incomplete_scopes = scopes
-            .iter()
-            .filter(|scope| scope.outcome != ScopeOutcome::Complete);
-        for explanation in &explanations {
-            let Some(scope) = incomplete_scopes.next() else {
-                return Err(ViewError::ScopeExplanationCountMismatch);
-            };
-            if scope.scope != explanation.scope
-                || scope.outcome != explanation.outcome
-                || scope.evidence_source != explanation.evidence_source
-            {
-                return Err(ViewError::ScopeExplanationCountMismatch);
-            }
-        }
-        if incomplete_scopes.next().is_some() {
-            return Err(ViewError::ScopeExplanationCountMismatch);
-        }
-        let mut links = crate::try_vec_exact(source_links.len(), ViewError::Allocation)?;
-        links.extend(
-            source_links
-                .iter()
-                .map(|(key, evidence_source)| SourceLink {
-                    key,
-                    evidence_source,
-                }),
-        );
-        links.sort_unstable_by(|left, right| {
-            left.evidence_source
-                .cmp(right.evidence_source)
-                .then_with(|| left.key.id.as_str().cmp(right.key.id.as_str()))
-                .then_with(|| left.key.cmp(right.key))
-        });
-        links.dedup_by(|left, right| {
-            left.key == right.key && left.evidence_source == right.evidence_source
-        });
-        let mut bindings = crate::try_vec_exact(finding_resources.len(), ViewError::Allocation)?;
-        bindings.extend(finding_resources.iter().copied());
-        bindings.sort_unstable_by_key(|binding| binding.finding.stable_id());
+        Ok(inner_existing_index)
+    }
 
-        let mut ranked = crate::try_vec_exact(findings.len(), ViewError::Allocation)?;
-        for finding in findings.iter().copied() {
-            let resource = finding_resource_binding(
-                &bindings,
-                &coverage,
-                &links,
-                finding,
-                status == SectionStatus::Complete,
-            )?;
-            ranked.push(FindingView {
-                finding,
-                resource,
-                rank: u32::from(finding.envelope().coverage_rank()),
-            });
-        }
-        ranked.sort_unstable_by(compare_findings);
-        for (index, finding) in ranked.iter_mut().enumerate() {
-            let rank = index
-                .checked_add(1)
-                .and_then(|rank| u32::try_from(rank).ok())
-                .ok_or(ViewError::TooManyFindings)?;
-            finding.rank = rank;
-        }
-
-        explanations.sort_unstable_by(|left, right| {
-            scope_outcome_index(left.outcome)
-                .cmp(&scope_outcome_index(right.outcome))
-                .then_with(|| left.evidence_source.cmp(right.evidence_source))
-                .then_with(|| left.scope.cmp(right.scope))
-                .then_with(|| left.explanation.cmp(right.explanation))
-        });
-        let mut section = SectionView {
-            id,
-            status,
-            findings: ranked,
-            eligible_resources,
-            default_resources,
-            unknown_resources: coverage_counts.unknown,
-            expected_scopes,
-            complete_scopes,
-            partial_scopes,
-            unavailable_scopes,
-            unknown_scopes,
-            source_links: links,
-            scope_outcomes: scopes,
-            resource_coverage: coverage,
-            scope_explanations: explanations,
-            evidence_complete: false,
-            observed_at_ms,
-        };
-        section.evidence_complete = section_evidence_complete(&section)?;
-        if status == SectionStatus::Complete && !section.is_green() {
-            return Err(ViewError::InvalidStatus);
-        }
-        if let Ok(index) = inner_existing_index {
+    fn store_section(
+        &mut self,
+        existing_index: Result<usize, usize>,
+        section: SectionView<'a>,
+    ) -> Result<(), ViewError> {
+        if let Ok(index) = existing_index {
             let previous = std::mem::replace(
                 self.sections
                     .get_mut(index)
@@ -851,7 +615,6 @@ impl<'a> ViewBuilder<'a> {
             self.sections
                 .sort_unstable_by(|left, right| left.id.cmp(right.id));
         }
-        self.remove_rejected_section(id);
         Ok(())
     }
 
@@ -866,6 +629,378 @@ impl<'a> ViewBuilder<'a> {
             compute_finance_attribution: self.compute_finance_attribution,
         }
     }
+}
+
+fn build_section_view<'a>(
+    input: SectionInput<'a, '_>,
+    finding_resources: &[FindingResourceBinding<'a>],
+    prepared: PreparedCoverage<'a>,
+) -> Result<SectionView<'a>, ViewError> {
+    let SectionInput {
+        id,
+        status,
+        findings,
+        eligible_resources,
+        default_resources,
+        expected_scopes,
+        scope_explanations,
+        source_links,
+        observed_at_ms,
+        ..
+    } = input;
+    let PreparedCoverage {
+        scopes,
+        coverage,
+        outcome_counts,
+        coverage_counts,
+    } = prepared;
+    let mut explanations =
+        prepare_explanations(scope_explanations, &scopes, outcome_counts.incomplete)?;
+    let links = prepare_source_links(source_links)?;
+    let ranked = rank_findings(
+        findings,
+        finding_resources,
+        &coverage,
+        &links,
+        status == SectionStatus::Complete,
+    )?;
+    explanations.sort_unstable_by(|left, right| {
+        scope_outcome_index(left.outcome)
+            .cmp(&scope_outcome_index(right.outcome))
+            .then_with(|| left.evidence_source.cmp(right.evidence_source))
+            .then_with(|| left.scope.cmp(right.scope))
+            .then_with(|| left.explanation.cmp(right.explanation))
+    });
+    let mut section = SectionView {
+        id,
+        status,
+        findings: ranked,
+        eligible_resources,
+        default_resources,
+        unknown_resources: coverage_counts.unknown,
+        expected_scopes,
+        complete_scopes: outcome_counts.complete,
+        partial_scopes: outcome_counts.partial,
+        unavailable_scopes: outcome_counts.unavailable,
+        unknown_scopes: outcome_counts.unknown,
+        source_links: links,
+        scope_outcomes: scopes,
+        resource_coverage: coverage,
+        scope_explanations: explanations,
+        evidence_complete: false,
+        observed_at_ms,
+    };
+    section.evidence_complete = section_evidence_complete(&section)?;
+    if status == SectionStatus::Complete && !section.is_green() {
+        return Err(ViewError::InvalidStatus);
+    }
+    Ok(section)
+}
+
+struct PreparedCoverage<'a> {
+    scopes: Vec<ScopeOutcomeEvidence<'a>>,
+    coverage: Vec<ResourceCoverageEvidence<'a>>,
+    outcome_counts: ScopeOutcomeCounts,
+    coverage_counts: ResourceCoverageCounts,
+}
+
+fn validate_section_input(
+    input: &SectionInput<'_, '_>,
+    finding_resources_len: usize,
+) -> Result<(), ViewError> {
+    if input.scope_outcomes.len() > MAX_SCOPE_OUTCOMES {
+        return Err(ViewError::TooManyScopeOutcomes);
+    }
+    if input.findings.len() > MAX_FINDINGS || finding_resources_len > MAX_FINDINGS {
+        return Err(ViewError::TooManyFindings);
+    }
+    if input.source_links.len() > MAX_SOURCE_LINKS {
+        return Err(ViewError::TooManySourceLinks);
+    }
+    if input.resource_coverage.len() > MAX_RESOURCE_COVERAGE {
+        return Err(ViewError::TooManyResourceCoverage);
+    }
+    if input.scope_explanations.len() > MAX_SCOPE_OUTCOMES {
+        return Err(ViewError::TooManyScopeExplanations);
+    }
+    validate_explanation_text(input.scope_explanations)?;
+    validate_evidence_sources(input)
+}
+
+fn validate_explanation_text(explanations: &[ScopeExplanation<'_>]) -> Result<(), ViewError> {
+    if explanations.iter().any(|explanation| {
+        explanation.explanation.is_empty()
+            || explanation.explanation.len() > MAX_SCOPE_EXPLANATION_BYTES
+    }) {
+        return Err(ViewError::InvalidScopeExplanation);
+    }
+    Ok(())
+}
+
+fn validate_evidence_sources(input: &SectionInput<'_, '_>) -> Result<(), ViewError> {
+    if input
+        .source_links
+        .iter()
+        .any(|(_, source)| source.is_empty() || source.len() > MAX_SOURCE_LINK_BYTES)
+        || input.scope_outcomes.iter().any(|scope| {
+            scope.evidence_source.is_empty() || scope.evidence_source.len() > MAX_SOURCE_LINK_BYTES
+        })
+        || input.resource_coverage.iter().any(|resource| {
+            resource.evidence_source.is_empty()
+                || resource.evidence_source.len() > MAX_SOURCE_LINK_BYTES
+        })
+        || input.scope_explanations.iter().any(|explanation| {
+            explanation.evidence_source.is_empty()
+                || explanation.evidence_source.len() > MAX_SOURCE_LINK_BYTES
+        })
+    {
+        return Err(ViewError::InvalidSourceLink);
+    }
+    Ok(())
+}
+
+fn prepare_coverage<'a>(input: &SectionInput<'a, '_>) -> Result<PreparedCoverage<'a>, ViewError> {
+    let mut scopes = crate::try_vec_exact(input.scope_outcomes.len(), ViewError::Allocation)?;
+    scopes.extend(input.scope_outcomes.iter().copied());
+    scopes.sort_unstable_by(|left, right| left.scope.cmp(right.scope));
+    if scopes.array_windows::<2>().any(|[a, b]| a.scope == b.scope) {
+        return Err(ViewError::InvalidDenominator);
+    }
+    let outcome_counts = count_outcomes(&scopes)?;
+    let mut coverage = crate::try_vec_exact(input.resource_coverage.len(), ViewError::Allocation)?;
+    coverage.extend(input.resource_coverage.iter().copied());
+    coverage.sort_unstable_by(|left, right| left.resource.cmp(right.resource));
+    if coverage
+        .array_windows::<2>()
+        .any(|[a, b]| a.resource == b.resource)
+    {
+        return Err(ViewError::DuplicateResourceCoverage);
+    }
+    validate_scope_parents(&scopes, &coverage)?;
+    let coverage_counts = count_resource_coverage(&coverage)?;
+    Ok(PreparedCoverage {
+        scopes,
+        coverage,
+        outcome_counts,
+        coverage_counts,
+    })
+}
+
+fn validate_scope_parents(
+    scopes: &[ScopeOutcomeEvidence<'_>],
+    coverage: &[ResourceCoverageEvidence<'_>],
+) -> Result<(), ViewError> {
+    if scopes.iter().any(|scope| {
+        scope.scope.parent().is_some_and(|parent| {
+            coverage
+                .binary_search_by(|item| item.resource.cmp(parent))
+                .is_err()
+        })
+    }) {
+        return Err(ViewError::MissingResourceCoverage);
+    }
+    Ok(())
+}
+
+fn validate_denominators(
+    input: &SectionInput<'_, '_>,
+    prepared: &PreparedCoverage<'_>,
+) -> Result<(), ViewError> {
+    let (eligible, observed) = input.eligible_resources.counts();
+    let (default_count, observed_defaults) = input.default_resources.counts();
+    let population_not_collected = prepared.coverage.is_empty()
+        && eligible.is_none()
+        && default_count.is_none()
+        && matches!(input.expected_scopes, ScopeDenominator::Known { expected } if expected > 0)
+        && prepared
+            .scopes
+            .iter()
+            .any(|scope| scope.outcome == ScopeOutcome::Unobserved);
+    validate_declared_coverage(input, prepared, population_not_collected)?;
+    let actual_expected = match input.expected_scopes {
+        ScopeDenominator::Known { expected } => {
+            if usize::try_from(expected).ok() != Some(input.scope_outcomes.len()) {
+                return Err(ViewError::InvalidDenominator);
+            }
+            Some(expected)
+        }
+        ScopeDenominator::Unknown => None,
+    };
+    let eligible_counts = counted_denominator(eligible, observed);
+    let default_counts = counted_denominator(default_count, observed_defaults);
+    let scope_counts = (
+        actual_expected.is_some(),
+        actual_expected.unwrap_or(0),
+        prepared.outcome_counts.complete,
+        prepared.outcome_counts.unknown,
+    );
+    if !decision::coverage_counts_valid(eligible_counts, default_counts, scope_counts) {
+        return Err(ViewError::InvalidDenominator);
+    }
+    Ok(())
+}
+
+fn validate_declared_coverage(
+    input: &SectionInput<'_, '_>,
+    prepared: &PreparedCoverage<'_>,
+    population_not_collected: bool,
+) -> Result<(), ViewError> {
+    let (eligible, observed) = input.eligible_resources.counts();
+    let (default_count, observed_defaults) = input.default_resources.counts();
+    if prepared.coverage_counts.unknown == 0 {
+        if !population_not_collected
+            && ((eligible, observed)
+                != (
+                    Some(prepared.coverage_counts.eligible),
+                    Some(prepared.coverage_counts.observed_eligible),
+                )
+                || (default_count, observed_defaults)
+                    != (
+                        Some(prepared.coverage_counts.defaults),
+                        Some(prepared.coverage_counts.observed_defaults),
+                    ))
+        {
+            return Err(ViewError::InvalidDenominator);
+        }
+    } else if eligible.is_some() || default_count.is_some() {
+        return Err(ViewError::InvalidDenominator);
+    }
+    if observed.is_some_and(|value| eligible.is_some_and(|total| value > total))
+        || observed_defaults.is_some_and(|value| default_count.is_some_and(|total| value > total))
+    {
+        return Err(ViewError::InvalidDenominator);
+    }
+    Ok(())
+}
+
+fn validate_section_status(
+    input: &SectionInput<'_, '_>,
+    prepared: &PreparedCoverage<'_>,
+) -> Result<(), ViewError> {
+    let (eligible, observed) = input.eligible_resources.counts();
+    let (default_count, observed_defaults) = input.default_resources.counts();
+    let actual_expected = input.expected_scopes.count();
+    let eligible_counts = counted_denominator(eligible, observed);
+    let default_counts = counted_denominator(default_count, observed_defaults);
+    let scope_counts = (
+        actual_expected.is_some(),
+        actual_expected.unwrap_or(0),
+        prepared.outcome_counts.complete,
+        prepared.outcome_counts.unknown,
+    );
+    let evidence_complete = prepared.coverage_counts.unknown == 0
+        && prepared
+            .scopes
+            .iter()
+            .all(|scope| outcome_is_complete(scope_outcome_class(scope.outcome)))
+        && input
+            .findings
+            .iter()
+            .copied()
+            .all(finding_evidence_complete);
+    if !decision::section_admissible(
+        input.status,
+        eligible_counts,
+        default_counts,
+        scope_counts,
+        evidence_complete,
+    ) {
+        return Err(ViewError::InvalidStatus);
+    }
+    if input.status == SectionStatus::Complete
+        && prepared.scopes.is_empty()
+        && prepared.coverage.is_empty()
+        && input.findings.is_empty()
+    {
+        return Err(ViewError::InvalidStatus);
+    }
+    Ok(())
+}
+
+fn prepare_explanations<'a>(
+    scope_explanations: &[ScopeExplanation<'a>],
+    scopes: &[ScopeOutcomeEvidence<'a>],
+    incomplete: usize,
+) -> Result<Vec<ScopeExplanation<'a>>, ViewError> {
+    if scope_explanations.len() != incomplete {
+        return Err(ViewError::ScopeExplanationCountMismatch);
+    }
+    let mut explanations = crate::try_vec_exact(scope_explanations.len(), ViewError::Allocation)?;
+    explanations.extend(scope_explanations.iter().copied());
+    explanations.sort_unstable_by(|left, right| left.scope.cmp(right.scope));
+    let mut incomplete_scopes = scopes
+        .iter()
+        .filter(|scope| scope.outcome != ScopeOutcome::Complete);
+    for explanation in &explanations {
+        let Some(scope) = incomplete_scopes.next() else {
+            return Err(ViewError::ScopeExplanationCountMismatch);
+        };
+        if scope.scope != explanation.scope
+            || scope.outcome != explanation.outcome
+            || scope.evidence_source != explanation.evidence_source
+        {
+            return Err(ViewError::ScopeExplanationCountMismatch);
+        }
+    }
+    if incomplete_scopes.next().is_some() {
+        return Err(ViewError::ScopeExplanationCountMismatch);
+    }
+    Ok(explanations)
+}
+
+fn prepare_source_links<'a>(
+    source_links: &[(&'a ResourceKey, &'a [u8])],
+) -> Result<Vec<SourceLink<'a>>, ViewError> {
+    let mut links = crate::try_vec_exact(source_links.len(), ViewError::Allocation)?;
+    links.extend(
+        source_links
+            .iter()
+            .map(|(key, evidence_source)| SourceLink {
+                key,
+                evidence_source,
+            }),
+    );
+    links.sort_unstable_by(|left, right| {
+        left.evidence_source
+            .cmp(right.evidence_source)
+            .then_with(|| left.key.id.as_str().cmp(right.key.id.as_str()))
+            .then_with(|| left.key.cmp(right.key))
+    });
+    links.dedup_by(|left, right| {
+        left.key == right.key && left.evidence_source == right.evidence_source
+    });
+    Ok(links)
+}
+
+fn rank_findings<'a>(
+    findings: &[&'a Finding],
+    finding_resources: &[FindingResourceBinding<'a>],
+    coverage: &[ResourceCoverageEvidence<'a>],
+    links: &[SourceLink<'a>],
+    require_observed: bool,
+) -> Result<Vec<FindingView<'a>>, ViewError> {
+    let mut bindings = crate::try_vec_exact(finding_resources.len(), ViewError::Allocation)?;
+    bindings.extend(finding_resources.iter().copied());
+    bindings.sort_unstable_by_key(|binding| binding.finding.stable_id());
+    let mut ranked = crate::try_vec_exact(findings.len(), ViewError::Allocation)?;
+    for finding in findings.iter().copied() {
+        let resource =
+            finding_resource_binding(&bindings, coverage, links, finding, require_observed)?;
+        ranked.push(FindingView {
+            finding,
+            resource,
+            rank: u32::from(finding.envelope().coverage_rank()),
+        });
+    }
+    ranked.sort_unstable_by(compare_findings);
+    for (index, finding) in ranked.iter_mut().enumerate() {
+        let rank = index
+            .checked_add(1)
+            .and_then(|rank| u32::try_from(rank).ok())
+            .ok_or(ViewError::TooManyFindings)?;
+        finding.rank = rank;
+    }
+    Ok(ranked)
 }
 
 fn finding_evidence_complete(finding: &Finding) -> bool {
@@ -919,14 +1054,26 @@ fn section_evidence_complete(section: &SectionView<'_>) -> Result<bool, ViewErro
         .findings
         .iter()
         .all(|finding| finding_evidence_complete(finding.finding));
-    Ok(decision::evidence_projection_complete(
-        section.unknown_resources == 0,
+    Ok(decision::evidence_projection_complete(EvidenceProjection {
+        coverage_known: section.unknown_resources == 0,
         scope_outcomes_complete,
-        findings_complete,
+        finding_evidence_complete: findings_complete,
         scope_sources_linked,
         resource_sources_linked,
         finding_sources_linked,
-    ))
+    }))
+}
+
+fn counted_denominator(total: Option<u32>, observed: Option<u32>) -> (bool, u32, u32) {
+    let mut counted = (false, 0, 0);
+    if let Some(declared) = total {
+        counted.0 = true;
+        counted.1 = declared;
+    }
+    if let Some(seen) = observed {
+        counted.2 = seen;
+    }
+    counted
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -1002,45 +1149,8 @@ fn finding_resource_binding<'a>(
     finding: &Finding,
     require_observed: bool,
 ) -> Result<&'a ResourceKey, ViewError> {
-    let stable_id = finding.stable_id();
-    let index = bindings.partition_point(|binding| binding.finding.stable_id() < stable_id);
-    let mut matching = bindings
-        .get(index..)
-        .unwrap_or_default()
-        .iter()
-        .take_while(|binding| binding.finding.stable_id() == stable_id)
-        .filter(|binding| binding.finding == finding);
+    let resource = select_finding_resource(bindings, links, finding)?;
     let source = finding.evidence_source();
-    let resource = if let Some(binding) = matching.next() {
-        if binding.resource.id.as_str().as_bytes() != finding.subject_key()
-            || matching.any(|other| other.resource != binding.resource)
-        {
-            return Err(ViewError::FindingWithoutEvidence);
-        }
-        binding.resource
-    } else {
-        let next_index = links.partition_point(|link| {
-            link.evidence_source
-                .cmp(source)
-                .then_with(|| link.key.id.as_str().as_bytes().cmp(finding.subject_key()))
-                .is_lt()
-        });
-        let mut matching_links = links
-            .get(next_index..)
-            .unwrap_or_default()
-            .iter()
-            .take_while(|link| {
-                link.evidence_source == source
-                    && link.key.id.as_str().as_bytes() == finding.subject_key()
-            });
-        let Some(link) = matching_links.next() else {
-            return Err(ViewError::FindingWithoutEvidence);
-        };
-        if matching_links.next().is_some() {
-            return Err(ViewError::FindingWithoutEvidence);
-        }
-        link.key
-    };
     let scope = finding.envelope().context().scope();
     let (scope_is_known, scope_bytes): (bool, &[u8]) = match &scope {
         ResourceScope::Known(known_scope) => (true, known_scope.as_bytes()),
@@ -1076,6 +1186,52 @@ fn finding_resource_binding<'a>(
     } else {
         Err(ViewError::FindingWithoutEvidence)
     }
+}
+
+fn select_finding_resource<'a>(
+    bindings: &[FindingResourceBinding<'a>],
+    links: &[SourceLink<'a>],
+    finding: &Finding,
+) -> Result<&'a ResourceKey, ViewError> {
+    let stable_id = finding.stable_id();
+    let index = bindings.partition_point(|binding| binding.finding.stable_id() < stable_id);
+    let remaining_bindings: &[FindingResourceBinding<'a>] = match bindings.get(index..) {
+        Some(remaining) => remaining,
+        None => &[],
+    };
+    let mut matching = remaining_bindings
+        .iter()
+        .take_while(|binding| binding.finding.stable_id() == stable_id)
+        .filter(|binding| binding.finding == finding);
+    let source = finding.evidence_source();
+    if let Some(binding) = matching.next() {
+        if binding.resource.id.as_str().as_bytes() != finding.subject_key()
+            || matching.any(|other| other.resource != binding.resource)
+        {
+            return Err(ViewError::FindingWithoutEvidence);
+        }
+        return Ok(binding.resource);
+    }
+    let next_index = links.partition_point(|link| {
+        link.evidence_source
+            .cmp(source)
+            .then_with(|| link.key.id.as_str().as_bytes().cmp(finding.subject_key()))
+            .is_lt()
+    });
+    let remaining_links: &[SourceLink<'a>] = match links.get(next_index..) {
+        Some(remaining) => remaining,
+        None => &[],
+    };
+    let mut matching_links = remaining_links.iter().take_while(|link| {
+        link.evidence_source == source && link.key.id.as_str().as_bytes() == finding.subject_key()
+    });
+    let Some(link) = matching_links.next() else {
+        return Err(ViewError::FindingWithoutEvidence);
+    };
+    if matching_links.next().is_some() {
+        return Err(ViewError::FindingWithoutEvidence);
+    }
+    Ok(link.key)
 }
 
 pub(crate) fn finding_context_matches_resource_account(

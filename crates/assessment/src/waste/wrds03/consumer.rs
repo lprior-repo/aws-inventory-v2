@@ -35,7 +35,7 @@ pub enum RdsPricingError {
 
 impl RdsEvidence {
     #[must_use]
-    pub fn evidence_reference(self, check: CheckId, resource: &ResourceKey) -> EvidenceReference {
+    pub fn evidence_reference(&self, check: CheckId, resource: &ResourceKey) -> EvidenceReference {
         let mut hash =
             blake3::Hasher::new_derive_key("aws-inventory-v2 RDS measurement observation v1");
         hash.update(&resource.digest().as_bytes()[..]);
@@ -47,11 +47,11 @@ impl RdsEvidence {
             super::EligibleKind::RdsProxy => 0,
             super::EligibleKind::AuroraCluster => 1,
         }]);
-        hash_option_i128(&mut hash, self.proxy_capacity_units.as_ref());
-        hash_option_i128(&mut hash, self.observed_needed_capacity_units.as_ref());
-        hash_option_i128(&mut hash, self.proxy_p95_connections.as_ref());
-        hash_option_i128(&mut hash, self.connection_count.as_ref());
-        hash_option_i128(&mut hash, self.query_count_per_day.as_ref());
+        hash_option_i128(&mut hash, &self.proxy_capacity_units);
+        hash_option_i128(&mut hash, &self.observed_needed_capacity_units);
+        hash_option_i128(&mut hash, &self.proxy_p95_connections);
+        hash_option_i128(&mut hash, &self.connection_count);
+        hash_option_i128(&mut hash, &self.query_count_per_day);
         match self.cluster_running {
             None => hash.update(&[0]),
             Some(running) => hash.update(&[1, u8::from(running)]),
@@ -60,8 +60,8 @@ impl RdsEvidence {
             None => hash.update(&[0]),
             Some(standby) => hash.update(&[1, u8::from(standby)]),
         };
-        hash_option_i128(&mut hash, self.lookback_hours.as_ref());
-        hash_option_i128(&mut hash, self.backup_retention_days.as_ref());
+        hash_option_i128(&mut hash, &self.lookback_hours);
+        hash_option_i128(&mut hash, &self.backup_retention_days);
         match self.deletion_protection {
             None => hash.update(&[0]),
             Some(value) => hash.update(&[1, u8::from(value)]),
@@ -70,7 +70,7 @@ impl RdsEvidence {
     }
 }
 
-fn hash_option_i128(hash: &mut blake3::Hasher, value: Option<&i128>) {
+fn hash_option_i128(hash: &mut blake3::Hasher, value: &Option<i128>) {
     match value {
         None => hash.update(&[0]),
         Some(present_value) => {
@@ -90,25 +90,25 @@ impl RdsInput {
 
     pub fn with_managed_db_price(
         mut self,
-        price: crate::prices::p07::ManagedDbPrice<'_>,
-        finding: FindingView<'_>,
+        price: &crate::prices::p07::ManagedDbPrice<'_>,
+        finding: &FindingView<'_>,
     ) -> Result<Self, RdsPricingError> {
-        if !self.observation_matches_finding(&finding) {
+        if !self.observation_matches_finding(finding) {
             return Err(RdsPricingError::InvalidFinding);
         }
-        self.cost = cost_from_managed_db_price(self.check, &self.binding, &price, &finding)?;
+        self.cost = cost_from_managed_db_price(self.check, &self.binding, price, finding)?;
         Ok(self)
     }
 
     pub fn with_proxy_item_price(
         mut self,
-        price: crate::prices::quote::PricedItemRate<'_, '_>,
-        finding: FindingView<'_>,
+        price: &crate::prices::quote::PricedItemRate<'_, '_>,
+        finding: &FindingView<'_>,
     ) -> Result<Self, RdsPricingError> {
-        if !self.observation_matches_finding(&finding) {
+        if !self.observation_matches_finding(finding) {
             return Err(RdsPricingError::InvalidFinding);
         }
-        self.cost = cost_from_proxy_item_price(self.check, &self.binding, &price, &finding)?;
+        self.cost = cost_from_proxy_item_price(self.check, &self.binding, price, finding)?;
         Ok(self)
     }
 }
@@ -269,8 +269,8 @@ fn pricing_binding_matches(cost: &ComponentCost, result: &RdsResult) -> bool {
         && binding.source_date.year() >= 1970
         && binding.source_sha256 != [0; 32]
         && binding.sku_digest != [0; 32]
-        && binding.usd_micros_per_month == cost.usd_micros_per_month.unwrap_or(-1)
-        && binding.scaled_units_per_month == cost.scaled_units_per_month.unwrap_or(-1)
+        && cost.usd_micros_per_month == Some(binding.usd_micros_per_month)
+        && cost.scaled_units_per_month == Some(binding.scaled_units_per_month)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -514,12 +514,15 @@ pub fn assess_rds(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> RdsAssessme
     let mut overflowed = false;
     for item in &items {
         if let Classification::Priced { monthly_savings } = item.classification {
+            if overflowed {
+                continue;
+            }
             match priced_total_monthly_savings.checked_add(monthly_savings) {
-                Some(total) if !overflowed => {
+                Some(total) => {
                     priced_total_monthly_savings = total;
                     publication.push(item.clone());
                 }
-                _ => overflowed = true,
+                None => overflowed = true,
             }
         }
     }

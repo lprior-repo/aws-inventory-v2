@@ -23,14 +23,15 @@ pub(super) fn walk_transition_code(
     application_match: bool,
 ) -> u8 {
     if !complete {
-        2u8
-    } else if !new_target {
-        1u8
-    } else if needs_application && !application_match {
-        2u8
-    } else {
-        0u8
+        return 2u8;
     }
+    if !new_target {
+        return 1u8;
+    }
+    if needs_application && !application_match {
+        return 2u8;
+    }
+    0u8
 }
 
 #[cfg_attr(flux, flux::sig(fn(shared: bool, opt_in: bool) -> bool[!shared || opt_in]))]

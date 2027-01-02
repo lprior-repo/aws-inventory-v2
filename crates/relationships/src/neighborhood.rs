@@ -87,7 +87,7 @@ impl<'a> Neighborhood<'a> {
         neighbors.sort_by_key(|node| {
             (
                 node.service != center.service,
-                Reverse(related.get(node.kind.as_str()).copied().unwrap_or_default()),
+                Reverse(related.get(node.kind.as_str()).copied().unwrap_or(0)),
                 &node.kind,
             )
         });

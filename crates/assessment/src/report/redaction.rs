@@ -252,16 +252,28 @@ record! {
     }
 }
 
+struct ShareSafeReportInput<'a> {
+    json: String,
+    applied: AppliedRedactions,
+    safe_view: Value,
+    cost_consent: bool,
+    owner_bindings: Vec<Vec<OwnerBinding>>,
+    finding_bindings: Vec<FindingView<'a>>,
+    unique_finding_bindings: Vec<bool>,
+}
+
 impl<'a> ShareSafeReport<'a> {
-    new_from_fields!((
-        json: String,
-        applied: AppliedRedactions,
-        safe_view: Value,
-        cost_consent: bool,
-        owner_bindings: Vec<Vec<OwnerBinding>>,
-        finding_bindings: Vec<FindingView<'a>>,
-        unique_finding_bindings: Vec<bool>,
-    ));
+    fn new(input: ShareSafeReportInput<'a>) -> Self {
+        Self {
+            json: input.json,
+            applied: input.applied,
+            safe_view: input.safe_view,
+            cost_consent: input.cost_consent,
+            owner_bindings: input.owner_bindings,
+            finding_bindings: input.finding_bindings,
+            unique_finding_bindings: input.unique_finding_bindings,
+        }
+    }
 
     #[must_use]
     pub fn json(&self) -> &str {
@@ -456,8 +468,8 @@ fn unique_finding_bindings(bindings: &[FindingView<'_>]) -> Result<Vec<bool>, Re
                 None
             }
         };
-        if let Some(previous) = previous {
-            mark_repeated(&mut unique, previous, ordinal)?;
+        if let Some(first_ordinal) = previous {
+            mark_repeated(&mut unique, first_ordinal, ordinal)?;
         }
     }
     Ok(unique)
@@ -679,15 +691,15 @@ fn share_view_inner<'a>(
         return Err(RedactionError::ReportTooLarge);
     }
     verify_no_configured_values(&value, &tracker.matcher)?;
-    Ok(ShareSafeReport::new(
+    Ok(ShareSafeReport::new(ShareSafeReportInput {
         json,
-        tracker.applied(),
-        value,
-        policy.cost_consent,
+        applied: tracker.applied(),
+        safe_view: value,
+        cost_consent: policy.cost_consent,
         owner_bindings,
         finding_bindings,
         unique_finding_bindings,
-    ))
+    }))
 }
 
 fn verify_no_configured_values(

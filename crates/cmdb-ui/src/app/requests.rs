@@ -19,20 +19,26 @@ impl App {
         else {
             return;
         };
-        let result = self.worker.as_ref().map_or_else(
-            || Err("inventory worker is not running".to_owned()),
-            |worker| worker.load_more(filter.clone()),
-        );
+        let result = self.load_more(&filter);
         if let Err(error) = result {
-            let accepted = self
-                .table(cx)
-                .borrow_mut::<ResourceTable>()
-                .is_some_and(|mut table| {
-                    table.apply_more(cx, &filter, Vec::new(), false, Some(error))
-                });
-            if accepted {
-                self.sync_inventory_panels(cx);
-            }
+            self.apply_more_error(cx, &filter, error);
+        }
+    }
+
+    fn load_more(&self, filter: &Filter) -> Result<(), String> {
+        self.worker.as_ref().map_or_else(
+            || Err("inventory worker is not running".to_owned()),
+            |worker| worker.load_more(filter.clone()).map_err(String::from),
+        )
+    }
+
+    fn apply_more_error(&mut self, cx: &mut Cx, filter: &Filter, error: String) {
+        let accepted = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .is_some_and(|mut table| table.apply_more(cx, filter, Vec::new(), false, Some(error)));
+        if accepted {
+            self.sync_inventory_panels(cx);
         }
     }
 
@@ -45,16 +51,7 @@ impl App {
         if self.retry_worker || self.worker.as_ref().is_none_or(DataWorker::is_closed) {
             self.start_worker(cx);
         }
-        let result = self.worker.as_ref().map_or_else(
-            || Err("inventory worker is not running".to_owned()),
-            |worker| {
-                if crate::data::deployed_only() && !self.estate_reload_pending {
-                    worker.filter_rows(filter.clone())
-                } else {
-                    worker.refresh(filter.clone())
-                }
-            },
-        );
+        let result = self.dispatch_filter(&filter);
         if result.is_err() {
             self.retry_worker = self.worker.as_ref().is_none_or(DataWorker::is_closed);
         }
@@ -77,6 +74,19 @@ impl App {
         self.sync_inventory_panels(cx);
         self.refresh(cx);
         true
+    }
+
+    fn dispatch_filter(&self, filter: &Filter) -> Result<(), String> {
+        self.worker.as_ref().map_or_else(
+            || Err("inventory worker is not running".to_owned()),
+            |worker| {
+                if crate::data::deployed_only() && !self.estate_reload_pending {
+                    worker.filter_rows(filter.clone()).map_err(String::from)
+                } else {
+                    worker.refresh(filter.clone()).map_err(String::from)
+                }
+            },
+        )
     }
 
     fn finish_accepted_filter(&mut self, cx: &mut Cx, previous: Option<&Filter>, filter: &Filter) {
@@ -194,7 +204,7 @@ impl App {
         };
         self.worker.as_ref().map_or_else(
             || Err("inventory worker is not running".to_owned()),
-            |worker| worker.expand_wired(request, wiring),
+            |worker| worker.expand_wired(request, wiring).map_err(String::from),
         )
     }
     pub(super) fn request_expansion(&mut self, cx: &mut Cx) {

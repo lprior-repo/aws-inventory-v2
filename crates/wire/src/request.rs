@@ -236,7 +236,7 @@ fn bucket_path(base: &str, bucket: &str) -> Result<String, EncodeError> {
         }
         .into());
     }
-    let inner_base = base.strip_suffix('/').unwrap_or(base);
+    let inner_base = base.strip_suffix('/').map_or(base, |base| base);
     Ok(format!("{inner_base}/{}", rest::strict(bucket)))
 }
 
@@ -257,7 +257,7 @@ fn uri(
     let base = endpoint.parse::<Uri>().map_err(|_| unusable())?;
     let authority = base.authority().ok_or_else(unusable)?;
     base.scheme().ok_or_else(unusable)?;
-    let sdk_id = service.sdk_id.as_deref().unwrap_or_default();
+    let sdk_id = service.sdk_id.as_deref().map_or("", |id| id);
     let regional_control = sdk_id == S3_CONTROL
         && (operation.name.as_ref() == "ListAccessPointsForDirectoryBuckets"
             || (operation.name.as_ref() == "ListRegionalBuckets"
@@ -324,7 +324,7 @@ fn path(base: &str, bucket: Option<&str>, target: String) -> Result<String, Enco
         None if base.is_empty() || base == "/" => return Ok(target),
         None => {
             let mut path = String::with_capacity(base.len().saturating_add(target.len()));
-            path.push_str(base.strip_suffix('/').unwrap_or(base));
+            path.push_str(base.strip_suffix('/').map_or(base, |base| base));
             path
         }
     };

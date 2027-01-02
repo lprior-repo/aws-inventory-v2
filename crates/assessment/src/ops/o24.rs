@@ -70,23 +70,28 @@ record! {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct SupportTierEvidence<'a> {
+    pub usage_type: &'a str,
+    pub source_id: &'a str,
+    pub item: SupportRateItem<'a>,
+}
+
 impl<'a> SupportTierWindow<'a> {
     pub fn new(
         tier: ExtendedSupportTier,
         start: PriceInstant,
         end: PriceInstant,
-        usage_type: &'a str,
-        source_id: &'a str,
-        item: SupportRateItem<'a>,
+        evidence: SupportTierEvidence<'a>,
     ) -> Result<Self, AssessmentInputError> {
         if start >= end {
             return Err(AssessmentInputError::InvalidInterval);
         }
-        validate_provenance(source_id)?;
-        if !matches!(item.dimensions.len(), 8 | 11) {
+        validate_provenance(evidence.source_id)?;
+        if !matches!(evidence.item.dimensions.len(), 8 | 11) {
             return Err(AssessmentInputError::ItemMismatch);
         }
-        let parsed = UsageType::parse(usage_type)?;
+        let parsed = UsageType::parse(evidence.usage_type)?;
         if parsed.tier != tier {
             return Err(AssessmentInputError::UsageTierMismatch);
         }
@@ -94,9 +99,9 @@ impl<'a> SupportTierWindow<'a> {
             tier,
             start,
             end,
-            usage_type,
-            source_id,
-            item,
+            usage_type: evidence.usage_type,
+            source_id: evidence.source_id,
+            item: evidence.item,
         })
     }
 }
@@ -128,29 +133,34 @@ pub struct SupportUsageSegment<'a> {
     source_id: &'a str,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct SupportUsageEvidence<'a> {
+    pub vcpu_hours: UsageQuantity,
+    pub tier_window: &'a SupportTierWindow<'a>,
+    pub source_id: &'a str,
+}
+
 impl<'a> SupportUsageSegment<'a> {
     pub fn new(
         deployment: &'a RdsDeployment<'a>,
         start: PriceInstant,
         end: PriceInstant,
-        vcpu_hours: UsageQuantity,
-        tier_window: &'a SupportTierWindow<'a>,
-        source_id: &'a str,
+        evidence: SupportUsageEvidence<'a>,
     ) -> Result<Self, AssessmentInputError> {
         if start >= end {
             return Err(AssessmentInputError::InvalidInterval);
         }
-        if vcpu_hours.unit() != Unit::VcpuHours {
+        if evidence.vcpu_hours.unit() != Unit::VcpuHours {
             return Err(AssessmentInputError::UnitMismatch);
         }
-        validate_provenance(source_id)?;
+        validate_provenance(evidence.source_id)?;
         Ok(Self {
             deployment,
             start,
             end,
-            vcpu_hours,
-            tier_window,
-            source_id,
+            vcpu_hours: evidence.vcpu_hours,
+            tier_window: evidence.tier_window,
+            source_id: evidence.source_id,
         })
     }
 }

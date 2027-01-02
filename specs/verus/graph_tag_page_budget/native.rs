@@ -1,4 +1,5 @@
 use futures_util::Stream;
+use std::io::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Waker};
 
@@ -63,21 +64,30 @@ fn run(needed: usize) {
     let mut pages = std::pin::pin!(tag_pages::pages(&mut source, &ResourceKey, 1));
     let mut cx = Context::from_waker(Waker::noop());
     let mut emitted = 0;
-    let outcome = loop {
-        match pages.as_mut().poll_next(&mut cx) {
+    let mut outcome = "ok";
+    while let Some(poll) = match pages.as_mut().poll_next(&mut cx) {
+        Poll::Ready(None) => None,
+        poll => Some(poll),
+    } {
+        match poll {
             Poll::Ready(Some(Ok(tags))) if tags.as_slice() == [emitted] => emitted += 1,
-            Poll::Ready(None) => break "ok",
             Poll::Ready(Some(Err(EntryError::Store(StoreError::Invalid(
                 "projection tag page bound exceeded",
-            ))))) => break "bound",
+            ))))) => {
+                outcome = "bound";
+                break;
+            }
             other => panic!("unexpected stream output: {other:?}"),
         }
         assert!(emitted <= needed, "unexpected extra yield");
-    };
-    println!(
+    }
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
         "{MAX_REBUILD_PAGES},{needed},{},{emitted},{outcome}",
         calls.load(Ordering::Relaxed)
-    );
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
 }
 
 fn main() {

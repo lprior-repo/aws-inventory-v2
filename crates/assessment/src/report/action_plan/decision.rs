@@ -35,16 +35,11 @@ pub enum DayWindow {
     verus_spec(code => ensures code == window_code_spec(day, has_urgency, has_day),)
 )]
 pub(crate) fn window_code(day: u16, has_urgency: bool, has_day: bool) -> u8 {
-    if !has_urgency || !has_day {
-        0
-    } else if day <= 30 {
-        1
-    } else if day <= 60 {
-        2
-    } else if day <= 90 {
-        3
-    } else {
-        0
+    match (has_urgency && has_day, day) {
+        (true, 0..=30) => 1,
+        (true, 31..=60) => 2,
+        (true, 61..=90) => 3,
+        _ => 0,
     }
 }
 

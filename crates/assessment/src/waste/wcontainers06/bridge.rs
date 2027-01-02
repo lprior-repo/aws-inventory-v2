@@ -59,7 +59,6 @@ pub fn containers_savings_report<'a>(
     view: &'a AssessmentView<'a>,
     safe_report: &ShareSafeReport<'_>,
 ) -> Result<ContainersSavingsReport, BatchProjectionError> {
-    use crate::waste::wcontainers06::{Classification, NotAssessedReason};
     let Some((items, _)) = assessment.total_state() else {
         return Ok(ContainersSavingsReport {
             csv: encode_savings_csv(view, safe_report, &[]).map_err(BatchProjectionError::Csv)?,
@@ -83,53 +82,13 @@ pub fn containers_savings_report<'a>(
         .try_reserve_exact(items.len())
         .map_err(|_| BatchProjectionError::Allocation)?;
     for item in items {
-        let Some(finding) = unique_finding_for_item(item, view) else {
-            continue;
-        };
-        match finding.finding().selected_context().scope() {
-            ResourceScope::Unknown => {
-                unknown_scope.push(UnknownScopeContainersFinding {
-                    check: item.check,
-                    subject_id: item.subject_id.clone(),
-                });
-                continue;
-            }
-            ResourceScope::Known(_)
-                if !scope_matches_resource(finding.finding(), finding.resource()) =>
-            {
-                continue;
-            }
-            ResourceScope::Known(_) => {}
-        }
-        if item.classification != Classification::NotAssessed(NotAssessedReason::MissingRate) {
-            continue;
-        }
-        let section_is_partial = view.sections().iter().any(|section| {
-            section.status() == crate::evidence::view::SectionStatus::Partial
-                && section
-                    .findings()
-                    .iter()
-                    .any(|candidate| candidate.stable_id() == finding.stable_id())
-        });
-        let envelope = finding.finding().envelope();
-        if !section_is_partial
-            || envelope.coverage_class() != CoverageClass::Fresh
-            || envelope.reason_code() != ReasonCode::None
-            || !matches!(
-                envelope.amount_basis(),
-                AmountBasis::Uncertain { usd_micros: 0 }
-            )
-        {
-            continue;
-        }
-        let recommendation =
-            SavingsRecommendationInput::new(finding, None, "USD", BillingPeriod::Monthly)
-                .map_err(BatchProjectionError::Price)?;
-        recommendations.push(recommendation);
-        unpriced.push(UnpricedContainersFinding {
-            check: item.check,
-            subject_id: item.subject_id.clone(),
-        });
+        project_container_item(
+            item,
+            view,
+            &mut recommendations,
+            &mut unpriced,
+            &mut unknown_scope,
+        )?;
     }
     let csv = encode_savings_csv(view, safe_report, &recommendations)
         .map_err(BatchProjectionError::Csv)?;
@@ -138,6 +97,64 @@ pub fn containers_savings_report<'a>(
         unpriced,
         unknown_scope,
     })
+}
+
+fn project_container_item<'a>(
+    item: &crate::waste::wcontainers06::ContainersResult,
+    view: &'a AssessmentView<'a>,
+    recommendations: &mut Vec<SavingsRecommendationInput<'a>>,
+    unpriced: &mut Vec<UnpricedContainersFinding>,
+    unknown_scope: &mut Vec<UnknownScopeContainersFinding>,
+) -> Result<(), BatchProjectionError> {
+    use crate::waste::wcontainers06::{Classification, NotAssessedReason};
+    let Some(finding) = unique_finding_for_item(item, view) else {
+        return Ok(());
+    };
+    match finding.finding().selected_context().scope() {
+        ResourceScope::Unknown => {
+            unknown_scope.push(UnknownScopeContainersFinding {
+                check: item.check,
+                subject_id: item.subject_id.clone(),
+            });
+            return Ok(());
+        }
+        ResourceScope::Known(_)
+            if !scope_matches_resource(finding.finding(), finding.resource()) =>
+        {
+            return Ok(());
+        }
+        ResourceScope::Known(_) => {}
+    }
+    if item.classification != Classification::NotAssessed(NotAssessedReason::MissingRate) {
+        return Ok(());
+    }
+    let section_is_partial = view.sections().iter().any(|section| {
+        section.status() == crate::evidence::view::SectionStatus::Partial
+            && section
+                .findings()
+                .iter()
+                .any(|candidate| candidate.stable_id() == finding.stable_id())
+    });
+    let envelope = finding.finding().envelope();
+    if !section_is_partial
+        || envelope.coverage_class() != CoverageClass::Fresh
+        || envelope.reason_code() != ReasonCode::None
+        || !matches!(
+            envelope.amount_basis(),
+            AmountBasis::Uncertain { usd_micros: 0 }
+        )
+    {
+        return Ok(());
+    }
+    let recommendation =
+        SavingsRecommendationInput::new(finding, None, "USD", BillingPeriod::Monthly)
+            .map_err(BatchProjectionError::Price)?;
+    recommendations.push(recommendation);
+    unpriced.push(UnpricedContainersFinding {
+        check: item.check,
+        subject_id: item.subject_id.clone(),
+    });
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

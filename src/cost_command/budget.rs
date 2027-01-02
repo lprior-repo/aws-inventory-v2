@@ -210,7 +210,10 @@ pub fn owned_row_bytes(row: &super::projection::OwnedRow) -> u64 {
         row.resource_id.as_deref(),
     ]
     .into_iter()
-    .map(|field| field.map_or(0_u64, |text| u64::try_from(text.len()).unwrap_or(u64::MAX)))
+    .map(|field| match field {
+        Some(text) => u64::try_from(text.len()).unwrap_or(u64::MAX),
+        None => 0,
+    })
     .fold(0_u64, |total, bytes| total.saturating_add(bytes));
     text.saturating_add(overhead)
 }

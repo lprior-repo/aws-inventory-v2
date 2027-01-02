@@ -202,7 +202,7 @@ fn value_has(value: &ValueRef<'_>, fields: &Registry, path: &[&str]) -> TestResu
     match *value {
         ValueRef::Map(inner) => map_has(inner, fields, path),
         ValueRef::List(list) => {
-            for element in list.iter()? {
+            for element in list.try_iter()? {
                 if value_has(&element?, fields, path)? {
                     return Ok(true);
                 }

@@ -9,6 +9,18 @@ use inventory_harness::postgres::{TestDatabase, admin_url};
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[test]
+fn bounded_record_visit_future_preserves_send_callbacks() {
+    fn require_send<F: Send>(future: F) -> F {
+        future
+    }
+    fn assert_send(snapshot: &mut Snapshot, bounds: &RecordVisitBounds) {
+        let _future =
+            require_send(snapshot.visit_records_bounded(1, bounds, |_| Ok::<(), StoreError>(())));
+    }
+    let _ = assert_send;
+}
+
+#[test]
 fn compact_row_budget_includes_identity_name_and_tag_utf8_bytes() -> TestResult {
     let key = resource_key(["111111111111", "us-east-1", "AWS::S3::Bucket", "bücket"])?;
     let tags = [ResourceTag {

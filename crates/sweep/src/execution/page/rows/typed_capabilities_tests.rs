@@ -130,7 +130,6 @@ fn given_synthetic_list_delimiter_collisions_when_raw_recipes_are_framed_then_co
 #[test]
 fn given_empty_mandatory_text_when_selected_or_request_id_is_built_then_rejection_precedes_length_framing()
 -> TestResult {
-    use inventory_core::catalog::runtime::{IdentityFieldPlan, IdentityPlan};
     let first = FieldId::new(1)?;
     let second = FieldId::new(2)?;
     let row = |parent: &str| {
@@ -141,40 +140,50 @@ fn given_empty_mandatory_text_when_selected_or_request_id_is_built_then_rejectio
     };
     let empty = row("")?;
     let valid = row("parent")?;
-    for request in [false, true] {
-        for multiple in [false, true] {
-            let operand = if request {
-                IdentityFieldPlan::Request(vec![first].into_boxed_slice())
-            } else {
-                IdentityFieldPlan::Selected(vec![first].into_boxed_slice())
-            };
-            let fields = if multiple {
-                vec![
-                    operand,
-                    IdentityFieldPlan::Selected(vec![second].into_boxed_slice()),
-                ]
-            } else {
-                vec![operand]
-            };
-            let identity = IdentityPlan::CorrelatedKey(fields.into_boxed_slice());
-            let discovery = DiscoveryContext::empty();
-            assert!(matches!(
-                record::resource_id_with_context(&empty, &identity, None, &discovery, &empty),
-                Err(SweepError::Operation(
-                    "modeled identity text operand is empty"
-                ))
-            ));
-            assert_eq!(
-                record::resource_id_with_context(&valid, &identity, None, &discovery, &valid)?
-                    .as_str(),
-                if multiple {
-                    "6:parent|5:child"
-                } else {
-                    "parent"
-                }
-            );
-        }
+    for (request, multiple) in [(false, false), (false, true), (true, false), (true, true)] {
+        assert_identity_case(&empty, &valid, first, second, request, multiple)?;
     }
+    Ok(())
+}
+
+fn assert_identity_case(
+    empty: &Record,
+    valid: &Record,
+    first: FieldId,
+    second: FieldId,
+    request: bool,
+    multiple: bool,
+) -> TestResult {
+    use inventory_core::catalog::runtime::{IdentityFieldPlan, IdentityPlan};
+    let operand = if request {
+        IdentityFieldPlan::Request(vec![first].into_boxed_slice())
+    } else {
+        IdentityFieldPlan::Selected(vec![first].into_boxed_slice())
+    };
+    let fields = if multiple {
+        vec![
+            operand,
+            IdentityFieldPlan::Selected(vec![second].into_boxed_slice()),
+        ]
+    } else {
+        vec![operand]
+    };
+    let identity = IdentityPlan::CorrelatedKey(fields.into_boxed_slice());
+    let discovery = DiscoveryContext::empty();
+    assert!(matches!(
+        record::resource_id_with_context(empty, &identity, None, &discovery, empty),
+        Err(SweepError::Operation(
+            "modeled identity text operand is empty"
+        ))
+    ));
+    assert_eq!(
+        record::resource_id_with_context(valid, &identity, None, &discovery, valid)?.as_str(),
+        if multiple {
+            "6:parent|5:child"
+        } else {
+            "parent"
+        }
+    );
     Ok(())
 }
 

@@ -313,23 +313,25 @@ fn valid_evidence() -> Evidence {
 fn deployed_finding(input: ConsumerInput<'_>) -> Result<Finding, Box<dyn Error>> {
     let id = input.id;
     let resource = input.networking.resource;
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
     let reference = input.evidence_reference(SOURCE)?;
     Ok(Finding::new(
-        id.as_str().as_bytes(),
-        b"1",
-        resource.id.as_str().as_bytes(),
-        SOURCE,
-        reference,
-        u64::try_from(INTERVAL.end_hour)?,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: id.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: resource.id.as_str().as_bytes(),
+            evidence_source: SOURCE,
+            evidence_reference: reference,
+            period: u64::try_from(INTERVAL.end_hour)?,
+            envelope,
+        },
     )?)
 }
 
@@ -373,7 +375,7 @@ fn consume_with_rates(
     address_amount: &str,
 ) -> Result<ConsumerAssessment, Box<dyn Error>> {
     let index = index(true, endpoint_amount, address_amount)?;
-    Ok(consume(&index, fixture.input(id, valid_evidence()))?)
+    Ok(consume(&index, &fixture.input(id, valid_evidence()))?)
 }
 
 fn check_publication_cycle(
@@ -585,7 +587,7 @@ fn deployed_ids_and_duplicate_batches_preserve_real_priced_components() {
     ] {
         let input = fixture.input(id, valid_evidence());
         let result = expect_test!(
-            consume(&index, input),
+            consume(&index, &input),
             "valid deployed input consumes successfully"
         );
         assert_eq!(result.policy.id, id);
@@ -661,7 +663,7 @@ fn missing_evidence_and_active_counterexamples_fail_closed() {
         },
     );
     let short_result = expect_test!(
-        consume(&index, short_interval),
+        consume(&index, &short_interval),
         "valid quantity scope is consumed"
     );
     assert!(no_savings_matches(
@@ -710,7 +712,7 @@ fn missing_evidence_and_active_counterexamples_fail_closed() {
         &fixture.endpoint_service,
     );
     let direct_result = expect_test!(
-        consume(&index, unsupported_endpoint_service),
+        consume(&index, &unsupported_endpoint_service),
         "unsupported endpoint service is assessed"
     );
     assert_eq!(
@@ -789,7 +791,7 @@ fn real_price_sides_and_cleanup_flags_remain_distinct() {
     let protected = expect_test!(
         consume(
             &index,
-            fixture.input(
+            &fixture.input(
                 PolicyId::UnreferencedEndpoint,
                 Evidence {
                     protected: true,
@@ -807,7 +809,7 @@ fn real_price_sides_and_cleanup_flags_remain_distinct() {
     let retention = expect_test!(
         consume(
             &index,
-            fixture.input(
+            &fixture.input(
                 PolicyId::DisabledRegionRetainedAddress,
                 Evidence {
                     retention_required: true,
@@ -877,7 +879,7 @@ fn missing_real_rates_remain_explicitly_unpriced() {
         PolicyId::DisabledRegionRetainedAddress,
     ] {
         let result = expect_test!(
-            consume(&index, fixture.input(id, valid_evidence())),
+            consume(&index, &fixture.input(id, valid_evidence())),
             "valid evidence without real rates remains assessable"
         );
         assert_eq!(result.policy.id, id);

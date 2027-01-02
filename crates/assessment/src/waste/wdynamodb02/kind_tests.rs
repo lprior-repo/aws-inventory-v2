@@ -62,9 +62,11 @@ fn foreign_kind_is_rejected_then_valid_table_recovers_for_both_ids() {
                 &valid_view,
                 &recovered,
                 &recommendations[0],
-                Some("0.007300"),
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: Some("0.007300"),
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             )
             .expect("valid DynamoDB recovery reaches savings CSV input")
             .is_some()

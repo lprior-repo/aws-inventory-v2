@@ -95,6 +95,21 @@ struct RecordMetadata {
     bytes: usize,
 }
 
+struct BoundedRecordScan<'a, V> {
+    kind: &'a str,
+    table: &'a SqlName,
+    batch: usize,
+    budget: &'a mut RecordVisitBudget,
+    visit: &'a mut V,
+}
+
+struct BoundedMetadataScan<'a> {
+    kind: &'a str,
+    table: &'a SqlName,
+    batch: usize,
+    budget: &'a mut RecordVisitBudget,
+}
+
 impl RecordMetadata {
     fn from_row(row: &PgRow) -> Result<Self, StoreError> {
         let bytes = usize::try_from(row.try_get::<i64, _>("record_bytes")?)
@@ -108,39 +123,44 @@ impl RecordMetadata {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct RecordVisitBounds {
+    pub max_rows: usize,
+    pub max_bytes: usize,
+    pub max_record_bytes: usize,
+}
+
 struct RecordVisitBudget {
     rows: usize,
     bytes: usize,
     visited: u64,
-    max_rows: usize,
-    max_bytes: usize,
-    max_record_bytes: usize,
+    bounds: RecordVisitBounds,
 }
 
 impl RecordVisitBudget {
-    fn new(max_rows: usize, max_bytes: usize, max_record_bytes: usize) -> Self {
+    fn new(bounds: &RecordVisitBounds) -> Self {
         Self {
             rows: 0,
             bytes: 0,
             visited: 0,
-            max_rows,
-            max_bytes,
-            max_record_bytes,
+            bounds: *bounds,
         }
     }
 
     fn include(&mut self, kind: &str, metadata: &RecordMetadata) -> Result<(), RecordVisitLimit> {
-        if metadata.bytes > self.max_record_bytes {
+        if metadata.bytes > self.bounds.max_record_bytes {
             return Err(RecordVisitLimit::RecordTooLarge {
                 actual: metadata.bytes,
-                max: self.max_record_bytes,
+                max: self.bounds.max_record_bytes,
             });
         }
         self.rows = self
             .rows
             .checked_add(1)
-            .filter(|rows| *rows <= self.max_rows)
-            .ok_or(RecordVisitLimit::Rows { max: self.max_rows })?;
+            .filter(|rows| *rows <= self.bounds.max_rows)
+            .ok_or(RecordVisitLimit::Rows {
+                max: self.bounds.max_rows,
+            })?;
         self.bytes = [
             metadata.account.len(),
             metadata.region.len(),
@@ -150,9 +170,9 @@ impl RecordVisitBudget {
         ]
         .into_iter()
         .try_fold(self.bytes, usize::checked_add)
-        .filter(|bytes| *bytes <= self.max_bytes)
+        .filter(|bytes| *bytes <= self.bounds.max_bytes)
         .ok_or(RecordVisitLimit::Bytes {
-            max: self.max_bytes,
+            max: self.bounds.max_bytes,
         })?;
         Ok(())
     }
@@ -273,13 +293,9 @@ impl Snapshot {
             let rows = query.bind(limit).fetch_all(&mut *self.tx).await?;
             let mut last = None;
             for row in &rows {
-                let link = ParentLink {
-                    child: link_node(row, [0, 1, 2, 3])?,
-                    parent: link_node(row, [4, 5, 6, 7])?,
-                };
-                if !visit(&link) {
+                let Some(link) = visit_parent_link(row, &mut visit)? else {
                     return Ok(());
-                }
+                };
                 last = Some(link);
             }
             if rows.len() < batch {
@@ -351,15 +367,9 @@ impl Snapshot {
                 .await?;
             let mut last = None;
             for row in &rows {
-                let edge = GraphEdge {
-                    from: link_node(row, [0, 1, 2, 3])?,
-                    to: link_node(row, [4, 5, 6, 7])?,
-                    relation: row.try_get(8)?,
-                    provenance: row.try_get(9)?,
-                };
-                if !visit(&edge) {
+                let Some(edge) = visit_edge_row(row, &mut visit)? else {
                     return Ok(());
-                }
+                };
                 last = Some(edge);
             }
             if rows.len() < batch {
@@ -403,31 +413,40 @@ impl Snapshot {
     pub async fn visit_records_bounded<E: std::fmt::Debug>(
         &mut self,
         batch: usize,
-        max_rows: usize,
-        max_bytes: usize,
-        max_record_bytes: usize,
+        bounds: &RecordVisitBounds,
         mut visit: impl FnMut(RecordRef<'_>) -> Result<(), E>,
     ) -> Result<u64, RecordVisitError<E>> {
         validate_page_limit(batch)?;
-        if max_rows == 0 || max_bytes == 0 || max_record_bytes == 0 {
+        if bounds.max_rows == 0 || bounds.max_bytes == 0 || bounds.max_record_bytes == 0 {
             return Err(RecordVisitLimit::InvalidBounds.into());
         }
-        let resource_count = self.preflight_record_scan(max_rows).await?;
+        let resource_count = self.preflight_record_scan(bounds.max_rows).await?;
         let kinds = queries::included_kind_tables(self, |_| true).await?;
-        let mut preflight = RecordVisitBudget::new(max_rows, max_bytes, max_record_bytes);
+        let mut preflight = RecordVisitBudget::new(bounds);
         for kind in &kinds {
             let table = queries::table_for(self, kind).await?.clone();
-            self.preflight_bounded_kind(kind, &table, batch, &mut preflight)
-                .await?;
+            let mut scan = BoundedMetadataScan {
+                kind,
+                table: &table,
+                batch,
+                budget: &mut preflight,
+            };
+            self.preflight_bounded_kind(&mut scan).await?;
         }
         if preflight.rows != resource_count {
             return Err(StoreError::StoredRow.into());
         }
-        let mut visit_budget = RecordVisitBudget::new(max_rows, max_bytes, max_record_bytes);
+        let mut visit_budget = RecordVisitBudget::new(bounds);
         for kind in &kinds {
             let table = queries::table_for(self, kind).await?.clone();
-            self.visit_bounded_kind(kind, &table, batch, &mut visit_budget, &mut visit)
-                .await?;
+            let mut scan = BoundedRecordScan {
+                kind,
+                table: &table,
+                batch,
+                budget: &mut visit_budget,
+                visit: &mut visit,
+            };
+            self.visit_bounded_kind(&mut scan).await?;
         }
         if visit_budget.rows != resource_count {
             return Err(StoreError::StoredRow.into());
@@ -437,13 +456,10 @@ impl Snapshot {
 
     async fn preflight_bounded_kind<E: std::fmt::Debug>(
         &mut self,
-        kind: &str,
-        table: &SqlName,
-        batch: usize,
-        budget: &mut RecordVisitBudget,
+        scan: &mut BoundedMetadataScan<'_>,
     ) -> Result<(), RecordVisitError<E>> {
-        let statement = metadata_statement(table);
-        let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
+        let statement = metadata_statement(scan.table);
+        let limit = i64::try_from(scan.batch).map_err(|_| StoreError::PageLimit)?;
         let mut after: Option<(String, String, String)> = None;
         loop {
             let rows = self
@@ -455,11 +471,11 @@ impl Snapshot {
             let mut last = None;
             for row in &rows {
                 let metadata = RecordMetadata::from_row(row)?;
-                budget.include(kind, &metadata)?;
+                scan.budget.include(scan.kind, &metadata)?;
                 last = Some((metadata.account, metadata.region, metadata.id));
             }
             after = last;
-            if rows.len() < batch {
+            if rows.len() < scan.batch {
                 return Ok(());
             }
         }
@@ -484,16 +500,16 @@ impl Snapshot {
         Ok(converted_count)
     }
 
-    async fn visit_bounded_kind<E: std::fmt::Debug>(
+    async fn visit_bounded_kind<E, V>(
         &mut self,
-        kind: &str,
-        table: &SqlName,
-        batch: usize,
-        budget: &mut RecordVisitBudget,
-        visit: &mut impl FnMut(RecordRef<'_>) -> Result<(), E>,
-    ) -> Result<(), RecordVisitError<E>> {
-        let statement = metadata_statement(table);
-        let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
+        scan: &mut BoundedRecordScan<'_, V>,
+    ) -> Result<(), RecordVisitError<E>>
+    where
+        E: std::fmt::Debug,
+        V: FnMut(RecordRef<'_>) -> Result<(), E>,
+    {
+        let statement = metadata_statement(scan.table);
+        let limit = i64::try_from(scan.batch).map_err(|_| StoreError::PageLimit)?;
         let mut after: Option<(String, String, String)> = None;
         loop {
             let rows = self
@@ -505,16 +521,15 @@ impl Snapshot {
             let mut keys = Vec::with_capacity(rows.len());
             for row in &rows {
                 let metadata = RecordMetadata::from_row(row)?;
-                budget.include(kind, &metadata)?;
+                scan.budget.include(scan.kind, &metadata)?;
                 keys.push(metadata);
             }
-            self.visit_record_batch(kind, table, &keys, budget, visit)
-                .await?;
+            self.visit_record_batch(scan, &keys).await?;
             let Some(last) = keys.last() else {
                 return Err(StoreError::StoredRow.into());
             };
             after = Some((last.account.clone(), last.region.clone(), last.id.clone()));
-            if rows.len() < batch {
+            if rows.len() < scan.batch {
                 return Ok(());
             }
         }
@@ -535,20 +550,21 @@ impl Snapshot {
             .await?)
     }
 
-    async fn visit_record_batch<E: std::fmt::Debug>(
+    async fn visit_record_batch<E, V>(
         &mut self,
-        kind: &str,
-        table: &SqlName,
+        scan: &mut BoundedRecordScan<'_, V>,
         keys: &[RecordMetadata],
-        budget: &mut RecordVisitBudget,
-        visit: &mut impl FnMut(RecordRef<'_>) -> Result<(), E>,
-    ) -> Result<(), RecordVisitError<E>> {
+    ) -> Result<(), RecordVisitError<E>>
+    where
+        E: std::fmt::Debug,
+        V: FnMut(RecordRef<'_>) -> Result<(), E>,
+    {
         let accounts: Vec<&str> = keys.iter().map(|key| key.account.as_str()).collect();
         let regions: Vec<&str> = keys.iter().map(|key| key.region.as_str()).collect();
         let ids: Vec<&str> = keys.iter().map(|key| key.id.as_str()).collect();
         let query = format!(
             "SELECT stored.account,stored.region,stored.id,stored.record FROM inventory.\"{}\" stored JOIN unnest($1::text[],$2::text[],$3::text[]) WITH ORDINALITY AS requested(account,region,id,ordinal) USING(account,region,id) ORDER BY requested.ordinal",
-            table.as_str()
+            scan.table.as_str()
         );
         let mut details = sqlx::query(sqlx::AssertSqlSafe(query.as_str()))
             .bind(accounts)
@@ -567,16 +583,20 @@ impl Snapshot {
             {
                 return Err(StoreError::StoredRow.into());
             }
-            visit(RecordRef {
+            (scan.visit)(RecordRef {
                 account,
                 region,
-                kind,
+                kind: scan.kind,
                 id,
                 record,
             })
             .map_err(RecordVisitError::Callback)?;
             index = index.checked_add(1).ok_or(StoreError::StoredRow)?;
-            budget.visited = budget.visited.checked_add(1).ok_or(StoreError::StoredRow)?;
+            scan.budget.visited = scan
+                .budget
+                .visited
+                .checked_add(1)
+                .ok_or(StoreError::StoredRow)?;
         }
         if index != keys.len() {
             return Err(StoreError::StoredRow.into());
@@ -667,6 +687,36 @@ const PARENT_LINKS_NEXT: &str = "
       AND (child_account,child_region,child_kind,child_id,
            parent_account,parent_region,parent_kind,parent_id) > ($1,$2,$3,$4,$5,$6,$7,$8)
     ORDER BY 1,2,3,4,5,6,7,8 LIMIT $9";
+
+fn visit_parent_link(
+    row: &PgRow,
+    visit: &mut impl FnMut(&ParentLink) -> bool,
+) -> Result<Option<ParentLink>, StoreError> {
+    let link = ParentLink {
+        child: link_node(row, [0, 1, 2, 3])?,
+        parent: link_node(row, [4, 5, 6, 7])?,
+    };
+    if !visit(&link) {
+        return Ok(None);
+    }
+    Ok(Some(link))
+}
+
+fn visit_edge_row(
+    row: &PgRow,
+    visit: &mut impl FnMut(&GraphEdge) -> bool,
+) -> Result<Option<GraphEdge>, StoreError> {
+    let edge = GraphEdge {
+        from: link_node(row, [0, 1, 2, 3])?,
+        to: link_node(row, [4, 5, 6, 7])?,
+        relation: row.try_get(8)?,
+        provenance: row.try_get(9)?,
+    };
+    if !visit(&edge) {
+        return Ok(None);
+    }
+    Ok(Some(edge))
+}
 
 fn link_node(
     row: &sqlx::postgres::PgRow,

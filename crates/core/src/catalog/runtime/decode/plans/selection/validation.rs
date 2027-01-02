@@ -3,8 +3,8 @@ use super::super::{
     validation::{scalar, text},
 };
 use crate::catalog::runtime::{
-    IdentityChoicePlan, IdentityFieldPlan, IdentityLeafPlan, IdentityPart, IdentityPlan,
-    IdentityPredicatePlan, ItemPlan, SelectionKind,
+    IdentityBranchPlan, IdentityChoicePlan, IdentityFieldPlan, IdentityLeafPlan, IdentityPart,
+    IdentityPlan, IdentityPredicatePlan, ItemPlan, SelectionKind,
 };
 use crate::catalog::{Operation, Service, Target};
 use crate::record::FieldId;
@@ -105,28 +105,9 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
             text(&parts.service, tags::resolve(&parts.service, item, path)?)?;
             leaf(parts, item, fallback)
         }
-        IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => {
-            branches.iter().try_for_each(|branch| {
-                match &branch.predicate {
-                    IdentityPredicatePlan::Present(path) => {
-                        let member = tags::resolve(&parts.service, item, path)?;
-                        let digest = matches!(&branch.identity, IdentityLeafPlan::Fields(fields)
-                            if matches!(fields.as_ref(), [IdentityFieldPlan::SelectedDigest(selected)] if selected == path));
-                        if !digest || tags::target_kind(parts.service, member)? != "structure" {
-                            scalar(&parts.service, member)?;
-                        }
-                    }
-                    IdentityPredicatePlan::TextEquals { path, .. } => {
-                        text(&parts.service, tags::resolve(&parts.service, item, path)?)?;
-                    }
-                    IdentityPredicatePlan::RequestTextEquals { path, .. } => text(
-                        &parts.service,
-                        tags::resolve(&parts.service, parts.operation.input()?, path)?,
-                    )?,
-                }
-                leaf(parts, item, &branch.identity)
-            })
-        }
+        IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => branches
+            .iter()
+            .try_for_each(|branch| validate_branch(parts, item, branch)),
         IdentityPlan::CorrelatedKey(fields) => fields
             .iter()
             .try_for_each(|field| identity_field(parts, item, field)),
@@ -151,8 +132,35 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
                 )
             })
         }
-        IdentityPlan::Arn(_) | IdentityPlan::Template(_) | IdentityPlan::Key(_) => Err(RuntimeCatalogError::Capability),
+        IdentityPlan::Arn(_) | IdentityPlan::Template(_) | IdentityPlan::Key(_) => {
+            Err(RuntimeCatalogError::Capability)
+        }
     }
+}
+
+fn validate_branch(
+    parts: &PlanParts<'_>,
+    item: Target,
+    branch: &IdentityBranchPlan,
+) -> Result<(), RuntimeCatalogError> {
+    match &branch.predicate {
+        IdentityPredicatePlan::Present(path) => {
+            let member = tags::resolve(&parts.service, item, path)?;
+            let digest = matches!(&branch.identity, IdentityLeafPlan::Fields(fields)
+                if matches!(fields.as_ref(), [IdentityFieldPlan::SelectedDigest(selected)] if selected == path));
+            if !digest || tags::target_kind(parts.service, member)? != "structure" {
+                scalar(&parts.service, member)?;
+            }
+        }
+        IdentityPredicatePlan::TextEquals { path, .. } => {
+            text(&parts.service, tags::resolve(&parts.service, item, path)?)?;
+        }
+        IdentityPredicatePlan::RequestTextEquals { path, .. } => text(
+            &parts.service,
+            tags::resolve(&parts.service, parts.operation.input()?, path)?,
+        )?,
+    }
+    leaf(parts, item, &branch.identity)
 }
 
 fn leaf(
@@ -338,14 +346,32 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_projection(
         .into_iter()
         .try_for_each(|(paths, root, selected_namespace)| {
             paths.iter().enumerate().try_for_each(|(index, path)| {
-                if paths.iter().take(index).any(|prior| prior == path) {
-                    return Err(RuntimeCatalogError::Capability);
-                }
-                let target = tags::resolve(&parts.service, root, path)?;
-                scalar(&parts.service, target)?;
-                validate_protected_path(parts, path, selected_namespace)
+                validate_unique_path(paths, index, path)?;
+                validate_projection_path(parts, path, root, selected_namespace)
             })
         })
+}
+
+fn validate_unique_path(
+    paths: &[Box<[FieldId]>],
+    index: usize,
+    path: &[FieldId],
+) -> Result<(), RuntimeCatalogError> {
+    if paths.iter().take(index).any(|prior| prior.as_ref() == path) {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    Ok(())
+}
+
+fn validate_projection_path(
+    parts: &PlanParts<'_>,
+    path: &[FieldId],
+    root: Target,
+    selected_namespace: bool,
+) -> Result<(), RuntimeCatalogError> {
+    let target = tags::resolve(&parts.service, root, path)?;
+    scalar(&parts.service, target)?;
+    validate_protected_path(parts, path, selected_namespace)
 }
 
 fn validate_protected_path(
@@ -353,23 +379,24 @@ fn validate_protected_path(
     path: &[FieldId],
     selected_namespace: bool,
 ) -> Result<(), RuntimeCatalogError> {
-    if let Some(projection) = &parts.projection {
-        let protected = projection.protected_path();
-        let normalized = if selected_namespace {
-            Some(path)
-        } else {
-            match &parts.items {
-                ItemPlan::Root | ItemPlan::Nested { .. } => Some(path),
-                ItemPlan::Path(prefix) | ItemPlan::Select { path: prefix, .. } => {
-                    path.strip_prefix(prefix.as_ref())
-                }
+    let Some(projection) = &parts.projection else {
+        return Ok(());
+    };
+    let protected = projection.protected_path();
+    let normalized = if selected_namespace {
+        Some(path)
+    } else {
+        match &parts.items {
+            ItemPlan::Root | ItemPlan::Nested { .. } => Some(path),
+            ItemPlan::Path(prefix) | ItemPlan::Select { path: prefix, .. } => {
+                path.strip_prefix(prefix.as_ref())
             }
-        };
-        if normalized.is_some_and(|item_path| {
-            item_path.starts_with(protected) || protected.starts_with(item_path)
-        }) {
-            return Err(RuntimeCatalogError::Capability);
         }
+    };
+    if normalized.is_some_and(|item_path| {
+        item_path.starts_with(protected) || protected.starts_with(item_path)
+    }) {
+        return Err(RuntimeCatalogError::Capability);
     }
     Ok(())
 }

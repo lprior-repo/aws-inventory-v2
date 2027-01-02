@@ -21,7 +21,7 @@ use inventory_assessment::{
             field::{FieldError, append_field},
             inventory::encode_inventory_csv,
         },
-        delivery::bounds::{BoundedReport, OutputLimits, PreparedReport},
+        delivery::bounds::{BoundedReport, BoundsError, OutputLimits, PreparedReport},
         filter::ReportFilter,
         json::{self, JsonError, MAX_ASSESSMENT_JSON_BYTES},
         pdf::{
@@ -324,40 +324,29 @@ fn csv_text(
 ) -> Result<String, FieldError> {
     let mut text = format!("{header}\n");
     for row in rows {
-        for (index, field) in row.iter().enumerate() {
-            if index > 0 {
-                text.push(',');
-            }
-            append_field(&mut text, field)?;
-        }
+        append_csv_row(&mut text, &row)?;
         text.push('\n');
     }
     Ok(text)
 }
 
-fn report_rows(report: &Report<'_>) -> Vec<Vec<String>> {
-    let mut rows = Vec::new();
-    let mut add = |key: &str, value: String| rows.push(vec![key.to_owned(), value]);
-    match report.identity {
-        Identity::Database {
-            name,
-            oid,
-            observed_at_ms,
-        } => {
-            add("source", "database".to_owned());
-            add("database", name.clone());
-            add("database_oid", oid.to_string());
-            add("snapshot_time_ms", observed_at_ms.to_string());
-        }
-        Identity::Snapshot {
-            sha256,
-            finished_at_ms,
-        } => {
-            add("source", "snapshot".to_owned());
-            add("sha256", hex(sha256));
-            add("finished_at_ms", finished_at_ms.to_string());
-        }
+fn append_csv_row(text: &mut String, row: &[String]) -> Result<(), FieldError> {
+    for (index, field) in row.iter().enumerate() {
+        append_csv_field(text, index, field)?;
     }
+    Ok(())
+}
+
+fn append_csv_field(text: &mut String, index: usize, field: &str) -> Result<(), FieldError> {
+    if index > 0 {
+        text.push(',');
+    }
+    append_field(text, field)
+}
+
+fn report_rows(report: &Report<'_>) -> Vec<Vec<String>> {
+    let mut rows = identity_rows(report);
+    let mut add = |key: &str, value: String| rows.push(vec![key.to_owned(), value]);
     add("catalog_digest", hex(report.catalog_digest));
     add(
         "account",
@@ -388,6 +377,32 @@ fn report_rows(report: &Report<'_>) -> Vec<Vec<String>> {
         "queries",
         report.queries.map_or(0, <[QueryEntry]>::len).to_string(),
     );
+    rows
+}
+
+fn identity_rows(report: &Report<'_>) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut add = |key: &str, value: String| rows.push(vec![key.to_owned(), value]);
+    match report.identity {
+        Identity::Database {
+            name,
+            oid,
+            observed_at_ms,
+        } => {
+            add("source", "database".to_owned());
+            add("database", name.clone());
+            add("database_oid", oid.to_string());
+            add("snapshot_time_ms", observed_at_ms.to_string());
+        }
+        Identity::Snapshot {
+            sha256,
+            finished_at_ms,
+        } => {
+            add("source", "snapshot".to_owned());
+            add("sha256", hex(sha256));
+            add("finished_at_ms", finished_at_ms.to_string());
+        }
+    }
     rows
 }
 
@@ -458,44 +473,66 @@ pub(crate) const QUERIES_HEADER: &str =
 const NO_ROWS: &str = "no_rows";
 
 fn query_rows(entries: &[QueryEntry]) -> Vec<Vec<String>> {
+    entries.iter().flat_map(query_entry_rows).collect()
+}
+
+fn query_entry_rows(entry: &QueryEntry) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
-    for entry in entries {
-        let head = |status: &str, reason: &str| {
-            let mut row = vec![
-                format!("Q{}", entry.target.id),
-                entry.name.clone(),
-                status.to_owned(),
-                reason.to_owned(),
-            ];
-            row.resize(10, String::new());
-            row
-        };
-        match &entry.outcome {
-            Outcome::Withheld(withheld) => rows.push(head("withheld", withheld.as_str())),
-            Outcome::Answered(answer) => {
-                if answer.rows.is_empty() {
-                    let mut row = head("answered", "");
-                    if let Some(detail) = row.last_mut() {
-                        NO_ROWS.clone_into(detail);
-                    }
-                    rows.push(row);
-                }
-                for values in &answer.rows {
-                    let mut row = head("answered", "");
-                    for (column, value) in answer.columns.iter().zip(&values.0) {
-                        if let Some(slot) = row.get_mut(query_column(&column.name)) {
-                            if !slot.is_empty() {
-                                slot.push(' ');
-                            }
-                            slot.push_str(&scalar_text(value));
-                        }
-                    }
-                    rows.push(row);
-                }
-            }
-        }
+    let head = |status: &str, reason: &str| {
+        let mut row = vec![
+            format!("Q{}", entry.target.id),
+            entry.name.clone(),
+            status.to_owned(),
+            reason.to_owned(),
+        ];
+        row.resize(10, String::new());
+        row
+    };
+    match &entry.outcome {
+        Outcome::Withheld(withheld) => rows.push(head("withheld", withheld.as_str())),
+        Outcome::Answered(answer) => rows.extend(answered_rows(answer, &head)),
     }
     rows
+}
+
+fn answered_rows(
+    answer: &LibraryAnswer,
+    head: &impl Fn(&str, &str) -> Vec<String>,
+) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    if answer.rows.is_empty() {
+        let mut row = head("answered", "");
+        if let Some(detail) = row.last_mut() {
+            NO_ROWS.clone_into(detail);
+        }
+        rows.push(row);
+    }
+    for values in &answer.rows {
+        let mut row = head("answered", "");
+        append_query_values(&mut row, answer, values);
+        rows.push(row);
+    }
+    rows
+}
+
+fn append_query_values(
+    row: &mut [String],
+    answer: &LibraryAnswer,
+    values: &inventory_assessment::query::q03::EvalRow,
+) {
+    for (column, value) in answer.columns.iter().zip(&values.0) {
+        append_query_value(row, query_column(&column.name), &scalar_text(value));
+    }
+}
+
+fn append_query_value(row: &mut [String], column: usize, value: &str) {
+    let Some(slot) = row.get_mut(column) else {
+        return;
+    };
+    if !slot.is_empty() {
+        slot.push(' ');
+    }
+    slot.push_str(value);
 }
 
 pub(crate) fn render_csv(
@@ -594,11 +631,7 @@ pub(crate) fn prepare(
     }
     let mut output = BoundedReport::new(limits);
     for bytes in files {
-        let written = output
-            .reserve_file()
-            .and_then(|()| output.write_chunk(bytes))
-            .and_then(|()| output.finish_file());
-        if let Err(error) = written {
+        if let Err(error) = write_report_file(&mut output, bytes) {
             return Ok(Err(output_too_large(format, error)));
         }
     }
@@ -608,21 +641,35 @@ pub(crate) fn prepare(
     }
 }
 
+fn write_report_file(output: &mut BoundedReport, bytes: &[u8]) -> Result<(), BoundsError> {
+    output
+        .reserve_file()
+        .and_then(|()| output.write_chunk(bytes))
+        .and_then(|()| output.finish_file())
+}
+
 pub(super) fn pdf_value(value: &str) -> String {
     let mut text = String::with_capacity(value.len());
     let mut characters = value.chars().peekable();
     let mut after_space = true;
     while let Some(character) = characters.next() {
-        if character == '\\' {
-            text.push_str("\\u{005C}");
-        } else if character == ' ' && (after_space || characters.peek().is_none()) {
-            text.push_str("\\u{0020}");
-        } else {
-            text.push(character);
-        }
+        append_pdf_character(
+            &mut text,
+            character,
+            after_space,
+            characters.peek().is_none(),
+        );
         after_space = character == ' ';
     }
     text
+}
+
+fn append_pdf_character(text: &mut String, character: char, after_space: bool, last: bool) {
+    match character {
+        '\\' => text.push_str("\\u{005C}"),
+        ' ' if after_space || last => text.push_str("\\u{0020}"),
+        _ => text.push(character),
+    }
 }
 
 fn estate_lines(report: &Report<'_>) -> Vec<String> {
@@ -690,32 +737,7 @@ fn cost_lines(cost: &cost::Report) -> Vec<String> {
         "Basis: validated CUR 2.0 rows read from the export manifest; the source is not authenticated, totals are per currency with no conversion, and candidate matches are not attested attribution.".to_owned(),
     ];
     for (currency, totals) in &cost.currencies {
-        let display_currency = pdf_value(currency);
-        lines.push(String::new());
-        lines.push(format!(
-            "{display_currency}: total {} over {} lines ({} rounded)",
-            cost::money_text(totals.total.units),
-            totals.total.lines,
-            totals.rounded_lines
-        ));
-        for (label, map) in [("account", &totals.accounts), ("region", &totals.regions)] {
-            for (key, sum) in map {
-                let display_key = pdf_value(key);
-                lines.push(format!(
-                    "  {label} {display_key}: {} ({} lines)",
-                    cost::money_text(sum.units),
-                    sum.lines
-                ));
-            }
-        }
-        for (key, sum) in &totals.categories {
-            let display_key = pdf_value(key);
-            lines.push(format!(
-                "  category {display_key}: {} ({} lines)",
-                cost::money_text(sum.units),
-                sum.lines
-            ));
-        }
+        lines.extend(currency_lines(currency, totals));
     }
     lines.push(match cost.candidate {
         Some(counts) => format!(
@@ -727,42 +749,75 @@ fn cost_lines(cost: &cost::Report) -> Vec<String> {
     lines
 }
 
-fn query_lines(entries: &[QueryEntry]) -> Vec<String> {
-    let mut lines = Vec::new();
-    for entry in entries {
-        match &entry.outcome {
-            Outcome::Withheld(withheld) => lines.push(format!(
-                "Q{} {}: withheld: {}",
-                entry.target.id,
-                entry.name,
-                withheld.as_str()
-            )),
-            Outcome::Answered(answer) => {
-                lines.push(format!(
-                    "Q{} {}: answered, {} rows ({})",
-                    entry.target.id,
-                    entry.name,
-                    answer.rows.len(),
-                    answer
-                        .columns
-                        .iter()
-                        .map(|column| column.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
-                for row in &answer.rows {
-                    lines.push(format!(
-                        "  {}",
-                        row.0
-                            .iter()
-                            .map(|value| pdf_value(&scalar_text(value)))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
-                }
-            }
-        }
+fn currency_lines(currency: &str, totals: &cost::CurrencyReport) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    lines.push(format!(
+        "{}: total {} over {} lines ({} rounded)",
+        pdf_value(currency),
+        cost::money_text(totals.total.units),
+        totals.total.lines,
+        totals.rounded_lines
+    ));
+    for (label, map) in [("account", &totals.accounts), ("region", &totals.regions)] {
+        lines.extend(map.iter().map(|(key, sum)| {
+            format!(
+                "  {label} {}: {} ({} lines)",
+                pdf_value(key),
+                cost::money_text(sum.units),
+                sum.lines
+            )
+        }));
     }
+    lines.extend(totals.categories.iter().map(|(key, sum)| {
+        format!(
+            "  category {}: {} ({} lines)",
+            pdf_value(key),
+            cost::money_text(sum.units),
+            sum.lines
+        )
+    }));
+    lines
+}
+
+fn query_lines(entries: &[QueryEntry]) -> Vec<String> {
+    entries.iter().flat_map(query_entry_lines).collect()
+}
+
+fn query_entry_lines(entry: &QueryEntry) -> Vec<String> {
+    match &entry.outcome {
+        Outcome::Withheld(withheld) => vec![format!(
+            "Q{} {}: withheld: {}",
+            entry.target.id,
+            entry.name,
+            withheld.as_str()
+        )],
+        Outcome::Answered(answer) => answered_lines(entry, answer),
+    }
+}
+
+fn answered_lines(entry: &QueryEntry, answer: &LibraryAnswer) -> Vec<String> {
+    let mut lines = vec![format!(
+        "Q{} {}: answered, {} rows ({})",
+        entry.target.id,
+        entry.name,
+        answer.rows.len(),
+        answer
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )];
+    lines.extend(answer.rows.iter().map(|row| {
+        format!(
+            "  {}",
+            row.0
+                .iter()
+                .map(|value| pdf_value(&scalar_text(value)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }));
     lines
 }
 

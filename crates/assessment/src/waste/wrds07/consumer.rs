@@ -119,8 +119,8 @@ fn deduplicate_rows<'view>(
         let check = super::decision::report_check_for_lifecycle(row.deployed.lifecycle)
             .ok_or(ReportAssessmentError::NotCurrentFinding)?;
         let previous = index.prior((row.deployed.subject, check.as_str()), *row);
-        if previous.is_some_and(|previous| {
-            previous.deployed != row.deployed || !same_finding(&previous.finding, &row.finding)
+        if previous.is_some_and(|first| {
+            first.deployed != row.deployed || !same_finding(&first.finding, &row.finding)
         }) {
             return Err(ReportAssessmentError::ConflictingDuplicate);
         }
@@ -192,23 +192,23 @@ pub(super) mod tests {
         reference: u8,
         period: u64,
     ) -> Result<Finding, Box<dyn std::error::Error>> {
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )?;
-        Ok(Finding::new(
-            check.as_str().as_bytes(),
-            b"1",
-            key.id.as_str().as_bytes(),
-            b"aws/rds/instances",
-            EvidenceReference::from_bytes([reference; 32]),
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        })?;
+        Ok(Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: key.id.as_str().as_bytes(),
+            evidence_source: b"aws/rds/instances",
+            evidence_reference: EvidenceReference::from_bytes([reference; 32]),
             period,
             envelope,
-        )?)
+        })?)
     }
 
     fn view_for<'a>(

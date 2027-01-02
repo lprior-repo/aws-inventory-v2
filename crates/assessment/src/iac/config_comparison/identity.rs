@@ -85,21 +85,28 @@ fn terraform_name_matches(declared: &str, observed: &str) -> bool {
     }
     let mut inner_observed = observed.chars();
     for segment in declared.split('_') {
-        for (index, character) in segment.chars().enumerate() {
-            let Some(actual) = inner_observed.next() else {
-                return false;
-            };
-            let expected = if index == 0 {
-                character.to_ascii_uppercase()
-            } else {
-                character
-            };
-            if actual != expected {
-                return false;
-            }
+        if !segment_matches_observed(segment, &mut inner_observed) {
+            return false;
         }
     }
     inner_observed.next().is_none()
+}
+
+fn segment_matches_observed(segment: &str, observed: &mut std::str::Chars<'_>) -> bool {
+    for (index, character) in segment.chars().enumerate() {
+        let expected = if index == 0 {
+            character.to_ascii_uppercase()
+        } else {
+            character
+        };
+        let Some(actual) = observed.next() else {
+            return false;
+        };
+        if actual != expected {
+            return false;
+        }
+    }
+    true
 }
 
 #[cfg(test)]

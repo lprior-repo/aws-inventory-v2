@@ -193,22 +193,14 @@ fn append_enumeration(
     (children, expected): (&mut Vec<WorkSpec>, &mut Vec<ScopeKey>),
 ) -> Result<(), SweepError> {
     for branch in branches_or_none(child) {
-        let expected_scope = enumeration::expected_scope_for_row(
-            context,
-            child,
-            &row.row,
+        let enumeration_row = enumeration::EnumerationRow {
+            row: &row.row,
             branch,
-            row.discovery_digest,
-        )?;
-        let work = enumeration::child_for_row(
-            context,
-            child,
-            &row.row,
-            branch,
-            row.discovery,
-            row.discovery_digest,
-            budget,
-        )?;
+            discovery: row.discovery,
+            discovery_digest: row.discovery_digest,
+        };
+        let expected_scope = enumeration::expected_scope_for_row(context, child, &enumeration_row)?;
+        let work = enumeration::child_for_row(context, child, &enumeration_row, budget)?;
         if expected_scope.as_ref() != work.as_ref().map(WorkSpec::scope) {
             return Err(SweepError::Operation(
                 "independent child expectation differs from emitted child",

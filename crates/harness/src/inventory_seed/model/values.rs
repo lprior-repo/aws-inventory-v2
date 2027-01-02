@@ -75,7 +75,7 @@ impl Compiler<'_, '_> {
     ) -> Result<(), SeedError> {
         match value {
             SeedInputValue::List(items) => {
-                let element = members::element(self.service, target)?;
+                let element = members::element(&self.service, target)?;
                 tasks.push(Task::Finish(None, items.len()));
                 tasks.extend(
                     items
@@ -112,7 +112,7 @@ impl Compiler<'_, '_> {
                 super::super::literal::resolve(self.service, target, literal_value)?,
             )),
             SeedInputValue::Template(template_value) => {
-                template::prepare(self.operations, self.service, target, template_value)
+                template::prepare(self.operations, &self.service, target, template_value)
             }
             SeedInputValue::PreviousOutput { step, path } => {
                 previous_output(self.operations, *step, path)
@@ -126,7 +126,7 @@ impl Compiler<'_, '_> {
     fn text(&self, target: Target, value: &str) -> Result<PreparedInputValue, SeedError> {
         let kind = match target {
             Target::Prelude(kind) => kind,
-            Target::Shape(_) => shape(self.service, target)?.kind()?,
+            Target::Shape(_) => shape(&self.service, target)?.kind()?,
             _ => return Err(SeedError::Invalid("seed text target is unsupported")),
         };
         if kind != "blob" {
@@ -167,7 +167,7 @@ impl Compiler<'_, '_> {
         if members::is_document(&self.service, target)? {
             return Ok((Key::Name(name.to_owned()), target));
         }
-        let shape = shape(self.service, target)?;
+        let shape = shape(&self.service, target)?;
         match shape.kind()? {
             "structure" | "union" => {
                 let member = members::member(&self.service, target, name)?;
@@ -184,7 +184,7 @@ impl Compiler<'_, '_> {
     }
 }
 
-fn shape(service: Service<'_>, target: Target) -> Result<Shape<'_>, SeedError> {
+fn shape<'a>(service: &Service<'a>, target: Target) -> Result<Shape<'a>, SeedError> {
     let Target::Shape(index) = target else {
         return Err(SeedError::Invalid(
             "seed container requires a modeled shape",

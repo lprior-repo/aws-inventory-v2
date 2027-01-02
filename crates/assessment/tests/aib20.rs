@@ -20,7 +20,7 @@ use inventory_assessment::finance::bill::{BillFile, BillReconciliation, reconcil
 use inventory_assessment::finance::cost_trend::{
     CostTrend, CoverageEvidence, CoverageStatus, Drift, DriftUnavailable, GapReason,
     PeriodCoverage, PointValue, RelativeDrift, SourceCoverage, TrendError, TrendPoint, TrendScope,
-    TrendSeries, aggregate_trend,
+    TrendScopeInput, TrendSeries, aggregate_trend,
 };
 use inventory_assessment::finance::cur_line::BillingPeriod;
 use inventory_assessment::finance::cur2_adapter::Cur2ExportRow;
@@ -175,15 +175,15 @@ fn row(
 }
 
 fn scope(resource_id: Option<&'static str>) -> TrendScope<'static> {
-    TrendScope::new(
-        "123456789012",
-        Some("210987654321"),
-        "us-east-1",
-        "AmazonEC2",
-        "Compute",
+    TrendScope::new(TrendScopeInput {
+        payer_account: "123456789012",
+        usage_account: Some("210987654321"),
+        region: "us-east-1",
+        service: "AmazonEC2",
+        usage: "Compute",
         resource_id,
-        Currency::USD,
-    )
+        currency: Currency::USD,
+    })
 }
 
 fn ledger(rows: &[Cur2ExportRow<'static>]) -> TestResult<BillReconciliation<'static, 'static>> {

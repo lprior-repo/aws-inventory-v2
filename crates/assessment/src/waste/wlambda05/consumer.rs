@@ -458,4 +458,4 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
         .map(format_priced_amount)
 }
 
-live_consumer::impl_savings_input!(LambdaAssessment, currency: "USD");
+live_consumer::impl_savings_input!(LambdaAssessment);

@@ -1,3 +1,4 @@
+use crate::error::{BenchError, BenchResult, text};
 use std::{collections::BTreeSet, path::PathBuf};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Row {
@@ -32,12 +33,12 @@ pub(crate) struct Report {
     pub regressed: bool,
 }
 
-pub(crate) fn parse_args(args: &mut impl Iterator<Item = String>) -> Result<CompareArgs, String> {
+pub(crate) fn parse_args(args: &mut impl Iterator<Item = String>) -> BenchResult<CompareArgs> {
     let words: Vec<_> = args.collect();
     let mut values = words.iter();
     let (files, options) = (0..words.len()).try_fold(
         (Vec::new(), Options::default()),
-        |(mut files, mut options), _| {
+        |(mut files, mut options), _| -> BenchResult<_> {
             match values.next().map(String::as_str) {
                 None => {}
                 Some("--band") if options.band_percent.is_none() => {
@@ -45,9 +46,9 @@ pub(crate) fn parse_args(args: &mut impl Iterator<Item = String>) -> Result<Comp
                         .next()
                         .ok_or("--band missing value")?
                         .parse::<u64>()
-                        .map_err(|error| error.to_string())?;
+                        .map_err(text)?;
                     if value > 10_000 {
-                        return Err("--band exceeds 10000".to_string());
+                        return Err("--band exceeds 10000".into());
                     }
                     options.band_percent = Some(value);
                 }
@@ -55,7 +56,7 @@ pub(crate) fn parse_args(args: &mut impl Iterator<Item = String>) -> Result<Comp
                     options.allow_different_server = true
                 }
                 Some(flag) if flag.starts_with("--") => {
-                    return Err(format!("unknown or repeated flag {flag}"));
+                    return Err(format!("unknown or repeated flag {flag}").into());
                 }
                 Some(file) => files.push(PathBuf::from(file)),
             }
@@ -72,20 +73,20 @@ pub(crate) fn parse_args(args: &mut impl Iterator<Item = String>) -> Result<Comp
         _ => Err("compare needs exactly <before> <after>".into()),
     }
 }
-pub(crate) fn run(args: &CompareArgs) -> Result<bool, String> {
+pub(crate) fn run(args: &CompareArgs) -> BenchResult<bool> {
     let read = |path: &PathBuf| {
         std::fs::read_to_string(path)
-            .map_err(|error| format!("{}: {error}", path.display()))
+            .map_err(|error| text(format!("{}: {error}", path.display())))
             .and_then(|text| parse_table(&text))
     };
     let report = compare(&read(&args.before)?, &read(&args.after)?, &args.options)?;
     report.lines.iter().for_each(|line| println!("{line}"));
     Ok(!report.regressed)
 }
-pub(crate) fn parse_table(text: &str) -> Result<Table, String> {
+pub(crate) fn parse_table(text: &str) -> BenchResult<Table> {
     let (table, columns) = text.lines().filter(|line| !line.is_empty()).try_fold(
         (Table::default(), false),
-        |(mut table, columns), line| {
+        |(mut table, columns), line| -> BenchResult<_> {
             if !columns {
                 if line == "measurement\tmin\tmedian\tmax" {
                     return Ok((table, true));
@@ -95,7 +96,7 @@ pub(crate) fn parse_table(text: &str) -> Result<Table, String> {
                     .and_then(|header| header.split_once('\t'))
                     .ok_or("expected header or column line")?;
                 if table.headers.iter().any(|(known, _)| known == key) {
-                    return Err("repeated header".to_string());
+                    return Err("repeated header".into());
                 }
                 table.headers.push((key.into(), value.into()));
             } else {
@@ -113,7 +114,7 @@ pub(crate) fn parse_table(text: &str) -> Result<Table, String> {
     }
     Ok(table)
 }
-fn parse_row(line: &str) -> Result<Row, String> {
+fn parse_row(line: &str) -> BenchResult<Row> {
     let mut fields = line.split('\t');
     let (Some(name), Some(min), Some(median), Some(max), None) = (
         fields.next(),
@@ -133,7 +134,7 @@ fn parse_row(line: &str) -> Result<Row, String> {
             range: None,
         });
     }
-    let number = |text: &str| text.parse::<u64>().map_err(|error| error.to_string());
+    let number = |value: &str| value.parse::<u64>().map_err(text);
     let range = Range {
         min: number(min)?,
         median: number(median)?,
@@ -260,24 +261,27 @@ fn is_sweep(table: &Table) -> bool {
     })
 }
 
-fn validate_comparison(before: &Table, after: &Table) -> Result<(), String> {
-    for (label, table) in [("before", before), ("after", after)] {
-        if is_sweep(table)
-            && !table
+fn validate_comparison(before: &Table, after: &Table) -> BenchResult {
+    [("before", before), ("after", after)]
+        .into_iter()
+        .try_for_each(|(label, table)| -> BenchResult {
+            if is_sweep(table)
+                && !table
+                    .headers
+                    .iter()
+                    .any(|(key, _)| key == "collector.success")
+            {
+                return Err(format!("{label} missing collector.success").into());
+            }
+            if let Some((_, status)) = table
                 .headers
                 .iter()
-                .any(|(key, _)| key == "collector.success")
-        {
-            return Err(format!("{label} missing collector.success"));
-        }
-        if let Some((_, status)) = table
-            .headers
-            .iter()
-            .find(|(key, value)| key == "collector.success" && value != "yes")
-        {
-            return Err(format!("{label} collector.success={status}; expected yes"));
-        }
-    }
+                .find(|(key, value)| key == "collector.success" && value != "yes")
+            {
+                return Err(format!("{label} collector.success={status}; expected yes").into());
+            }
+            Ok(())
+        })?;
     if proxy_measurement(before) != proxy_measurement(after) {
         return Err("proxy measurement semantics differ between reports".into());
     }
@@ -307,7 +311,7 @@ fn comparison_report(
     after: &Table,
     options: &Options,
     sweep_evidence_verified: bool,
-) -> Result<Report, String> {
+) -> BenchResult<Report> {
     let mut report = Report::default();
     if !sweep_evidence_verified {
         report.lines.push(
@@ -331,7 +335,7 @@ fn comparison_report(
         .iter()
         .find(|row| !before.rows.iter().any(|known| known.name == row.name))
     {
-        return Err(format!("measurement {} missing from before", extra.name));
+        return Err(format!("measurement {} missing from before", extra.name).into());
     }
     report
         .lines
@@ -339,7 +343,7 @@ fn comparison_report(
     Ok(report)
 }
 
-pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Result<Report, String> {
+pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> BenchResult<Report> {
     validate_comparison(before, after)?;
     let sweep_evidence_verified = verified_sweep_pair(before, after);
     let report = comparison_report(before, after, options, sweep_evidence_verified)?;
@@ -348,13 +352,15 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
             .rows
             .iter()
             .find(|candidate| candidate.name == row.name)
-            .ok_or_else(|| format!("measurement {} missing from after", row.name))?;
-        let baseline = row
-            .range
-            .ok_or_else(|| format!("measurement {} unavailable in before", row.name))?;
-        let measured = found
-            .range
-            .ok_or_else(|| format!("measurement {} unavailable in after", row.name))?;
+            .ok_or_else(|| {
+                BenchError::new(format!("measurement {} missing from after", row.name))
+            })?;
+        let baseline = row.range.ok_or_else(|| {
+            BenchError::new(format!("measurement {} unavailable in before", row.name))
+        })?;
+        let measured = found.range.ok_or_else(|| {
+            BenchError::new(format!("measurement {} unavailable in after", row.name))
+        })?;
         let verdict = match (
             sweep_evidence_verified,
             direction(&row.name),
@@ -380,7 +386,7 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
 mod tests {
     use super::*;
 
-    fn verified_table(body: &str) -> Result<Table, String> {
+    fn verified_table(body: &str) -> BenchResult<Table> {
         parse_table(&format!(
             "# collector.success\tyes\n# seed_fixture_parity\tverified\n# publishable\tyes\n{body}"
         ))
@@ -392,7 +398,7 @@ mod tests {
         }
     }
     #[test]
-    fn different_proxy_quota_definitions_cannot_be_compared() -> Result<(), String> {
+    fn different_proxy_quota_definitions_cannot_be_compared() -> BenchResult {
         let receipt =
             "# collector.success\tyes\nmeasurement\tmin\tmedian\tmax\nproxy.rate\t1\t1\t1\n";
         let legacy = parse_table(receipt)?;
@@ -401,28 +407,33 @@ mod tests {
             "proxy_measurement_semantics".into(),
             "shared_decisions_v1".into(),
         ));
-        for allow_different_server in [false, true] {
-            let options = Options {
-                allow_different_server,
-                ..Options::default()
-            };
-            assert!(compare(&legacy, &current, &options).is_err());
-            assert!(compare(&current, &current, &options).is_ok());
-        }
+        [false, true]
+            .into_iter()
+            .for_each(|allow_different_server| {
+                let options = Options {
+                    allow_different_server,
+                    ..Options::default()
+                };
+                assert!(compare(&legacy, &current, &options).is_err());
+                assert!(compare(&current, &current, &options).is_ok());
+            });
         Ok(())
     }
     #[test]
-    fn partial_sweep_tables_require_collector_evidence() -> Result<(), String> {
-        for metric in ["P2.hot_wall_ms", "P10.rate", "proxy.rate"] {
-            let table = parse_table(&format!(
-                "measurement\tmin\tmedian\tmax\n{metric}\t1\t1\t1\n"
-            ))?;
-            assert!(compare(&table, &table, &Options::default()).is_err());
-        }
+    fn partial_sweep_tables_require_collector_evidence() -> BenchResult {
+        ["P2.hot_wall_ms", "P10.rate", "proxy.rate"]
+            .into_iter()
+            .try_for_each(|metric| -> BenchResult {
+                let table = parse_table(&format!(
+                    "measurement\tmin\tmedian\tmax\n{metric}\t1\t1\t1\n"
+                ))?;
+                assert!(compare(&table, &table, &Options::default()).is_err());
+                Ok(())
+            })?;
         Ok(())
     }
     #[test]
-    fn failed_collector_tables_are_not_regression_evidence() -> Result<(), String> {
+    fn failed_collector_tables_are_not_regression_evidence() -> BenchResult {
         let table = |status: &str, median: u64| {
             parse_table(&format!(
                 "# collector.success\t{status}\nmeasurement\tmin\tmedian\tmax\nP1.ms\t{median}\t{median}\t{median}\n"
@@ -438,12 +449,14 @@ mod tests {
         assert_eq!(
             compare(&successful, &interrupted, &options)
                 .err()
+                .map(|error| error.to_string())
                 .as_deref(),
             Some("after collector.success=no; expected yes")
         );
         assert_eq!(
             compare(&interrupted, &successful, &options)
                 .err()
+                .map(|error| error.to_string())
                 .as_deref(),
             Some("before collector.success=no; expected yes")
         );
@@ -507,7 +520,7 @@ mod tests {
         ));
     }
     #[test]
-    fn unverified_seed_parity_keeps_timing_comparison_informational() -> Result<(), String> {
+    fn unverified_seed_parity_keeps_timing_comparison_informational() -> BenchResult {
         let before = parse_table(
             "# collector.success\tyes\n# seed_fixture_parity\tunverified: no row reconciliation\n# publishable\tnot publishable\nmeasurement\tmin\tmedian\tmax\nP1.cold_wall_ms\t100\t100\t100\n",
         )?;
@@ -525,7 +538,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn settings_and_missing_measurements_are_refused() -> Result<(), String> {
+    fn settings_and_missing_measurements_are_refused() -> BenchResult {
         let before =
             verified_table("# profile\tthin\nmeasurement\tmin\tmedian\tmax\nP1.x\t1\t1\t1\n")?;
         let after =
@@ -561,7 +574,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn changed_server_setting_requires_override() -> Result<(), String> {
+    fn changed_server_setting_requires_override() -> BenchResult {
         let before = verified_table(
             "# server.shared_buffers\t128MB\nmeasurement\tmin\tmedian\tmax\nP1.ms\t100\t100\t100\n",
         )?;
@@ -571,7 +584,7 @@ mod tests {
         let error = compare(&before, &after, &Options::default())
             .err()
             .ok_or("different settings accepted")?;
-        assert!(error.contains("server settings"));
+        assert!(error.to_string().contains("server settings"));
         let allowed = Options {
             band_percent: None,
             allow_different_server: true,
@@ -587,7 +600,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn changed_workload_or_host_is_not_comparable_by_default() -> Result<(), String> {
+    fn changed_workload_or_host_is_not_comparable_by_default() -> BenchResult {
         [
             "catalog_sha256",
             "sweep.target",
@@ -638,7 +651,7 @@ mod tests {
         })
     }
     #[test]
-    fn missing_after_measurement_is_named() -> Result<(), String> {
+    fn missing_after_measurement_is_named() -> BenchResult {
         let before = verified_table(
             "measurement\tmin\tmedian\tmax\nP1.ms\t1\t1\t1\nP5.resources_per_second\t2\t2\t2\n",
         )?;
@@ -647,13 +660,13 @@ mod tests {
             .err()
             .ok_or("missing measurement accepted")?;
         assert_eq!(
-            error,
+            error.to_string(),
             "measurement P5.resources_per_second missing from after"
         );
         Ok(())
     }
     #[test]
-    fn comparison_arguments_and_changes_cover_boundaries() -> Result<(), String> {
+    fn comparison_arguments_and_changes_cover_boundaries() -> BenchResult {
         let parse = |words: &[&str]| parse_args(&mut words.iter().map(|word| (*word).to_owned()));
         let args = parse(&["a", "b", "--band", "7", "--allow-different-server"])?;
         assert_eq!(args.options.band_percent, Some(7));
@@ -693,7 +706,7 @@ mod tests {
         .for_each(|text| assert!(parse_table(text).is_err()));
     }
     #[test]
-    fn build_and_measured_protocol_are_comparison_settings() -> Result<(), String> {
+    fn build_and_measured_protocol_are_comparison_settings() -> BenchResult {
         ["build", "protocol"].iter().try_for_each(|key| {
             let before = verified_table(&format!(
                 "# {key}\tfirst\nmeasurement\tmin\tmedian\tmax\nP1.x\t1\t1\t1\n"
@@ -719,11 +732,11 @@ mod tests {
                     .iter()
                     .any(|line| line.contains("not comparable"))
             );
-            Ok::<_, String>(())
+            Ok::<_, BenchError>(())
         })
     }
     #[test]
-    fn unavailable_ranges_round_trip_but_are_not_compared() -> Result<(), String> {
+    fn unavailable_ranges_round_trip_but_are_not_compared() -> BenchResult {
         let unavailable = verified_table(
             "measurement\tmin\tmedian\tmax\nP5.x\tunavailable\tunavailable\tunavailable\n",
         )?;
@@ -733,12 +746,14 @@ mod tests {
             compare(&unavailable, &numeric, &Options::default())
                 .err()
                 .ok_or("unavailable compared")?
+                .to_string()
                 .contains("P5.x unavailable in before")
         );
         assert!(
             compare(&numeric, &unavailable, &Options::default())
                 .err()
                 .ok_or("unavailable compared")?
+                .to_string()
                 .contains("P5.x unavailable in after")
         );
         assert!(

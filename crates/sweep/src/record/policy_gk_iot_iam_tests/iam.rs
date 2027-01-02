@@ -59,127 +59,148 @@ async fn given_shared_policy_names_under_two_owners_when_native_wire_pages_resum
 -> TestResult {
     let catalog = fixture::catalog()?;
     for case in CASES {
-        let parent = fixture::plan(&catalog, case.service, case.parent)?;
-        let child = fixture::plan(&catalog, case.service, case.child)?;
-        let mut scenario = Scenario::new(&catalog, case.child).await?;
-        scenario.seed(parent).await?;
-        let lease = scenario.claim(case.parent).await?;
-        let request = scenario.request(parent, &lease)?;
-        let wire = scenario
-            .apply(&catalog, parent, lease, &request, &parents(case)?)
-            .await?;
-        if case.parent == "ListPolicies" {
-            request_contains(&wire, "Scope=Local")?;
-        }
-        let mut parents_seen = std::collections::BTreeSet::new();
-        let mut described_keys = std::collections::BTreeSet::new();
-        let mut resumptions = 0;
-        let pages = if case.service == "kms" { 6 } else { 4 };
-        for _ in 0..pages {
-            let next_lease = scenario
-                .store
-                .claim(&scenario.sweep, 1000, 10000)
-                .await?
-                .ok_or("expected durable child work absent")?;
-            let operation = next_lease.scope().operation().as_str();
-            let describe = case.service == "kms" && operation == "DescribeKey";
-            let plan = if describe {
-                fixture::plan(&catalog, "kms", "DescribeKey")?
-            } else {
-                assert_eq!(operation, case.child);
-                child
-            };
-            let resumed = next_lease.token().is_some();
-            let resolved_request = scenario.request(plan, &next_lease)?;
-            let binding = plan.bindings().first().ok_or("owner binding absent")?;
-            let ValueRef::Text(owner) =
-                path_value(resolved_request.root(), &binding.path)?.ok_or("actual owner absent")?
-            else {
-                return Err("actual owner is not text".into());
-            };
-            if case.service == "kms" {
-                assert!(owner.starts_with("arn:aws:kms:us-east-1:123456789012:key/"));
-            }
-            if describe {
-                assert!(!resumed);
-                assert!(described_keys.insert(owner.to_owned()));
-                let id = owner.rsplit('/').next().ok_or("missing key ID")?;
-                let body = serde_json::to_vec(&json!({"KeyMetadata":{"Arn":owner,"KeyId":id}}))?;
-                let next_wire = scenario
-                    .apply(&catalog, plan, next_lease, &resolved_request, &body)
-                    .await?;
-                assert_eq!(
-                    serde_json::from_slice::<Json>(&next_wire.body)?,
-                    json!({"KeyId":owner})
-                );
-                scenario = scenario.reopen().await?;
-                continue;
-            }
-            parents_seen.insert(owner.to_owned());
-            if resumed {
-                resumptions += 1;
-            }
-            let next_wire = scenario
-                .apply(
-                    &catalog,
-                    child,
-                    next_lease,
-                    &resolved_request,
-                    &policy_page(case, resumed),
-                )
-                .await?;
-            request_contains(
-                &next_wire,
-                if owner.ends_with("parent-a") {
-                    "parent-a"
-                } else {
-                    "parent-b"
-                },
-            )?;
-            if resumed {
-                request_contains(&next_wire, "resume2")?;
-            }
-            scenario = scenario.reopen().await?;
-        }
-        assert_eq!(parents_seen.len(), 2);
-        if case.service == "kms" {
-            assert_eq!(described_keys, parents_seen);
-            scenario.assert_nodes(case.parent_kind, 2).await?;
-        }
-        assert_eq!(resumptions, 2, "empty first page was silently terminal");
-        let nodes = scenario.assert_nodes(case.kind, 2).await?;
-        assert_ne!(
-            nodes.first().ok_or("first policy absent")?.2,
-            nodes.last().ok_or("second policy absent")?.2
-        );
-        let reader = scenario.reader().await?;
-        let edges: Vec<(String, String)> = sqlx::query_as(
-            "SELECT to_kind,to_id FROM edges WHERE from_kind=$1 AND relation=$2 ORDER BY to_id",
-        )
-        .bind(case.kind)
-        .bind(case.relation)
-        .fetch_all(&reader)
-        .await?;
-        assert_eq!(edges.len(), 2, "owner edges were not resolved");
-        assert!(edges.iter().all(|(kind, _)| kind == case.parent_kind));
-        assert!(
-            edges
-                .iter()
-                .zip(["parent-a", "parent-b"])
-                .all(|((_, id), name)| id.ends_with(name))
-        );
-        reader.close().await;
-        assert!(
-            scenario
-                .store
-                .claim(&scenario.sweep, 1000, 10000)
-                .await?
-                .is_none(),
-            "unexpected policy-body or credential work"
-        );
-        scenario.finish().await?;
+        run_policy_case(&catalog, case).await?;
     }
     Ok(())
+}
+
+async fn run_policy_case(catalog: &RuntimeCatalog<'_>, case: &PolicyCase) -> TestResult {
+    let parent = fixture::plan(catalog, case.service, case.parent)?;
+    let child = fixture::plan(catalog, case.service, case.child)?;
+    let mut scenario = Scenario::new(catalog, case.child).await?;
+    scenario.seed(parent).await?;
+    let lease = scenario.claim(case.parent).await?;
+    let request = scenario.request(parent, &lease)?;
+    let wire = scenario
+        .apply(catalog, parent, lease, &request, &parents(case)?)
+        .await?;
+    if case.parent == "ListPolicies" {
+        request_contains(&wire, "Scope=Local")?;
+    }
+    let mut progress = PolicyProgress::default();
+    let pages = if case.service == "kms" { 6 } else { 4 };
+    for _ in 0..pages {
+        scenario = run_policy_page(scenario, catalog, case, child, &mut progress).await?;
+    }
+    assert_eq!(progress.parents_seen.len(), 2);
+    if case.service == "kms" {
+        assert_eq!(progress.described_keys, progress.parents_seen);
+        scenario.assert_nodes(case.parent_kind, 2).await?;
+    }
+    assert_eq!(
+        progress.resumptions, 2,
+        "empty first page was silently terminal"
+    );
+    let nodes = scenario.assert_nodes(case.kind, 2).await?;
+    assert_ne!(
+        nodes.first().ok_or("first policy absent")?.2,
+        nodes.last().ok_or("second policy absent")?.2
+    );
+    let reader = scenario.reader().await?;
+    let edges: Vec<(String, String)> = sqlx::query_as(
+        "SELECT to_kind,to_id FROM edges WHERE from_kind=$1 AND relation=$2 ORDER BY to_id",
+    )
+    .bind(case.kind)
+    .bind(case.relation)
+    .fetch_all(&reader)
+    .await?;
+    assert_eq!(edges.len(), 2, "owner edges were not resolved");
+    assert!(edges.iter().all(|(kind, _)| kind == case.parent_kind));
+    assert!(
+        edges
+            .iter()
+            .zip(["parent-a", "parent-b"])
+            .all(|((_, id), name)| id.ends_with(name))
+    );
+    reader.close().await;
+    assert!(
+        scenario
+            .store
+            .claim(&scenario.sweep, 1000, 10000)
+            .await?
+            .is_none(),
+        "unexpected policy-body or credential work"
+    );
+    scenario.finish().await
+}
+
+#[derive(Default)]
+struct PolicyProgress {
+    parents_seen: std::collections::BTreeSet<String>,
+    described_keys: std::collections::BTreeSet<String>,
+    resumptions: usize,
+}
+
+async fn run_policy_page(
+    mut scenario: Scenario,
+    catalog: &RuntimeCatalog<'_>,
+    case: &PolicyCase,
+    child: &CallablePlan<'_>,
+    progress: &mut PolicyProgress,
+) -> TestResult<Scenario> {
+    let next_lease = scenario
+        .store
+        .claim(&scenario.sweep, 1000, 10000)
+        .await?
+        .ok_or("expected durable child work absent")?;
+    let operation = next_lease.scope().operation().as_str();
+    let describe = case.service == "kms" && operation == "DescribeKey";
+    let plan = if describe {
+        fixture::plan(catalog, "kms", "DescribeKey")?
+    } else {
+        assert_eq!(operation, case.child);
+        child
+    };
+    let resumed = next_lease.token().is_some();
+    let resolved_request = scenario.request(plan, &next_lease)?;
+    let binding = plan.bindings().first().ok_or("owner binding absent")?;
+    let ValueRef::Text(owner) =
+        path_value(resolved_request.root(), &binding.path)?.ok_or("actual owner absent")?
+    else {
+        return Err("actual owner is not text".into());
+    };
+    if case.service == "kms" {
+        assert!(owner.starts_with("arn:aws:kms:us-east-1:123456789012:key/"));
+    }
+    if describe {
+        assert!(!resumed);
+        assert!(progress.described_keys.insert(owner.to_owned()));
+        let id = owner.rsplit('/').next().ok_or("missing key ID")?;
+        let body = serde_json::to_vec(&json!({"KeyMetadata":{"Arn":owner,"KeyId":id}}))?;
+        let next_wire = scenario
+            .apply(catalog, plan, next_lease, &resolved_request, &body)
+            .await?;
+        assert_eq!(
+            serde_json::from_slice::<Json>(&next_wire.body)?,
+            json!({"KeyId":owner})
+        );
+        return scenario.reopen().await;
+    }
+    progress.parents_seen.insert(owner.to_owned());
+    if resumed {
+        progress.resumptions += 1;
+    }
+    let next_wire = scenario
+        .apply(
+            catalog,
+            child,
+            next_lease,
+            &resolved_request,
+            &policy_page(case, resumed),
+        )
+        .await?;
+    request_contains(
+        &next_wire,
+        if owner.ends_with("parent-a") {
+            "parent-a"
+        } else {
+            "parent-b"
+        },
+    )?;
+    if resumed {
+        request_contains(&next_wire, "resume2")?;
+    }
+    scenario.reopen().await
 }
 
 fn parents(case: &PolicyCase) -> TestResult<Vec<u8>> {

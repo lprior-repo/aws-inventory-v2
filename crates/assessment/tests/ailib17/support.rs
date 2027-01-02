@@ -1,7 +1,8 @@
 use super::inventory_questions::{CapturedQuestionFixture, FixtureResult};
 use inventory_assessment::query::{
     library::{
-        self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib17,
+        self, InventoryLibrary, InventoryPack, InventoryRunOptions, LibraryRunError, Question,
+        ailib17,
         projection::{
             CapturedCoverage, CapturedDetail, CapturedInventory, CapturedProjection,
             CapturedResource, CapturedScope, CoverageFailure, DetailMissingReason, Subject,
@@ -459,10 +460,12 @@ pub(super) async fn run_pack(
     pack.run(
         question,
         projection,
-        account,
-        region,
-        QueryBudget::default(),
-        &CancellationToken::new(),
+        &InventoryRunOptions::new(
+            account,
+            region,
+            QueryBudget::default(),
+            &CancellationToken::new(),
+        ),
     )
     .await
 }
@@ -479,10 +482,12 @@ pub(super) async fn run_consumer(
             Subject::Backups,
             question,
             projection,
-            account,
-            region,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                account,
+                region,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await
 }

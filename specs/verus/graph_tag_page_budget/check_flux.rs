@@ -1,5 +1,7 @@
+use std::io::Write as _;
 use std::{
-    env, fs, io,
+    env, fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Output},
 };
@@ -32,29 +34,51 @@ fn output(result: &Output) -> String {
     )
 }
 
+enum ReceiptLine {
+    Skip,
+    Reject,
+    Receipt(String),
+}
+
+fn styled_receipt(line: &str) -> Option<Result<&str, ()>> {
+    let rest = line.strip_prefix("\x1b[1msummary.\x1b[0m ")?;
+    Some(rest.strip_suffix("\x1b[0m").ok_or(()))
+}
+
+fn receipt_line(line: &str) -> ReceiptLine {
+    match styled_receipt(line) {
+        Some(Ok(rest)) => ReceiptLine::Receipt(rest.to_owned()),
+        Some(Err(())) => ReceiptLine::Reject,
+        None => plain_receipt(line),
+    }
+}
+
+fn plain_receipt(line: &str) -> ReceiptLine {
+    if let Some(rest) = line.strip_prefix("summary. ") {
+        return ReceiptLine::Receipt(rest.to_owned());
+    }
+    if line.contains("summary.")
+        || line.contains(" functions processed:")
+        || line.contains(" function processed:")
+        || line.contains("\x1b[1msummary")
+    {
+        ReceiptLine::Reject
+    } else {
+        ReceiptLine::Skip
+    }
+}
+
 fn exact_positive_receipt(stdout: &[u8], stderr: &[u8]) -> bool {
     let stdout = String::from_utf8_lossy(stdout);
     let stderr = String::from_utf8_lossy(stderr);
     let mut found = false;
     for line in stdout.lines().chain(stderr.lines()).map(str::trim) {
-        let receipt = if let Some(rest) = line.strip_prefix("\x1b[1msummary.\x1b[0m ") {
-            let Some(rest) = rest.strip_suffix("\x1b[0m") else {
-                return false;
-            };
-            rest
-        } else if let Some(rest) = line.strip_prefix("summary. ") {
-            rest
-        } else {
-            if line.contains("summary.")
-                || line.contains(" functions processed:")
-                || line.contains(" function processed:")
-                || line.contains("\x1b[1msummary")
-            {
-                return false;
-            }
-            continue;
+        let receipt = match receipt_line(line) {
+            ReceiptLine::Skip => continue,
+            ReceiptLine::Reject => return false,
+            ReceiptLine::Receipt(receipt) => receipt,
         };
-        if found || receipt.contains('\x1b') || !valid_positive_receipt(receipt) {
+        if found || receipt.contains('\x1b') || !valid_positive_receipt(&receipt) {
             return false;
         }
         found = true;
@@ -269,7 +293,12 @@ fn main() -> io::Result<()> {
             && negative.contains("usize[remaining - 1]"),
         format!("Identity mutation did not violate the exact debit postcondition: {negative}"),
     )?;
-    println!("Flux: {POSITIVE_SUMMARY}; identity debit rejected at remaining - 1 postcondition");
+    if let Err(error) = writeln!(
+        io::stdout().lock(),
+        "Flux: {POSITIVE_SUMMARY}; identity debit rejected at remaining - 1 postcondition"
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
     Ok(())
 }
 

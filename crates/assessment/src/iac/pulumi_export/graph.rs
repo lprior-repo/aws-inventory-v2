@@ -41,6 +41,12 @@ pub(super) struct ReferenceGraph {
     fixed_cycle: bool,
 }
 
+pub(super) struct RecordedTargets {
+    pub(super) parent: Option<usize>,
+    pub(super) provider: Option<usize>,
+    pub(super) dependency_start: usize,
+}
+
 impl ReferenceGraph {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(graph => ensures graph.empty_model(),))]
@@ -72,12 +78,13 @@ impl ReferenceGraph {
         &mut self,
         row_count: usize,
         source: usize,
-        parent: Option<usize>,
-        provider: Option<usize>,
-        dependency_start: usize,
+        targets: &RecordedTargets,
     ) -> Result<(), PulumiError> {
         let dependency_end = self.dependencies.len();
-        if parent.is_none() && provider.is_none() && dependency_start == dependency_end {
+        if targets.parent.is_none()
+            && targets.provider.is_none()
+            && targets.dependency_start == dependency_end
+        {
             return Ok(());
         }
         if self.nodes.is_empty() {
@@ -90,14 +97,14 @@ impl ReferenceGraph {
             .nodes
             .get_mut(source)
             .ok_or(PulumiError::InvalidResource)?;
-        node.parent = parent;
-        node.provider = provider;
-        node.dependency_start = dependency_start;
+        node.parent = targets.parent;
+        node.provider = targets.provider;
+        node.dependency_start = targets.dependency_start;
         node.dependency_end = dependency_end;
         for target in node.targets(Some(&self.dependencies))? {
             Self::increment_incoming(&mut self.nodes, target)?;
         }
-        self.has_bound_provider |= provider.is_some();
+        self.has_bound_provider |= targets.provider.is_some();
         Ok(())
     }
 
@@ -157,20 +164,26 @@ impl ReferenceGraph {
             node.incoming_or_rank = rank;
             rank = rank.saturating_add(1);
             for target in targets {
-                let next_node = self
-                    .nodes
-                    .get_mut(target)
-                    .ok_or(PulumiError::InvalidResource)?;
-                next_node.incoming_or_rank = next_node
-                    .incoming_or_rank
-                    .checked_sub(1)
-                    .ok_or(PulumiError::InvalidResource)?;
-                if next_node.incoming_or_rank == 0 {
-                    ready.push(target);
-                }
+                Self::decrement_incoming(&mut self.nodes, ready, target)?;
             }
         }
         Ok(true)
+    }
+
+    fn decrement_incoming(
+        nodes: &mut [ReferenceNode],
+        ready: &mut Vec<usize>,
+        target: usize,
+    ) -> Result<(), PulumiError> {
+        let next_node = nodes.get_mut(target).ok_or(PulumiError::InvalidResource)?;
+        next_node.incoming_or_rank = next_node
+            .incoming_or_rank
+            .checked_sub(1)
+            .ok_or(PulumiError::InvalidResource)?;
+        if next_node.incoming_or_rank == 0 {
+            ready.push(target);
+        }
+        Ok(())
     }
 
     fn reset_fixed_incoming(&mut self) -> Result<(), PulumiError> {

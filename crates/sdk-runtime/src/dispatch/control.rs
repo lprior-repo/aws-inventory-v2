@@ -336,7 +336,15 @@ impl Control {
         let verdict = self.verdict(sample.stalled, lossy);
         let recovered = now >= self.hold_until;
         if !self.pinned {
-            self.apply_verdict(now, flow, delta.as_ref(), recovered, verdict);
+            match verdict {
+                Verdict::Stalled if recovered => self.cut(now, flow, 4, 5),
+                Verdict::Lossy if recovered => self.cut(now, flow, 7, 8),
+                Verdict::Behind => self.startup = false,
+                Verdict::Clear if recovered && self.limited => {
+                    self.adjust_clear(flow, delta.as_ref());
+                }
+                Verdict::Stalled | Verdict::Lossy | Verdict::Clear => {}
+            }
         }
         tracing::trace!(target: "inventory_sched", kind = "send_rate", rate = self.rate,
             previous, startup = self.startup, limited = self.limited, verdict = ?verdict,
@@ -349,23 +357,6 @@ impl Control {
         self.limited = false;
         self.released = 0;
         self.settled = 0;
-    }
-
-    fn apply_verdict(
-        &mut self,
-        now: Instant,
-        flow: u64,
-        delta: Option<&TcpCounters>,
-        recovered: bool,
-        verdict: Verdict,
-    ) {
-        match verdict {
-            Verdict::Stalled if recovered => self.cut(now, flow, 4, 5),
-            Verdict::Lossy if recovered => self.cut(now, flow, 7, 8),
-            Verdict::Behind => self.startup = false,
-            Verdict::Clear if recovered && self.limited => self.adjust_clear(flow, delta),
-            Verdict::Stalled | Verdict::Lossy | Verdict::Clear => {}
-        }
     }
 }
 

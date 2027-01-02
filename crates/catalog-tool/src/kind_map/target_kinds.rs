@@ -19,16 +19,11 @@ impl ReviewedTargetKinds {
         std::iter::once(self.primary.as_str()).chain(self.additional.iter().map(String::as_str))
     }
 
-    pub(super) fn iter_sorted(&self) -> impl Iterator<Item = &str> {
-        let mut additional = self.additional.iter().map(String::as_str).peekable();
-        let mut primary = Some(self.primary.as_str());
-        std::iter::from_fn(move || {
-            if primary.is_some_and(|kind| additional.peek().is_none_or(|next| kind < *next)) {
-                primary.take()
-            } else {
-                additional.next()
-            }
-        })
+    pub(super) fn iter_sorted(&self) -> SortedTargetKinds<'_> {
+        SortedTargetKinds {
+            primary: Some(self.primary.as_str()),
+            additional: self.additional.iter().peekable(),
+        }
     }
 
     #[must_use]
@@ -81,6 +76,27 @@ impl ReviewedTargetKinds {
     pub(super) fn expand(&mut self, declared: &[&str], index: usize) -> Result<(), KindMapError> {
         self.additional = validated_additional(&self.primary, declared, index)?;
         Ok(())
+    }
+}
+
+pub(super) struct SortedTargetKinds<'a> {
+    primary: Option<&'a str>,
+    additional: std::iter::Peekable<std::slice::Iter<'a, String>>,
+}
+
+impl<'a> Iterator for SortedTargetKinds<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.primary.is_some_and(|kind| {
+            self.additional
+                .peek()
+                .is_none_or(|next| kind < next.as_str())
+        }) {
+            self.primary.take()
+        } else {
+            self.additional.next().map(String::as_str)
+        }
     }
 }
 

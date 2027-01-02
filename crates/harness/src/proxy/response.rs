@@ -19,7 +19,7 @@ pub(crate) struct Response {
 pub(crate) async fn read<R: AsyncRead + Unpin>(
     reader: &mut BufReader<R>,
     policy: BodyPolicy,
-    decision: Decision,
+    decision: &Decision,
 ) -> Result<Response, ProxyError> {
     for _ in 0..MAX_INFORMATIONAL {
         let head = http::head(reader).await?.ok_or(ProxyError::Framing)?;
@@ -39,13 +39,13 @@ pub(crate) async fn read<R: AsyncRead + Unpin>(
 async fn read_body<R: AsyncRead + Unpin>(
     reader: &mut BufReader<R>,
     framing: Framing,
-    decision: Decision,
+    decision: &Decision,
 ) -> Result<Vec<u8>, ProxyError> {
     match framing {
         Framing::Empty => Ok(Vec::new()),
-        Framing::Length(size) => Ok(corrupt(http::fixed(reader, size).await?, &decision)),
+        Framing::Length(size) => Ok(corrupt(http::fixed(reader, size).await?, decision)),
         Framing::Chunked => chunks(reader, decision).await,
-        Framing::Close => Ok(corrupt(close_body(reader).await?, &decision)),
+        Framing::Close => Ok(corrupt(close_body(reader).await?, decision)),
     }
 }
 
@@ -84,7 +84,7 @@ async fn line<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Result<Vec<u8>
 
 async fn chunks<R: AsyncRead + Unpin>(
     reader: &mut BufReader<R>,
-    decision: Decision,
+    decision: &Decision,
 ) -> Result<Vec<u8>, ProxyError> {
     let mut wire = Vec::new();
     let mut decoded = 0usize;
@@ -129,9 +129,9 @@ async fn chunk_payload<R: AsyncRead + Unpin>(
     reader: &mut BufReader<R>,
     wire: &mut Vec<u8>,
     size: usize,
-    decision: Decision,
+    decision: &Decision,
 ) -> Result<(), ProxyError> {
-    let payload = corrupt(http::fixed(reader, size).await?, &decision);
+    let payload = corrupt(http::fixed(reader, size).await?, decision);
     append(wire, &payload)?;
     if http::fixed(reader, 2).await? != b"\r\n" {
         return Err(ProxyError::Framing);

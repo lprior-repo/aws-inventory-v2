@@ -70,7 +70,7 @@ impl HitGrid {
             ..Self::default()
         };
         for (node, point) in points.iter().enumerate() {
-            let radius = radii.get(node).copied().unwrap_or(DOT_RADIUS);
+            let radius = radii.get(node).map_or(DOT_RADIUS, |radius| *radius);
             if !radius.is_finite() || !point[0].is_finite() || !point[1].is_finite() {
                 grid.valid = false;
                 grid.cells.clear();
@@ -181,7 +181,10 @@ impl EstateLayout {
             dropped_nodes: total_nodes.saturating_sub(count),
             ..Self::default()
         };
-        let inner_keys = keys.get(..count).unwrap_or_default();
+        let inner_keys = match keys.get(..count) {
+            Some(inner_keys) => inner_keys,
+            None => &[],
+        };
         layout.edges = visual_edges(edges, count);
         layout.dropped_edges = edges.len().saturating_sub(layout.edges.len());
         (layout.offsets, layout.neighbours) = adjacency(&layout.edges, count);
@@ -213,13 +216,13 @@ impl EstateLayout {
                 continue;
             }
             if self.degree(start) == 0 {
-                let service = service_of.get(start).copied().unwrap_or(usize::MAX);
+                let service = service_of.get(start).map_or(usize::MAX, |service| *service);
                 alone.entry(service).or_default().push(start);
                 continue;
             }
             let (members, depth) = self.component(start, &mut visited);
             if members.len() < 2 {
-                let service = service_of.get(start).copied().unwrap_or(usize::MAX);
+                let service = service_of.get(start).map_or(usize::MAX, |service| *service);
                 alone.entry(service).or_default().push(start);
                 continue;
             }
@@ -250,7 +253,7 @@ impl EstateLayout {
         let mut depth = vec![0_usize];
         let mut head = 0;
         while let Some(&node) = members.get(head) {
-            let level = depth.get(head).copied().unwrap_or(0).saturating_add(1);
+            let level = depth.get(head).map_or(0, |level| *level).saturating_add(1);
             for &next in self
                 .neighbours_of(node)
                 .iter()
@@ -408,7 +411,7 @@ impl EstateLayout {
     }
 
     fn radius64(&self, node: usize) -> f64 {
-        f64::from(self.radii.get(node).copied().unwrap_or(DOT_RADIUS))
+        f64::from(self.radii.get(node).map_or(DOT_RADIUS, |radius| *radius))
     }
 
     #[must_use]
@@ -418,13 +421,15 @@ impl EstateLayout {
 
     #[must_use]
     pub fn neighbours_of(&self, node: usize) -> &[usize] {
-        let start = self.offsets.get(node).copied().unwrap_or(0);
+        let start = self.offsets.get(node).map_or(0, |offset| *offset);
         let end = self
             .offsets
             .get(node.saturating_add(1))
-            .copied()
-            .unwrap_or(start);
-        self.neighbours.get(start..end).unwrap_or_default()
+            .map_or(start, |offset| *offset);
+        match self.neighbours.get(start..end) {
+            Some(neighbours) => neighbours,
+            None => &[],
+        }
     }
 
     #[must_use]
@@ -434,7 +439,7 @@ impl EstateLayout {
 
     #[must_use]
     pub fn radius(&self, node: usize) -> f32 {
-        self.radii.get(node).copied().unwrap_or(DOT_RADIUS)
+        self.radii.get(node).map_or(DOT_RADIUS, |radius| *radius)
     }
 
     #[must_use]
@@ -631,7 +636,7 @@ fn seed(members: &[usize], depth: &[usize], keys: &[&str]) -> Vec<[f64; 2]> {
                 *seen = seen.saturating_add(1);
                 index
             });
-            let size = count_f64(ring_size.get(level).copied().unwrap_or(1).max(1));
+            let size = count_f64(ring_size.get(level).map_or(1, |size| *size).max(1));
             let jitter = keys.get(node).map_or(0.0, |key| unit(key));
             let angle = TAU * (count_f64(seen) + jitter * 0.35) / size + count_f64(level) * 0.9;
             let distance = LINK * count_f64(level);
@@ -647,15 +652,15 @@ fn radial_star(members: Vec<usize>, radii: &[f64]) -> Item {
         .copied()
         .fold(f64::from(DOT_RADIUS), f64::max);
     let pitch = leaf * 2.0 + f64::from(DOT_GAP);
-    let hub = radii
-        .first()
-        .copied()
-        .unwrap_or_else(|| f64::from(DOT_RADIUS));
+    let hub = radii.first().map_or(f64::from(DOT_RADIUS), |hub| *hub);
     let mut radius = hub + leaf + f64::from(DOT_GAP);
     let mut local = Vec::with_capacity(members.len());
     local.push([0.0, 0.0]);
     let mut phase = 0.0;
-    while local.len() < members.len() {
+    for _ in 0..members.len() {
+        if local.len() >= members.len() {
+            break;
+        }
         let capacity = std::f64::consts::PI / (pitch / (2.0 * radius)).asin();
         let remaining = members.len().saturating_sub(local.len());
         let count = (1..=remaining)
@@ -683,18 +688,18 @@ pub(super) fn whole(value: f64) -> usize {
         return 0;
     }
     if value >= 4_294_967_296.0 {
-        return usize::try_from(u32::MAX).unwrap_or(usize::MAX);
+        return match usize::try_from(u32::MAX) {
+            Ok(value) => value,
+            Err(_) => usize::MAX,
+        };
     }
     let bits = value.to_bits();
     let exponent = (bits >> 52) & 0x7ff;
     let mantissa = (bits & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000;
     let shift = 1075_u64.saturating_sub(exponent);
-    usize::try_from(
-        mantissa
-            .checked_shr(u32::try_from(shift).unwrap_or(63))
-            .unwrap_or(0),
-    )
-    .unwrap_or(usize::MAX)
+    let shift = u32::try_from(shift).unwrap_or(63);
+    let mantissa = mantissa.checked_shr(shift).unwrap_or(0);
+    usize::try_from(mantissa).unwrap_or(usize::MAX)
 }
 
 fn recentre(points: &mut [[f64; 2]], radii: &[f64]) -> f64 {
@@ -759,18 +764,22 @@ fn pack(radii: impl ExactSizeIterator<Item = f64>) -> Vec<[f64; 2]> {
         return pack_linear(radii);
     }
     let collected_radii: Vec<f64> = radii.collect();
-    pack_spatial(&collected_radii).unwrap_or_else(|| pack_linear(collected_radii.iter().copied()))
+    match pack_spatial(&collected_radii) {
+        Some(packed) => packed,
+        None => pack_linear(collected_radii.iter().copied()),
+    }
 }
 
 fn pack_linear(radii: impl Iterator<Item = f64>) -> Vec<[f64; 2]> {
     let mut placed: Vec<([f64; 2], f64)> = Vec::new();
     for radius in radii {
-        let centre = placed
-            .first()
-            .map_or(Some([0.0, 0.0]), |&(_, first)| {
-                free_spot(&placed, first, radius)
-            })
-            .unwrap_or_else(|| beyond(&placed, radius));
+        let spot = placed.first().map_or(Some([0.0, 0.0]), |&(_, first)| {
+            free_spot(&placed, first, radius)
+        });
+        let centre = match spot {
+            Some(centre) => centre,
+            None => beyond(&placed, radius),
+        };
         placed.push((centre, radius));
     }
     placed.into_iter().map(|(centre, _)| centre).collect()
@@ -794,7 +803,10 @@ fn pack_spatial(radii: &[f64]) -> Option<Vec<[f64; 2]>> {
         let centre = placed.first().map_or(Some([0.0, 0.0]), |&(_, first)| {
             free_spot_spatial(&placed, &cells, cell_size, first, radius)
         });
-        let inner_centre = centre.unwrap_or_else(|| beyond(&placed, radius));
+        let inner_centre = match centre {
+            Some(centre) => centre,
+            None => beyond(&placed, radius),
+        };
         let cell = pack_cell(inner_centre, cell_size)?;
         cells.entry(cell).or_default().push(placed.len());
         placed.push((inner_centre, radius));
@@ -816,22 +828,44 @@ fn free_spot_spatial(
     first: f64,
     radius: f64,
 ) -> Option<[f64; 2]> {
+    find_ring_spot(first, radius, |candidate| {
+        spatial_clear(placed, cells, cell_size, candidate, radius)
+    })
+}
+
+fn find_ring_spot(
+    first: f64,
+    radius: f64,
+    mut is_clear: impl FnMut([f64; 2]) -> bool,
+) -> Option<[f64; 2]> {
     let step = (radius * 0.5).max(LINK * 0.4);
     let start = first + radius + PACK_GAP;
     for ring in 0..MAX_RINGS {
         let distance = start + f64::from(ring) * step;
         let angle_step = (step / distance).min(TAU / 8.0);
         let phase = f64::from(ring) * 0.61;
-        for sample in 0..MAX_SAMPLES {
-            let turn = f64::from(sample) * angle_step;
-            if turn >= TAU {
-                break;
-            }
-            let angle = phase + turn;
-            let candidate = [distance * angle.cos() * ASPECT, distance * angle.sin()];
-            if spatial_clear(placed, cells, cell_size, candidate, radius) {
-                return Some(candidate);
-            }
+        if let Some(candidate) = scan_ring(distance, angle_step, phase, &mut is_clear) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn scan_ring(
+    distance: f64,
+    angle_step: f64,
+    phase: f64,
+    is_clear: &mut impl FnMut([f64; 2]) -> bool,
+) -> Option<[f64; 2]> {
+    for sample in 0..MAX_SAMPLES {
+        let turn = f64::from(sample) * angle_step;
+        if turn >= TAU {
+            break;
+        }
+        let angle = phase + turn;
+        let candidate = [distance * angle.cos() * ASPECT, distance * angle.sin()];
+        if is_clear(candidate) {
+            return Some(candidate);
         }
     }
     None
@@ -861,29 +895,11 @@ fn spatial_clear(
 }
 
 fn free_spot(placed: &[([f64; 2], f64)], first: f64, radius: f64) -> Option<[f64; 2]> {
-    let step = (radius * 0.5).max(LINK * 0.4);
-    let start = first + radius + PACK_GAP;
-    for ring in 0..MAX_RINGS {
-        let distance = start + f64::from(ring) * step;
-        let angle_step = (step / distance).min(TAU / 8.0);
-        let phase = f64::from(ring) * 0.61;
-        for sample in 0..MAX_SAMPLES {
-            let turn = f64::from(sample) * angle_step;
-            if turn >= TAU {
-                break;
-            }
-            let angle = phase + turn;
-            let candidate = [distance * angle.cos() * ASPECT, distance * angle.sin()];
-            let clear = placed.iter().all(|(centre, other)| {
-                (candidate[0] - centre[0]).hypot(candidate[1] - centre[1])
-                    >= radius + other + PACK_GAP
-            });
-            if clear {
-                return Some(candidate);
-            }
-        }
-    }
-    None
+    find_ring_spot(first, radius, |candidate| {
+        placed.iter().all(|(centre, other)| {
+            (candidate[0] - centre[0]).hypot(candidate[1] - centre[1]) >= radius + other + PACK_GAP
+        })
+    })
 }
 
 fn beyond(placed: &[([f64; 2], f64)], radius: f64) -> [f64; 2] {

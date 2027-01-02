@@ -10,7 +10,10 @@ pub(super) fn vpc(
     stored: &super::Stored<'_>,
     scope: &Scope,
 ) -> Result<Deployment, ClassifyError> {
-    let id = text(root, &["VpcId"], catalog)?.unwrap_or(stored.id);
+    let id = match text(root, &["VpcId"], catalog)? {
+        Some(id) => id,
+        None => stored.id,
+    };
     if matches!(
         scope.vpc_state(id),
         VpcEvidenceState::Incomplete | VpcEvidenceState::Ambiguous
@@ -42,7 +45,7 @@ pub(super) fn internet_gateway(
         return Ok(Deployment::Unclassified);
     };
     let mut deployment = Deployment::Deployed;
-    for attachment in attachments.iter()? {
+    for attachment in attachments.try_iter()? {
         let ValueRef::Map(map_attachment) = attachment? else {
             return Ok(Deployment::Unclassified);
         };
@@ -73,7 +76,7 @@ pub(super) fn route_table(
     let Some(ValueRef::List(associations)) = field(root, "Associations", catalog)? else {
         return Ok(Deployment::Unclassified);
     };
-    for association in associations.iter()? {
+    for association in associations.try_iter()? {
         let ValueRef::Map(map_association) = association? else {
             return Ok(Deployment::Unclassified);
         };

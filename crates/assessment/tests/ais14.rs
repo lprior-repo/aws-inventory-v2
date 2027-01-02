@@ -14,7 +14,7 @@
 )]
 
 use inventory_assessment::snapshot::s13::{
-    Committed, LeaseIdentity, Page as QueuePage, QueueState, ScopeIdentity, claim,
+    Committed, LeaseIdentity, Page as QueuePage, QueueLimits, QueueState, ScopeIdentity, claim,
     commit_charged_page, commit_staged_charged_page, prepare_page_staging,
 };
 use inventory_assessment::snapshot::s14::{
@@ -57,7 +57,7 @@ fn stage_page(
     let expected = admission
         .checked_page_bytes(byte_len)
         .map_err(StageError::Admission)?;
-    let mut future = Box::pin(admission.stage(expected, |mut buffer| {
+    let mut future = Box::pin(admission.stage_async(expected, |mut buffer| {
         Box::pin(async move { buffer.fill(0) })
     }));
     match poll_once(&mut future) {
@@ -112,7 +112,7 @@ fn oversized_request_after_success_is_rejected_before_factory_and_does_not_poiso
     let wider_pool = PageAdmission::new(2, 101).unwrap();
     let oversized = wider_pool.checked_page_bytes(101).unwrap();
     let mut factory_called = false;
-    let mut rejected = Box::pin(admission.stage(oversized, |_buffer| {
+    let mut rejected = Box::pin(admission.stage_async(oversized, |_buffer| {
         factory_called = true;
         Box::pin(async { Ok::<_, Infallible>(()) })
     }));
@@ -146,7 +146,7 @@ fn charged_buffer_has_exact_checked_length_and_retains_charge_through_consumptio
     let admission = PageAdmission::new(1, 16).unwrap();
     let expected = admission.checked_page_bytes(8).unwrap();
     let payload = [1, 2, 3, 4, 5, 6, 7, 8];
-    let mut future = Box::pin(admission.stage(expected, |mut buffer| {
+    let mut future = Box::pin(admission.stage_async(expected, |mut buffer| {
         Box::pin(async move {
             assert_eq!(buffer.expected_len(), payload.len());
             buffer.write(&payload)
@@ -170,7 +170,7 @@ fn charged_buffer_has_exact_checked_length_and_retains_charge_through_consumptio
 fn short_payload_is_rejected_without_publishing_zero_filled_suffix() {
     let admission = PageAdmission::new(1, 8).unwrap();
     let expected = admission.checked_page_bytes(8).unwrap();
-    let mut future = Box::pin(admission.stage(expected, |mut buffer| {
+    let mut future = Box::pin(admission.stage_async(expected, |mut buffer| {
         Box::pin(async move { buffer.write(&[9, 8]) })
     }));
     assert!(matches!(
@@ -192,24 +192,26 @@ fn nested_incomplete_stage_cannot_substitute_its_buffer_for_the_outer_charge() {
     let admission = PageAdmission::new(2, 101).unwrap();
     let outer_expected = admission.checked_page_bytes(1).unwrap();
     let inner_admission = admission.clone();
-    let mut future = Box::pin(admission.stage(outer_expected, move |mut outer_writer| {
-        Box::pin(async move {
-            let inner_expected = inner_admission.checked_page_bytes(100).unwrap();
-            let inner = inner_admission
-                .stage(inner_expected, |mut inner_writer| {
-                    Box::pin(async move { inner_writer.write(&[0xA5]) })
-                })
-                .await;
-            assert!(matches!(
-                inner,
-                Err(StageError::Incomplete {
-                    initialized: 1,
-                    expected: 100
-                })
-            ));
-            outer_writer.write(&[0x5A])
-        })
-    }));
+    let mut future = Box::pin(
+        admission.stage_async(outer_expected, move |mut outer_writer| {
+            Box::pin(async move {
+                let inner_expected = inner_admission.checked_page_bytes(100).unwrap();
+                let inner = inner_admission
+                    .stage_async(inner_expected, |mut inner_writer| {
+                        Box::pin(async move { inner_writer.write(&[0xA5]) })
+                    })
+                    .await;
+                assert!(matches!(
+                    inner,
+                    Err(StageError::Incomplete {
+                        initialized: 1,
+                        expected: 100
+                    })
+                ));
+                outer_writer.write(&[0x5A])
+            })
+        }),
+    );
     let Poll::Ready(Ok(outer)) = poll_once(&mut future) else {
         panic!("outer staging did not complete after nested incomplete stage");
     };
@@ -233,7 +235,7 @@ fn nested_incomplete_stage_cannot_substitute_its_buffer_for_the_outer_charge() {
 fn stage_buffer_rejects_overrun_without_advancing_initialized_length() {
     let admission = PageAdmission::new(1, 4).unwrap();
     let expected = admission.checked_page_bytes(4).unwrap();
-    let mut future = Box::pin(admission.stage(expected, |mut buffer| {
+    let mut future = Box::pin(admission.stage_async(expected, |mut buffer| {
         Box::pin(async move {
             buffer.write(&[1, 2])?;
             assert_eq!(buffer.initialized_len(), 2);
@@ -260,7 +262,7 @@ fn stage_future_is_send_for_worker_handoff() {
 
     let admission = PageAdmission::new(1, 8).unwrap();
     let expected = admission.checked_page_bytes(8).unwrap();
-    let future = admission.stage(expected, |mut buffer| {
+    let future = admission.stage_async(expected, |mut buffer| {
         Box::pin(async move { buffer.fill(0) })
     });
     assert_send(&future);
@@ -280,7 +282,7 @@ fn accepted_pages_reach_queue_consumer_in_order_without_rejected_publication() {
     let wider_admission = PageAdmission::new(2, 17).unwrap();
     let oversized = wider_admission.checked_page_bytes(17).unwrap();
     let mut factory_called = false;
-    let mut rejected = Box::pin(admission.stage(oversized, |_buffer| {
+    let mut rejected = Box::pin(admission.stage_async(oversized, |_buffer| {
         factory_called = true;
         Box::pin(async { Ok::<_, Infallible>(()) })
     }));
@@ -380,8 +382,11 @@ async fn consumer_fixture() -> TestResult<(
     if leases.len() != 2 {
         return Err("missing initial work leases".into());
     }
-    let mut queue =
-        QueueState::new_for_catalog(b"ais14-raw-page-admission", 2, 4, 1_048_576, catalog_digest)?;
+    let mut queue = QueueState::new_for_catalog(
+        b"ais14-raw-page-admission",
+        QueueLimits::new(2, 4, 1_048_576),
+        catalog_digest,
+    )?;
     let mut next_work = Vec::new();
     for lease in leases {
         let scope_copy = lease.scope().clone();
@@ -493,7 +498,7 @@ fn stage_payload(
     let expected = admission
         .checked_page_bytes(payload.len())
         .map_err(StageError::Admission)?;
-    let mut future = Box::pin(admission.stage(expected, move |mut buffer| {
+    let mut future = Box::pin(admission.stage_async(expected, move |mut buffer| {
         Box::pin(async move { buffer.write(payload) })
     }));
     match poll_once(&mut future) {
@@ -952,7 +957,7 @@ async fn cancelling_consumer_typed_page_stage_reclaims_its_reservation() -> Test
 fn cancelling_pending_exact_capacity_stage_reclaims_final_permit() {
     let admission = PageAdmission::new(1, 64).unwrap();
     let expected = admission.checked_page_bytes(64).unwrap();
-    let mut future = Box::pin(admission.stage::<Infallible, _>(expected, |_buffer| {
+    let mut future = Box::pin(admission.stage_async(expected, |_buffer| {
         Box::pin(async { std::future::pending::<Result<(), Infallible>>().await })
     }));
     assert!(poll_once(&mut future).is_pending());
@@ -1014,7 +1019,7 @@ fn dropping_cancelled_stage_future_releases_only_its_permit() {
     let held = stage_page(&admission, 20).unwrap();
     let cloned = admission.clone();
     let expected = admission.checked_page_bytes(80).unwrap();
-    let mut future = Box::pin(admission.stage::<Infallible, _>(expected, move |_buffer| {
+    let mut future = Box::pin(admission.stage_async(expected, move |_buffer| {
         Box::pin(async move {
             let _owner = cloned;
             std::future::pending::<Result<(), Infallible>>().await
@@ -1064,7 +1069,7 @@ fn failed_stage_releases_reservation() {
     let admission = PageAdmission::new(2, 100).unwrap();
     let held = stage_page(&admission, 40).unwrap();
     let expected = admission.checked_page_bytes(60).unwrap();
-    let mut future = Box::pin(admission.stage(expected, |_buffer| {
+    let mut future = Box::pin(admission.stage_async(expected, |_buffer| {
         Box::pin(async { Err::<(), _>("staging failure") })
     }));
     assert!(matches!(
@@ -1360,7 +1365,7 @@ fn proptest_accepted_page_survives_oversized_neighbor_and_repeated_exact_limit()
         let wider_pool = PageAdmission::new(2, max_bytes + 1).unwrap();
         let oversized = wider_pool.checked_page_bytes(max_bytes + 1).unwrap();
         let mut factory_called = false;
-        let mut rejected = Box::pin(admission.stage(oversized, |_buffer| {
+        let mut rejected = Box::pin(admission.stage_async(oversized, |_buffer| {
             factory_called = true;
             Box::pin(async { Ok::<_, Infallible>(()) })
         }));

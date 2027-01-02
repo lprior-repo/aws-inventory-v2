@@ -254,7 +254,10 @@ fn validate_queue(
 }
 
 fn valid_name(value: &str, max: usize) -> bool {
-    let base = value.strip_suffix(".fifo").unwrap_or(value);
+    let base = match value.strip_suffix(".fifo") {
+        Some(base) => base,
+        None => value,
+    };
     !base.is_empty()
         && value.len() <= max
         && base

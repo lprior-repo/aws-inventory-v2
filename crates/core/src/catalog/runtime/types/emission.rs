@@ -13,25 +13,27 @@ pub struct ResourceEmissionPlan {
     pub(crate) classification: Option<KindClassificationPlan>,
 }
 
+pub(crate) struct PrimaryEmissionInput<'a> {
+    pub(crate) kind: &'a Kind,
+    pub(crate) items: &'a ItemPlan,
+    pub(crate) identity: &'a IdentityPlan,
+    pub(crate) tags: Option<&'a TagPlan>,
+    pub(crate) exclusions: &'a Exclusions,
+    pub(crate) projection: Option<&'a ResourceProjectionPlan>,
+    pub(crate) classification: Option<&'a KindClassificationPlan>,
+}
+
 impl ResourceEmissionPlan {
-    pub(crate) fn primary(
-        kind: &Kind,
-        items: &ItemPlan,
-        identity: &IdentityPlan,
-        tags: Option<&TagPlan>,
-        exclusions: &Exclusions,
-        projection: Option<&ResourceProjectionPlan>,
-        classification: Option<&KindClassificationPlan>,
-    ) -> Self {
+    pub(crate) fn primary(input: PrimaryEmissionInput<'_>) -> Self {
         Self {
             key: "primary".into(),
-            kind: kind.clone(),
-            items: items.clone(),
-            identity: identity.clone(),
-            tags: tags.cloned(),
-            exclusions: exclusions.clone(),
-            projection: projection.cloned(),
-            classification: classification.cloned(),
+            kind: input.kind.clone(),
+            items: input.items.clone(),
+            identity: input.identity.clone(),
+            tags: input.tags.cloned(),
+            exclusions: input.exclusions.clone(),
+            projection: input.projection.cloned(),
+            classification: input.classification.cloned(),
         }
     }
     #[must_use]

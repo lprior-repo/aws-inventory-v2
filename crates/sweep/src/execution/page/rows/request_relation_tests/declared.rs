@@ -113,13 +113,15 @@ async fn given_declared_self_reference_when_two_sweeps_commit_then_exactly_one_s
         let source = observation(&catalog, "ListSources", row.clone())?;
         let key = source.key().clone();
         let references = super::super::references(
-            &catalog,
-            plan,
-            &RegionId::parse("us-east-1")?,
+            &ReferenceScope {
+                catalog: &catalog,
+                plan,
+                home: &RegionId::parse("us-east-1")?,
+                request: &typed_record([])?,
+                parent: None,
+            },
             &[row],
             std::slice::from_ref(&source),
-            &typed_record([])?,
-            None,
         )?;
         assert_eq!(references.len(), 1);
         commit(&store, "ListSources", vec![source], references, time).await?;
@@ -158,13 +160,15 @@ async fn given_identity_and_separate_reference_fields_when_swept_then_only_the_s
         let source = observation(&catalog, "ListSources", row.clone())?;
         let key = source.key().clone();
         let references = super::super::references(
-            &catalog,
-            plan,
-            &region,
+            &ReferenceScope {
+                catalog: &catalog,
+                plan,
+                home: &region,
+                request: &request,
+                parent: None,
+            },
             &[row],
             std::slice::from_ref(&source),
-            &request,
-            None,
         )?;
         assert_eq!(references.len(), usize::from(separate_reference));
         commit(&store, "ListSources", vec![source], references, at).await?;
@@ -197,15 +201,17 @@ fn observation(
     let account = AccountId::parse("123456789012")?;
     let home = RegionId::parse("us-east-1")?;
     Ok(super::super::observation(
-        catalog,
-        record::IdentityContext {
-            account: &account,
-            region: &home,
+        IdentityScope {
+            catalog,
+            identity_context: record::IdentityContext {
+                account: &account,
+                region: &home,
+            },
+            plan,
+            region: &Region::Regional(home.clone()),
+            request: &typed_record([])?,
         },
-        plan,
-        &Region::Regional(home.clone()),
         row,
-        &typed_record([])?,
         &inventory_core::inventory::DiscoveryContext::empty(),
     )?)
 }

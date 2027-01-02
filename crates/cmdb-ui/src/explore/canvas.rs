@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{ExploreGraph, Hood, HoodNode, View};
+use super::{ExploreGraph, Hood, HoodEdge, HoodNode, View};
 use crate::data::{Edge, Graph, Row};
 
 pub const STACK_PREFIX: &str = "stack:";
@@ -127,17 +127,23 @@ pub fn totals(graph: &ExploreGraph) -> Totals {
         ..Totals::default()
     };
     for edge in &graph.edges {
-        if graph.nodes.contains_key(&edge.from) && graph.nodes.contains_key(&edge.to) {
-            totals.loaded_relationships = totals.loaded_relationships.saturating_add(1);
-            if !graph.hidden_relations.contains(&edge.relation)
-                && graph.drawn(&edge.from)
-                && graph.drawn(&edge.to)
-            {
-                totals.relationships = totals.relationships.saturating_add(1);
-            }
-        }
+        count_relationship(graph, edge, &mut totals);
     }
     totals
+}
+
+fn count_relationship(graph: &ExploreGraph, edge: &HoodEdge, totals: &mut Totals) {
+    if !graph.nodes.contains_key(&edge.from) || !graph.nodes.contains_key(&edge.to) {
+        return;
+    }
+    totals.loaded_relationships = totals.loaded_relationships.saturating_add(1);
+    if graph.hidden_relations.contains(&edge.relation)
+        || !graph.drawn(&edge.from)
+        || !graph.drawn(&edge.to)
+    {
+        return;
+    }
+    totals.relationships = totals.relationships.saturating_add(1);
 }
 
 fn count(value: usize) -> String {

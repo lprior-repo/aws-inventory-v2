@@ -1,5 +1,5 @@
 use super::{App, DataWorker, Filter, ResourceTable, ViewMode, WorkerConfig};
-use crate::chrome::{CHANGED_CHIPS, FACET_CONTROLS};
+use crate::chrome::{CHANGED_CHIPS, FACET_CONTROLS, FacetControls};
 use crate::frame_time::FrameTimeRecorder;
 use crate::table::{SelectionStep, SortKey, caret_pose};
 use makepad_widgets::{
@@ -8,6 +8,13 @@ use makepad_widgets::{
     ScriptValue, ScriptVm, SelectWidgetRefExt, TextInputWidgetRefExt, TimerEvent, ViewWidgetRefExt,
     ids, script_apply_eval, script_eval,
 };
+
+struct FacetChip<'a> {
+    controls: &'a FacetControls,
+    button: &'static [LiveId],
+    row: &'static [LiveId],
+    index: usize,
+}
 
 const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
     (ids!(sort_name), SortKey::Name, "NAME"),
@@ -233,17 +240,17 @@ impl App {
     fn handle_graph_controls(&self, cx: &mut Cx, actions: &Actions) {
         let fit = self.ui.button(cx, ids!(fit_graph)).clicked(actions);
         let trace = self.ui.button(cx, ids!(trace_graph)).clicked(actions);
-        if (fit || trace)
-            && let Some(mut dag) = self
-                .ui
-                .widget(cx, ids!(dag))
-                .borrow_mut::<crate::dag::widget::DagView>()
-        {
-            if fit {
-                dag.fit_graph(cx);
-            } else if let Some(id) = dag.selected_id().map(str::to_owned) {
-                dag.focus_id(cx, &id);
-            }
+        if !fit && !trace {
+            return;
+        }
+        let widget = self.ui.widget(cx, ids!(dag));
+        let Some(mut dag) = widget.borrow_mut::<crate::dag::widget::DagView>() else {
+            return;
+        };
+        if fit {
+            dag.fit_graph(cx);
+        } else if let Some(id) = dag.selected_id().map(str::to_owned) {
+            dag.focus_id(cx, &id);
         }
     }
 
@@ -408,33 +415,13 @@ impl App {
                 return;
             }
             for (index, &(button, _, row)) in controls.chips.iter().enumerate() {
-                if !self.ui.button(cx, button).clicked(actions)
-                    && !self
-                        .ui
-                        .widget(cx, row)
-                        .button(cx, ids!(facet_count))
-                        .clicked(actions)
-                {
-                    continue;
-                }
-                let value = self
-                    .table(cx)
-                    .borrow::<ResourceTable>()
-                    .and_then(|table| crate::chrome::chip_value(&table, controls, index));
-                if let Some(present_value) = value {
-                    let mut filter = self.filter(cx);
-                    self.remember_location(cx);
-                    let slot = controls.value_mut(&mut filter);
-                    *slot = (slot.as_ref() != Some(&present_value)).then_some(present_value);
-                    let input_value = controls.value(&filter).unwrap_or_default().to_owned();
-                    self.request_filter(cx, filter.clone());
-                    if self.filter(cx) == filter {
-                        let input = self.ui.text_input(cx, controls.input);
-                        if input.text() != input_value {
-                            input.set_text(cx, &input_value);
-                        }
-                    }
-                }
+                let chip = FacetChip {
+                    controls,
+                    button,
+                    row,
+                    index,
+                };
+                self.apply_facet_chip_if_clicked(cx, actions, &chip);
             }
         }
         if let Some(text) = self.ui.text_input(cx, ids!(search_input)).changed(actions) {
@@ -493,6 +480,46 @@ impl App {
         }
     }
 
+    fn apply_facet_chip_if_clicked(&mut self, cx: &mut Cx, actions: &Actions, chip: &FacetChip) {
+        if !self.ui.button(cx, chip.button).clicked(actions)
+            && !self
+                .ui
+                .widget(cx, chip.row)
+                .button(cx, ids!(facet_count))
+                .clicked(actions)
+        {
+            return;
+        }
+        let value = self
+            .table(cx)
+            .borrow::<ResourceTable>()
+            .and_then(|table| crate::chrome::chip_value(&table, chip.controls, chip.index));
+        let Some(present_value) = value else {
+            return;
+        };
+        self.apply_facet_chip(cx, chip.controls, present_value);
+    }
+
+    fn apply_facet_chip(
+        &mut self,
+        cx: &mut Cx,
+        controls: &crate::chrome::FacetControls,
+        present_value: String,
+    ) {
+        let mut filter = self.filter(cx);
+        self.remember_location(cx);
+        let slot = controls.value_mut(&mut filter);
+        *slot = (slot.as_ref() != Some(&present_value)).then_some(present_value);
+        let input_value = controls.value(&filter).unwrap_or_default().to_owned();
+        self.request_filter(cx, filter.clone());
+        if self.filter(cx) == filter {
+            let input = self.ui.text_input(cx, controls.input);
+            if input.text() != input_value {
+                input.set_text(cx, &input_value);
+            }
+        }
+    }
+
     pub(super) fn handle_graph_click(&mut self, cx: &mut Cx, actions: &Actions) {
         if self.frame_harness.is_some() {
             return;
@@ -500,34 +527,41 @@ impl App {
         let Some(id) = crate::graph_view::click_id(&self.ui, cx, actions) else {
             return;
         };
-        if let Some(present_id) = id {
-            self.select_graph_resource(cx, &present_id);
-        } else if self.explore_active() {
-            self.explore_stack = None;
-            let changed = self
-                .table(cx)
-                .borrow_mut::<ResourceTable>()
-                .is_some_and(|mut table| table.deselect_keeping_graph(cx));
-            if changed {
-                self.refresh(cx);
-            }
-        } else if self.topology_graph().is_none() {
-            let changed = self
-                .table(cx)
-                .borrow_mut::<ResourceTable>()
-                .is_some_and(|mut table| table.clear_selection(cx));
-            if !changed {
-                return;
-            }
-            let result = self
-                .worker
-                .as_ref()
-                .map_or(Ok(()), crate::worker::DataWorker::invalidate_graph);
-            if let Err(error) = result {
-                self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
-            }
+        match id {
+            Some(present_id) => self.select_graph_resource(cx, &present_id),
+            None if self.explore_active() => self.dismiss_explore_selection(cx),
+            None if self.topology_graph().is_none() => self.clear_inventory_selection(cx),
+            None => {}
+        }
+    }
+
+    fn dismiss_explore_selection(&mut self, cx: &mut Cx) {
+        self.explore_stack = None;
+        let changed = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .is_some_and(|mut table| table.deselect_keeping_graph(cx));
+        if changed {
             self.refresh(cx);
         }
+    }
+
+    fn clear_inventory_selection(&mut self, cx: &mut Cx) {
+        let changed = self
+            .table(cx)
+            .borrow_mut::<ResourceTable>()
+            .is_some_and(|mut table| table.clear_selection(cx));
+        if !changed {
+            return;
+        }
+        let result = self
+            .worker
+            .as_ref()
+            .map_or(Ok(()), crate::worker::DataWorker::invalidate_graph);
+        if let Err(error) = result {
+            self.apply_graph_event(cx, crate::data::Graph::default(), Some(error.to_string()));
+        }
+        self.refresh(cx);
     }
 }
 
@@ -657,22 +691,10 @@ impl App {
     }
     fn handle_view_key(&mut self, cx: &mut Cx, key: &makepad_widgets::KeyEvent) {
         if key.key_code == KeyCode::Escape {
-            if self.view_mode == ViewMode::Graph && self.map_focus && !cx.key_focus_takes_text() {
-                self.toggle_map_focus(cx);
-            } else if self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
-                cx.set_key_focus(Area::Empty);
-            }
+            self.handle_escape_key(cx);
             return;
         }
-        if self.view_mode == ViewMode::Graph
-            && matches!(key.key_code, KeyCode::ReturnKey | KeyCode::NumpadEnter)
-            && !key.modifiers.control
-            && !key.modifiers.logo
-            && !cx.key_focus_takes_text()
-        {
-            if let Some(id) = self.explore_selected_id(cx) {
-                self.explore_open(cx, &id);
-            }
+        if self.graph_enter_opens_selection(cx, key) {
             return;
         }
         if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {
@@ -680,16 +702,37 @@ impl App {
         }
         self.handle_table_key(cx, key.key_code, key.modifiers.alt);
     }
+
+    fn handle_escape_key(&mut self, cx: &mut Cx) {
+        if self.view_mode == ViewMode::Graph && self.map_focus && !cx.key_focus_takes_text() {
+            self.toggle_map_focus(cx);
+        } else if self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
+            cx.set_key_focus(Area::Empty);
+        }
+    }
+
+    fn graph_enter_opens_selection(
+        &mut self,
+        cx: &mut Cx,
+        key: &makepad_widgets::KeyEvent,
+    ) -> bool {
+        if self.view_mode != ViewMode::Graph
+            || !matches!(key.key_code, KeyCode::ReturnKey | KeyCode::NumpadEnter)
+            || key.modifiers.control
+            || key.modifiers.logo
+            || cx.key_focus_takes_text()
+        {
+            return false;
+        }
+        if let Some(id) = self.explore_selected_id(cx) {
+            self.explore_open(cx, &id);
+        }
+        true
+    }
+
     fn handle_table_key(&mut self, cx: &mut Cx, code: KeyCode, alt: bool) {
         if alt {
-            if cx.key_focus_takes_text() && !self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
-                return;
-            }
-            if code == KeyCode::ArrowDown {
-                self.step_table_selection(cx, SelectionStep::By(1));
-            } else if code == KeyCode::ArrowUp {
-                self.step_table_selection(cx, SelectionStep::By(-1));
-            }
+            self.handle_alt_table_key(cx, code);
             return;
         }
         let focus_is_empty = matches!(cx.key_focus(), Area::Empty);
@@ -697,15 +740,7 @@ impl App {
         if !plain_keys_drive_table(focus_is_empty, focus_is_table, cx.key_focus_takes_text()) {
             return;
         }
-        if matches!(code, KeyCode::ReturnKey | KeyCode::NumpadEnter) {
-            let selected = self
-                .table(cx)
-                .borrow::<ResourceTable>()
-                .and_then(|table| table.selected_row())
-                .is_some();
-            if selected {
-                self.open_relationships(cx);
-            }
+        if self.return_opens_relationships(cx, code) {
             return;
         }
         let steps = [
@@ -719,6 +754,32 @@ impl App {
         if let Some((_, step)) = steps.into_iter().find(|(candidate, _)| *candidate == code) {
             self.step_table_selection(cx, step);
         }
+    }
+
+    fn handle_alt_table_key(&mut self, cx: &mut Cx, code: KeyCode) {
+        if cx.key_focus_takes_text() && !self.ui.widget(cx, ids!(search_input)).key_focus(cx) {
+            return;
+        }
+        if code == KeyCode::ArrowDown {
+            self.step_table_selection(cx, SelectionStep::By(1));
+        } else if code == KeyCode::ArrowUp {
+            self.step_table_selection(cx, SelectionStep::By(-1));
+        }
+    }
+
+    fn return_opens_relationships(&mut self, cx: &mut Cx, code: KeyCode) -> bool {
+        if !matches!(code, KeyCode::ReturnKey | KeyCode::NumpadEnter) {
+            return false;
+        }
+        let selected = self
+            .table(cx)
+            .borrow::<ResourceTable>()
+            .and_then(|table| table.selected_row())
+            .is_some();
+        if selected {
+            self.open_relationships(cx);
+        }
+        true
     }
 
     fn step_table_selection(&mut self, cx: &mut Cx, step: SelectionStep) {
@@ -737,50 +798,14 @@ impl App {
 
     fn prepare_event(&mut self, cx: &mut Cx, event: &Event) {
         if let Event::WindowGeomChange(change) = event {
-            let old_width = self.window_width;
-            self.window_width = change.new_geom.inner_size.x;
-            self.window_height = change.new_geom.inner_size.y;
-            self.resize_explore_panel(cx, old_width);
-            let mut search = self.ui.view(cx, ids!(search_box));
-            let width = (self.window_width - 1170.0).clamp(144.0, 310.0);
-            script_apply_eval!(cx, search, {width: #(width)});
-            let mut input = self.ui.text_input(cx, ids!(search_input));
-            let hint = if width < 192.0 {
-                "Name or ID"
-            } else if cfg!(target_os = "macos") {
-                "Find name or ID · Cmd K"
-            } else {
-                "Find name or ID · Ctrl K"
-            };
-            script_apply_eval!(cx, input, {empty_text: #(hint)});
-            let mut panel = self.ui.view(cx, ids!(ontology_panel));
-            let panel_width = (self.window_width * 0.265).clamp(300.0, 378.0);
-            script_apply_eval!(cx, panel, {width: #(panel_width)});
-            self.hold_pane_widths(cx);
-            let compact =
-                change.new_geom.inner_size.x < crate::app::workspace::COMPACT_INSPECTOR_BREAKPOINT;
-            if compact != self.compact_layout {
-                self.compact_layout = compact;
-                self.workspace_chrome_state = None;
-                self.sync_workspace(cx);
-            }
+            self.apply_window_geometry(
+                cx,
+                change.new_geom.inner_size.x,
+                change.new_geom.inner_size.y,
+            );
         }
         if matches!(event, Event::Startup) {
-            self.start_frame_recorder();
-            self.start_frame_harness(cx);
-            self.start_worker(cx);
-            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                table.apply_filter_result(cx, Filter::initial(), Ok(()));
-            }
-            match crate::data::start_view() {
-                crate::data::StartView::Overview => self.show_mode(cx, ViewMode::Overview),
-                crate::data::StartView::Estate => self.show_mode(cx, ViewMode::Estate),
-                crate::data::StartView::EstateSample => {
-                    self.estate_sample = true;
-                    self.show_mode(cx, ViewMode::Estate);
-                }
-                crate::data::StartView::Inventory => {}
-            }
+            self.start_up(cx);
         }
         if matches!(event, Event::Signal) {
             self.drain_worker(cx);
@@ -791,11 +816,58 @@ impl App {
         }
     }
 
+    fn apply_window_geometry(&mut self, cx: &mut Cx, width: f64, height: f64) {
+        let old_width = self.window_width;
+        self.window_width = width;
+        self.window_height = height;
+        self.resize_explore_panel(cx, old_width);
+        let mut search = self.ui.view(cx, ids!(search_box));
+        let search_width = (self.window_width - 1170.0).clamp(144.0, 310.0);
+        script_apply_eval!(cx, search, {width: #(search_width)});
+        let mut input = self.ui.text_input(cx, ids!(search_input));
+        let hint = if search_width < 192.0 {
+            "Name or ID"
+        } else if cfg!(target_os = "macos") {
+            "Find name or ID · Cmd K"
+        } else {
+            "Find name or ID · Ctrl K"
+        };
+        script_apply_eval!(cx, input, {empty_text: #(hint)});
+        let mut panel = self.ui.view(cx, ids!(ontology_panel));
+        let panel_width = (self.window_width * 0.265).clamp(300.0, 378.0);
+        script_apply_eval!(cx, panel, {width: #(panel_width)});
+        self.hold_pane_widths(cx);
+        let compact = width < crate::app::workspace::COMPACT_INSPECTOR_BREAKPOINT;
+        if compact != self.compact_layout {
+            self.compact_layout = compact;
+            self.workspace_chrome_state = None;
+            self.sync_workspace(cx);
+        }
+    }
+
+    fn start_up(&mut self, cx: &mut Cx) {
+        self.start_frame_recorder();
+        self.start_frame_harness(cx);
+        self.start_worker(cx);
+        if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+            table.apply_filter_result(cx, Filter::initial(), Ok(()));
+        }
+        match crate::data::start_view() {
+            crate::data::StartView::Overview => self.show_mode(cx, ViewMode::Overview),
+            crate::data::StartView::Estate => self.show_mode(cx, ViewMode::Estate),
+            crate::data::StartView::EstateSample => {
+                self.estate_sample = true;
+                self.show_mode(cx, ViewMode::Estate);
+            }
+            crate::data::StartView::Inventory => {}
+        }
+    }
+
     fn start_frame_recorder(&mut self) {
         self.frame_time_recorder = match FrameTimeRecorder::from_env() {
             Ok(recorder) => Some(recorder),
             Err(error) => {
-                eprintln!("{error}");
+                crate::output::stderr(format_args!("{error}\n"));
                 None
             }
         };

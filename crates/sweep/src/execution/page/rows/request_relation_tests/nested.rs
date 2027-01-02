@@ -41,25 +41,29 @@ fn references_for(
         .map(|_| DiscoveryContext::empty())
         .collect::<Vec<_>>();
     let identities = super::super::identities(
-        catalog,
-        record::IdentityContext {
-            account: &account,
-            region: &home,
+        IdentityScope {
+            catalog,
+            identity_context: record::IdentityContext {
+                account: &account,
+                region: &home,
+            },
+            plan,
+            region: &region,
+            request: &request,
         },
-        plan,
-        &region,
         rows,
-        &request,
         &contexts,
     )?;
     Ok(super::super::references(
-        catalog,
-        plan,
-        &home,
+        &ReferenceScope {
+            catalog,
+            plan,
+            home: &home,
+            request: &request,
+            parent: None,
+        },
         rows,
         &identities,
-        &request,
-        None,
     )?)
 }
 

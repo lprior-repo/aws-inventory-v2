@@ -262,15 +262,10 @@ pub fn admits_reference(rule: &RelationshipPlan, reference: &UnresolvedReference
 
 fn matches_reference(rule: &RelationshipPlan, reference: &UnresolvedReference) -> bool {
     let target = &reference.target;
-    let kind_matches = if rule.source == RelationSource::Parent {
-        rule.target_kinds.contains(target.kind())
-    } else {
-        rule.target_kind == *target.kind()
-    };
     rule.source_kind == reference.from.kind
         && rule.relation == reference.relation
         && rule.edge_source == reference.source
-        && kind_matches
+        && target_kind_matches(rule, target.kind())
         && rule.target_path.as_ref() == target.path()
         && rule.target_mode == target.mode()
         && rule.components.len() == target.components().len()
@@ -295,6 +290,14 @@ fn matches_reference(rule: &RelationshipPlan, reference: &UnresolvedReference) -
         )
 }
 
+fn target_kind_matches(rule: &RelationshipPlan, kind: &Kind) -> bool {
+    if rule.source == RelationSource::Parent {
+        rule.target_kinds.contains(kind)
+    } else {
+        rule.target_kind == *kind
+    }
+}
+
 fn owner_matches(
     rule: &RelationshipPlan,
     from: &ResourceKey,
@@ -304,8 +307,9 @@ fn owner_matches(
 ) -> bool {
     match &rule.owner {
         ReferenceOwnerRule::ExecutionAccount => {
-            let matches_scope = execution_scope_matches(rule.scope, from, region, value);
-            account == &from.account && execution_arn_matches(from, region, value) && matches_scope
+            account == &from.account
+                && execution_arn_matches(from, region, value)
+                && execution_scope_matches(rule.scope, from, region, value)
         }
         ReferenceOwnerRule::Arn(owner) => {
             source_partition_matches(from, owner.partition.as_str())

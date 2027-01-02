@@ -233,6 +233,86 @@ record! {
     }
 }
 
+fn validate_observation(
+    observation: &StackObservation,
+    account: &AccountId,
+    region: &Region,
+) -> Result<(), AssessmentError> {
+    if observation.resource.account != *account || observation.resource.region != *region {
+        return Err(AssessmentError::MixedScope);
+    }
+    if observation.resource.kind.as_str() != "AWS::CloudFormation::Stack"
+        || observation.resource.id.as_str().is_empty()
+    {
+        return Err(AssessmentError::InvalidResource);
+    }
+    if observation.period == 0
+        || observation.observed_at_ms == 0
+        || i64::try_from(observation.observed_at_ms).is_err()
+        || observation
+            .evidence_reference
+            .as_bytes()
+            .iter()
+            .all(|byte| *byte == 0)
+        || u64::try_from(observation.evidence.now_ms).ok() != Some(observation.observed_at_ms)
+    {
+        return Err(AssessmentError::InvalidObservation);
+    }
+    Ok(())
+}
+
+fn conflicting_observation(existing: &AssessmentItem, observation: &StackObservation) -> bool {
+    existing.evidence != observation.evidence
+        || existing.evidence_reference != observation.evidence_reference
+        || existing.period != observation.period
+        || existing.observed_at_ms != observation.observed_at_ms
+}
+
+fn build_stack_finding(
+    observation: &StackObservation,
+    account: &AccountId,
+    region: &Region,
+    classification: Classification,
+    findings: &mut FindingLog,
+) -> Result<Option<StableId>, AssessmentError> {
+    if classification != Classification::Finding {
+        return Ok(None);
+    }
+    let mut scope = Vec::new();
+    let scope_len = account
+        .as_str()
+        .len()
+        .checked_add(region.as_str().len())
+        .and_then(|len| len.checked_add(1))
+        .ok_or(AssessmentError::Allocation)?;
+    scope
+        .try_reserve_exact(scope_len)
+        .map_err(|_| AssessmentError::Allocation)?;
+    scope.extend_from_slice(account.as_str().as_bytes());
+    scope.push(b'/');
+    scope.extend_from_slice(region.as_str().as_bytes());
+    let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: observation.observed_at_ms,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+    })?;
+    let finding = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: CheckId::ExpiredPreviewEnvironment.as_str().as_bytes(),
+        rule_version: RULE_VERSION,
+        subject_key: observation.resource.id.as_str().as_bytes(),
+        evidence_source: SOURCE,
+        evidence_reference: observation.evidence_reference,
+        period: observation.period,
+        envelope,
+    })?;
+    findings.record(&finding)?;
+    Ok(Some(finding.stable_id()))
+}
+
 pub fn assess(observations: &[StackObservation]) -> Result<Assessment, AssessmentError> {
     if observations.is_empty() {
         return Err(AssessmentError::EmptyObservations);
@@ -249,77 +329,24 @@ pub fn assess(observations: &[StackObservation]) -> Result<Assessment, Assessmen
         crate::try_vec_exact(observations.len(), AssessmentError::Allocation)?;
     let mut findings = FindingLog::new();
     for observation in observations {
-        if observation.resource.account != account || observation.resource.region != region {
-            return Err(AssessmentError::MixedScope);
-        }
-        if observation.resource.kind.as_str() != "AWS::CloudFormation::Stack"
-            || observation.resource.id.as_str().is_empty()
-        {
-            return Err(AssessmentError::InvalidResource);
-        }
-        if observation.period == 0
-            || observation.observed_at_ms == 0
-            || i64::try_from(observation.observed_at_ms).is_err()
-            || observation
-                .evidence_reference
-                .as_bytes()
-                .iter()
-                .all(|byte| *byte == 0)
-            || u64::try_from(observation.evidence.now_ms).ok() != Some(observation.observed_at_ms)
-        {
-            return Err(AssessmentError::InvalidObservation);
-        }
+        validate_observation(observation, &account, &region)?;
         if let Some(existing) = items
             .iter()
             .find(|item: &&AssessmentItem| item.resource == observation.resource)
         {
-            if existing.evidence != observation.evidence
-                || existing.evidence_reference != observation.evidence_reference
-                || existing.period != observation.period
-                || existing.observed_at_ms != observation.observed_at_ms
-            {
+            if conflicting_observation(existing, observation) {
                 return Err(AssessmentError::ConflictingObservation);
             }
             continue;
         }
         let classification = classify(&observation.evidence);
-        let finding_id = if classification == Classification::Finding {
-            let mut scope = Vec::new();
-            let scope_len = account
-                .as_str()
-                .len()
-                .checked_add(region.as_str().len())
-                .and_then(|len| len.checked_add(1))
-                .ok_or(AssessmentError::Allocation)?;
-            scope
-                .try_reserve_exact(scope_len)
-                .map_err(|_| AssessmentError::Allocation)?;
-            scope.extend_from_slice(account.as_str().as_bytes());
-            scope.push(b'/');
-            scope.extend_from_slice(region.as_str().as_bytes());
-            let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
-            let envelope = Envelope::new(
-                context,
-                CoverageClass::Fresh,
-                ReasonCode::None,
-                observation.observed_at_ms,
-                1000,
-                AmountBasis::Uncertain { usd_micros: 0 },
-            )?;
-            let finding = Finding::new(
-                CheckId::ExpiredPreviewEnvironment.as_str().as_bytes(),
-                RULE_VERSION,
-                observation.resource.id.as_str().as_bytes(),
-                SOURCE,
-                observation.evidence_reference,
-                observation.period,
-                envelope,
-            )?;
-            findings.record(&finding)?;
-            Some(finding.stable_id())
-        } else {
-            None
-        };
+        let finding_id = build_stack_finding(
+            observation,
+            &account,
+            &region,
+            classification,
+            &mut findings,
+        )?;
         items.push(AssessmentItem {
             resource: observation.resource.clone(),
             evidence: observation.evidence.clone(),

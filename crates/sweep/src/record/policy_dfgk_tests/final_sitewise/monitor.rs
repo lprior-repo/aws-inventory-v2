@@ -12,6 +12,166 @@ const PROJECTS: [&str; 2] = [
 const DASHBOARD: &str = "55555555-5555-4555-8555-555555555555";
 const POLICY: &str = "66666666-6666-4666-8666-666666666666";
 
+type MonitorPage = (&'static str, Vec<Json>, String);
+
+fn monitor_page(lease: &inventory_engine::inventory::WorkLease) -> TestResult<MonitorPage> {
+    match lease.scope().operation().as_str() {
+        "ListPortals" => Ok(portal_page()),
+        "ListProjects" => project_page(lease),
+        "ListDashboards" => dashboard_page(lease),
+        "ListAccessPolicies" => access_policy_page(lease),
+        operation => Err(format!("forbidden unexpected Monitor child {operation}").into()),
+    }
+}
+
+fn portal_page() -> MonitorPage {
+    (
+        "portalSummaries",
+        PORTALS.iter().map(|id| json!({"id":id,"name":id,"startUrl":"https://monitor.example.test","status":{"state":"ACTIVE"}})).collect::<Vec<_>>(),
+        String::new(),
+    )
+}
+
+fn project_page(lease: &inventory_engine::inventory::WorkLease) -> TestResult<MonitorPage> {
+    let portal = lease
+        .scope()
+        .parent()
+        .ok_or("project lost portal")?
+        .id
+        .as_str()
+        .to_owned();
+    let ordinal = PORTALS
+        .iter()
+        .position(|id| *id == portal)
+        .ok_or("unknown bound portal")?;
+    assert_eq!(
+        lease.scope().parent().map(|parent| parent.id.as_str()),
+        Some(portal.as_str())
+    );
+    let project = PROJECTS.get(ordinal).ok_or("project fixture absent")?;
+    Ok((
+        "projectSummaries",
+        vec![
+            json!({"id":project,"name":"project","description":"metadata","creationDate":1.0,"lastUpdateDate":2.0}),
+        ],
+        portal,
+    ))
+}
+
+fn dashboard_page(lease: &inventory_engine::inventory::WorkLease) -> TestResult<MonitorPage> {
+    let parent = lease.scope().parent().ok_or("dashboard lost project")?;
+    let project = parent
+        .id
+        .as_str()
+        .rsplit(':')
+        .next()
+        .ok_or("project identity absent")?
+        .to_owned();
+    assert!(PROJECTS.contains(&project.as_str()));
+    assert_eq!(parent.kind.as_str(), "AWS::IoTSiteWise::Project");
+    assert!(
+        parent
+            .id
+            .as_str()
+            .ends_with(&format!("{}:{project}", project.len()))
+    );
+    Ok((
+        "dashboardSummaries",
+        vec![
+            json!({"id":DASHBOARD,"name":"shared-dashboard","creationDate":1.0,"lastUpdateDate":2.0}),
+        ],
+        project,
+    ))
+}
+
+fn policy_resource_id<'a>(
+    resource_type: &str,
+    parent: &'a inventory_core::inventory::ResourceKey,
+) -> TestResult<&'a str> {
+    match resource_type {
+        "PORTAL" => {
+            let id = parent.id.as_str();
+            assert!(PORTALS.contains(&id));
+            assert_eq!(parent.kind.as_str(), "AWS::IoTSiteWise::Portal");
+            Ok(id)
+        }
+        "PROJECT" => {
+            let id = parent
+                .id
+                .as_str()
+                .rsplit(':')
+                .next()
+                .ok_or("policy project identity absent")?;
+            assert!(PROJECTS.contains(&id));
+            assert_eq!(parent.kind.as_str(), "AWS::IoTSiteWise::Project");
+            assert!(parent.id.as_str().ends_with(&format!("{}:{id}", id.len())));
+            Ok(id)
+        }
+        _ => Err("unreviewed policy resource branch".into()),
+    }
+}
+
+fn access_policy_page(lease: &inventory_engine::inventory::WorkLease) -> TestResult<MonitorPage> {
+    let resource_type = lease
+        .scope()
+        .branch()
+        .ok_or("policy resource branch absent")?;
+    let parent = lease.scope().parent().ok_or("policy lost resource owner")?;
+    let resource_id = policy_resource_id(resource_type, parent)?;
+    let key = resource_type.to_ascii_lowercase();
+    Ok((
+        "accessPolicySummaries",
+        vec![json!({"id":POLICY,
+            "identity":{"iamUser":{"arn":"arn:aws:iam::123456789012:user/inventory-reference"}},
+            "resource":{key:{"id":resource_id}},"permission":"VIEWER","creationDate":1.0,"lastUpdateDate":2.0})],
+        format!("{resource_type}/{resource_id}"),
+    ))
+}
+
+fn assert_monitor_edge(edge: &inventory_engine::inventory::ProjectionEdgeHeader) -> TestResult {
+    match edge.relation.as_str() {
+        "IN_PORTAL" => {
+            let prefix = if edge.from.kind.as_str() == "AWS::IoTSiteWise::AccessPolicy" {
+                "6:PORTAL|"
+            } else {
+                ""
+            };
+            assert!(edge.from.id.as_str().starts_with(&format!(
+                "{prefix}{}:{}|",
+                edge.to.id.as_str().len(),
+                edge.to.id.as_str()
+            )),);
+        }
+        "IN_PROJECT" => {
+            let project = edge
+                .to
+                .id
+                .as_str()
+                .rsplit('|')
+                .next()
+                .and_then(|part| part.split_once(':'))
+                .ok_or("project tuple malformed")?
+                .1;
+            let expected = if edge.from.kind.as_str() == "AWS::IoTSiteWise::AccessPolicy" {
+                format!(
+                    "7:PROJECT|{}:{project}|{}:{POLICY}",
+                    project.len(),
+                    POLICY.len()
+                )
+            } else {
+                format!(
+                    "{}:{project}|{}:{DASHBOARD}",
+                    project.len(),
+                    DASHBOARD.len()
+                )
+            };
+            assert_eq!(edge.from.id.as_str(), expected);
+        }
+        _ => return Err("unexpected Monitor graph relation".into()),
+    }
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_and_guarded_access_policies_survive_postgres_reopen()
@@ -30,91 +190,7 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
         let plan = plan(&catalog, "iotsitewise", &operation)?;
         let request = scenario.request(plan, &lease)?;
         let later = lease.token().is_some();
-        let (items, rows, parent) = match operation.as_str() {
-            "ListPortals" => (
-                "portalSummaries",
-                PORTALS.iter().map(|id| json!({"id":id,"name":id,"startUrl":"https://monitor.example.test","status":{"state":"ACTIVE"}})).collect::<Vec<_>>(),
-                String::new(),
-            ),
-            "ListProjects" => {
-                let portal = lease
-                    .scope()
-                    .parent()
-                    .ok_or("project lost portal")?
-                    .id
-                    .as_str()
-                    .to_owned();
-                let ordinal = PORTALS.iter().position(|id| *id == portal).ok_or("unknown bound portal")?;
-                assert_eq!(lease.scope().parent().map(|parent| parent.id.as_str()), Some(portal.as_str()));
-                let project = PROJECTS.get(ordinal).ok_or("project fixture absent")?;
-                (
-                    "projectSummaries",
-                    vec![json!({"id":project,"name":"project","description":"metadata","creationDate":1.0,"lastUpdateDate":2.0})],
-                    portal,
-                )
-            }
-            "ListDashboards" => {
-                let parent = lease.scope().parent().ok_or("dashboard lost project")?;
-                let project = parent
-                    .id
-                    .as_str()
-                    .rsplit(':')
-                    .next()
-                    .ok_or("project identity absent")?
-                    .to_owned();
-                assert!(PROJECTS.contains(&project.as_str()));
-                assert_eq!(parent.kind.as_str(), "AWS::IoTSiteWise::Project");
-                assert!(parent
-                    .id
-                    .as_str()
-                    .ends_with(&format!("{}:{project}", project.len())));
-                (
-                    "dashboardSummaries",
-                    vec![json!({"id":DASHBOARD,"name":"shared-dashboard","creationDate":1.0,"lastUpdateDate":2.0})],
-                    project,
-                )
-            }
-            "ListAccessPolicies" => {
-                let resource_type = lease
-                    .scope()
-                    .branch()
-                    .ok_or("policy resource branch absent")?;
-                let parent = lease.scope().parent().ok_or("policy lost resource owner")?;
-                let resource_id = match resource_type {
-                    "PORTAL" => {
-                        let id = parent.id.as_str();
-                        assert!(PORTALS.contains(&id));
-                        assert_eq!(parent.kind.as_str(), "AWS::IoTSiteWise::Portal");
-                        id
-                    }
-                    "PROJECT" => {
-                        let id = parent
-                            .id
-                            .as_str()
-                            .rsplit(':')
-                            .next()
-                            .ok_or("policy project identity absent")?;
-                        assert!(PROJECTS.contains(&id));
-                        assert_eq!(parent.kind.as_str(), "AWS::IoTSiteWise::Project");
-                        assert!(parent
-                            .id
-                            .as_str()
-                            .ends_with(&format!("{}:{id}", id.len())));
-                        id
-                    }
-                    _ => return Err("unreviewed policy resource branch".into()),
-                };
-                let key = resource_type.to_ascii_lowercase();
-                (
-                    "accessPolicySummaries",
-                    vec![json!({"id":POLICY,
-                        "identity":{"iamUser":{"arn":"arn:aws:iam::123456789012:user/inventory-reference"}},
-                        "resource":{key:{"id":resource_id}},"permission":"VIEWER","creationDate":1.0,"lastUpdateDate":2.0})],
-                    format!("{resource_type}/{resource_id}"),
-                )
-            }
-            _ => return Err(format!("forbidden unexpected Monitor child {operation}").into()),
-        };
+        let (items, rows, parent) = monitor_page(&lease)?;
         assert!(requests.insert((operation.clone(), parent.clone(), later)),);
         let response = if later {
             json!({items:rows})
@@ -230,47 +306,8 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
     assert_eq!(policy_ids, expected_policies);
     let edges = crate::test_store::projection_edges(&scenario.store, None, 20).await?;
     assert_eq!(edges.edges.len(), 8);
-    for edge in edges.edges {
-        match edge.relation.as_str() {
-            "IN_PORTAL" => {
-                let prefix = if edge.from.kind.as_str() == "AWS::IoTSiteWise::AccessPolicy" {
-                    "6:PORTAL|"
-                } else {
-                    ""
-                };
-                assert!(edge.from.id.as_str().starts_with(&format!(
-                    "{prefix}{}:{}|",
-                    edge.to.id.as_str().len(),
-                    edge.to.id.as_str()
-                )),);
-            }
-            "IN_PROJECT" => {
-                let project = edge
-                    .to
-                    .id
-                    .as_str()
-                    .rsplit('|')
-                    .next()
-                    .and_then(|part| part.split_once(':'))
-                    .ok_or("project tuple malformed")?
-                    .1;
-                let expected = if edge.from.kind.as_str() == "AWS::IoTSiteWise::AccessPolicy" {
-                    format!(
-                        "7:PROJECT|{}:{project}|{}:{POLICY}",
-                        project.len(),
-                        POLICY.len()
-                    )
-                } else {
-                    format!(
-                        "{}:{project}|{}:{DASHBOARD}",
-                        project.len(),
-                        DASHBOARD.len()
-                    )
-                };
-                assert_eq!(edge.from.id.as_str(), expected);
-            }
-            _ => return Err("unexpected Monitor graph relation".into()),
-        }
+    for edge in &edges.edges {
+        assert_monitor_edge(edge)?;
     }
     reader.close().await;
     scenario.finish().await?;

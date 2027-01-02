@@ -169,15 +169,16 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
                 return Err(ApplicationViewError::ResourceOutsideGraph(resource.clone()));
             }
         }
-        if membership_coverage == SnapshotCoverage::Complete {
-            for resource in graph.nodes() {
-                if !grouping
-                    .evaluated_resources()
-                    .iter()
-                    .any(|evaluated| evaluated == *resource)
-                {
-                    return Err(ApplicationViewError::MissingInput((*resource).clone()));
-                }
+        if membership_coverage != SnapshotCoverage::Complete {
+            return Ok(());
+        }
+        for resource in graph.nodes() {
+            if !grouping
+                .evaluated_resources()
+                .iter()
+                .any(|evaluated| evaluated == *resource)
+            {
+                return Err(ApplicationViewError::MissingInput((*resource).clone()));
             }
         }
         Ok(())

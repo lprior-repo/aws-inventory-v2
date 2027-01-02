@@ -156,7 +156,7 @@ pub struct ElementIr {
 impl ElementIr {
     #[must_use]
     pub fn xml_name_or<'a>(&'a self, fallback: &'a str) -> &'a str {
-        self.xml_name.as_deref().unwrap_or(fallback)
+        self.xml_name.as_deref().map_or(fallback, |name| name)
     }
 }
 
@@ -229,7 +229,7 @@ impl ShapeIr {
 
     #[must_use]
     pub fn xml_name(&self) -> &str {
-        self.xml_name.as_deref().unwrap_or(&self.name)
+        self.xml_name.as_deref().map_or(&self.name, |name| name)
     }
 
     fn lookup(
@@ -288,11 +288,11 @@ pub struct MemberIr {
 
 impl MemberIr {
     pub fn json_name(&self) -> &str {
-        self.json_name.as_deref().unwrap_or(&self.name)
+        self.json_name.as_deref().map_or(&self.name, |name| name)
     }
 
     pub fn xml_name(&self) -> &str {
-        self.xml_name.as_deref().unwrap_or(&self.name)
+        self.xml_name.as_deref().map_or(&self.name, |name| name)
     }
 
     pub fn query_name(&self) -> &str {

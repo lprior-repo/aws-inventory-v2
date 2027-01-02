@@ -58,7 +58,10 @@ fn classification(error: &SweepError) -> (&'static str, Option<&'static str>) {
         SweepError::Api(ApiError::Transient(message))
         | SweepError::Api(ApiError::RetryAfter { message, .. })
         | SweepError::Api(ApiError::RetryExhausted { message, .. }) => {
-            let reason = message.strip_prefix("transient: ").unwrap_or(message);
+            let reason = match message.strip_prefix("transient: ") {
+                Some(reason) => reason,
+                None => message,
+            };
             if reason.starts_with("AWS service failure: Retryable (InternalFailure)") {
                 ("service_error", None)
             } else {

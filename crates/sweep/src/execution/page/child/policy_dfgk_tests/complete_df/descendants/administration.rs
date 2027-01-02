@@ -25,17 +25,18 @@ async fn given_channel_and_two_resource_sets_when_membership_pages_share_uris_th
             node(&mut nodes, "AWS::ApiOnly::FMSResourceSetMembership", &id);
             edge(
                 &mut edges,
-                "AWS::ApiOnly::FMSResourceSetMembership",
-                &id,
-                "AWS::FMS::ResourceSet",
-                parent,
+                &("AWS::ApiOnly::FMSResourceSetMembership", id.as_str()),
+                &("AWS::FMS::ResourceSet", parent),
                 "IN_RESOURCE_SET",
             );
         }
     }
     run(
-        "fms",
-        &["GetNotificationChannel", "ListResourceSets"],
+        &SeedOperations {
+            service: "fms",
+            roots: &["GetNotificationChannel", "ListResourceSets"],
+            dependencies: &[],
+        },
         6,
         fms_response,
         nodes,
@@ -93,17 +94,18 @@ async fn given_two_detectors_when_describe_version_summary_pages_resume_then_ver
             );
             edge(
                 &mut edges,
-                "AWS::ApiOnly::FraudDetectorDetectorVersion",
-                &id,
-                "AWS::FraudDetector::Detector",
-                &arn,
+                &("AWS::ApiOnly::FraudDetectorDetectorVersion", id.as_str()),
+                &("AWS::FraudDetector::Detector", arn.as_str()),
                 "IN_DETECTOR",
             );
         }
     }
     run(
-        "frauddetector",
-        &["GetDetectors"],
+        &SeedOperations {
+            service: "frauddetector",
+            roots: &["GetDetectors"],
+            dependencies: &[],
+        },
         5,
         fraud_response,
         nodes,

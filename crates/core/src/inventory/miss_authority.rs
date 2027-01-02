@@ -140,15 +140,15 @@ pub const fn next_state(
     relation: SweepRelation,
     observation: ResourceObservation,
 ) -> MissState {
-    match observation {
-        ResourceObservation::Present => MissState::Clear,
-        ResourceObservation::Missing => match relation {
-            SweepRelation::Initial | SweepRelation::Changed => MissState::First,
-            SweepRelation::Comparable => match state {
-                MissState::Clear => MissState::First,
-                MissState::First | MissState::Retired => MissState::Retired,
-            },
-        },
+    if matches!(observation, ResourceObservation::Present) {
+        return MissState::Clear;
+    }
+    if matches!(relation, SweepRelation::Initial | SweepRelation::Changed) {
+        return MissState::First;
+    }
+    match state {
+        MissState::Clear => MissState::First,
+        MissState::First | MissState::Retired => MissState::Retired,
     }
 }
 

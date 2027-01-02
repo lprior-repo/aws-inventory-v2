@@ -1,4 +1,4 @@
-use std::{env, fs, io, path::PathBuf};
+use std::{env, fs, io, io::Write, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = PathBuf::from(
@@ -10,10 +10,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let body = fs::read_to_string(root.join("crates/fleet/src/orchestration.rs"))?;
     let outcome_text = slice(&outcomes, "pub enum Outcome {", "\n}")?;
     let decision = slice(&body, "fn observed_result(", "\nasync fn drain")?;
-    println!("#[derive(Copy,Clone,PartialEq)] enum Outcome {{{outcome_text}\n}}");
-    println!("struct AccountReport;\nstruct RunFailure {{ outcome: Outcome, code: &'static str }}");
-    println!("fn observed_result({decision}");
-    print!("{HARNESS}");
+    let mut output = io::stdout().lock();
+    writeln!(
+        output,
+        "#[derive(Copy,Clone,PartialEq)] enum Outcome {{{outcome_text}\n}}"
+    )?;
+    writeln!(
+        output,
+        "struct AccountReport;\nstruct RunFailure {{ outcome: Outcome, code: &'static str }}"
+    )?;
+    writeln!(output, "fn observed_result({decision}")?;
+    write!(output, "{HARNESS}")?;
     Ok(())
 }
 
@@ -26,7 +33,8 @@ fn slice<'a>(input: &'a str, start: &str, end: &str) -> io::Result<&'a str> {
 }
 
 const HARNESS: &str = r#"
-fn main() -> Result<(), &'static str> {
+use std::io::Write;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let outcomes = [Outcome::Complete, Outcome::Partial, Outcome::Failed,
         Outcome::Cancelled, Outcome::TimedOut, Outcome::Busy, Outcome::ContractMismatch];
     let codes = ["cancelled", "account_deadline", "shutdown_deadline_leases_may_remain", "other"];
@@ -45,7 +53,7 @@ fn main() -> Result<(), &'static str> {
                         codes.iter().position(|x| *x == f.code).ok_or("unexpected receipt code")? + 1,
                     ),
                 };
-                println!("<< <<{}, {}>>, {}, {}, <<{}, {}>> >>",i,j,c as u8,e as u8,o,k);
+                writeln!(std::io::stdout().lock(), "<< <<{}, {}>>, {}, {}, <<{}, {}>> >>",i,j,c as u8,e as u8,o,k)?;
             }}
         }
     }

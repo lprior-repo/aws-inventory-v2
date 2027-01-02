@@ -156,6 +156,19 @@ fn ensure(condition: bool, message: &str) -> TestResult {
         Err(std::io::Error::other(message.to_owned()).into())
     }
 }
+fn release_closing_sockets(
+    held: &mut [Option<tokio::sync::OwnedSemaphorePermit>],
+    connections: &[std::sync::Arc<super::ConnectionState>],
+) {
+    for (slot, connection) in held.iter_mut().zip(connections) {
+        if connection
+            .closing
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            slot.take();
+        }
+    }
+}
 
 fn response(body: SdkBody) -> TestResult<Response> {
     let status = StatusCode::try_from(200_u16).map_err(std::io::Error::other)?;
@@ -416,11 +429,7 @@ async fn idle_eviction_passes_on_to_remaining_waiter_when_permits_are_short() ->
     tokio::time::sleep(Duration::from_millis(20)).await;
     let releaser = tokio::spawn(async move {
         loop {
-            for (slot, connection) in held.iter_mut().zip(&connections) {
-                if connection.closing.load(Ordering::Acquire) {
-                    slot.take();
-                }
-            }
+            release_closing_sockets(&mut held, &connections);
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     });

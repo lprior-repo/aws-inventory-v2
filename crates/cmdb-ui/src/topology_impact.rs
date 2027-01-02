@@ -1,4 +1,5 @@
 use crate::topology_worker::{Deployments, Pending, TraceScope, Worker};
+use inventory_core::inventory::ResourceKey;
 use inventory_read::model::{EdgeDirection, FRONTIER_BATCH};
 use inventory_relationships::traversal::Limits;
 use std::collections::HashSet;
@@ -149,7 +150,7 @@ pub(crate) async fn trace_estate(
         };
         *layer = layer.saturating_add(1);
     }
-    let mut status = impact_status(witnesses.len(), hops, trace.limited());
+    let mut status = impact_status(witnesses.len(), &hops, trace.limited());
     status.push_str(" · verified deployments only");
     Ok(ImpactReport {
         graph: trace.graph()?,
@@ -243,66 +244,125 @@ impl<'a> Frontier for FrontierReader<'a> {
     }
 }
 
+struct Layer<'a> {
+    depth: usize,
+    count: &'a mut usize,
+}
+
+struct ImpactSearch<'a, 'b> {
+    scope: &'a TraceScope<'b>,
+    seen: HashSet<ResourceKey>,
+    witnesses: Vec<(usize, GraphEdge)>,
+    limited: bool,
+}
+
+impl ImpactSearch<'_, '_> {
+    fn absorb(
+        &mut self,
+        edge: GraphEdge,
+        layer: &mut Layer<'_>,
+        next: &mut Vec<GraphNode>,
+    ) -> Result<bool, String> {
+        let from = edge
+            .from
+            .resource_key()
+            .map_err(|error| error.to_string())?;
+        if self.seen.contains(&from) {
+            return Ok(true);
+        }
+        if self.witnesses.len() >= MAX_DEPENDENTS {
+            self.limited = true;
+            return Ok(false);
+        }
+        self.seen.insert(from);
+        *layer.count = layer.count.saturating_add(1);
+        let distance = layer.depth.saturating_add(1);
+        next.push(edge.from.clone());
+        self.witnesses.push((distance, edge));
+        Ok(true)
+    }
+
+    async fn expand_group<F: Frontier>(
+        &mut self,
+        reader: &mut F,
+        group: &[GraphNode],
+        layer: &mut Layer<'_>,
+        next: &mut Vec<GraphNode>,
+    ) -> Result<bool, String> {
+        let batches = reader
+            .frontier(group, MAX_EDGES_PER_NODE, EdgeDirection::Incoming)
+            .await
+            .map_err(|error| error.to_string())?;
+        self.limited |= batches.iter().any(|(_, more)| *more);
+        for edge in batches
+            .into_iter()
+            .flat_map(|(edges, _)| edges)
+            .filter(|edge| self.scope.permits(edge))
+        {
+            if !self.absorb(edge, layer, next)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    async fn expand_layer<F: Frontier>(
+        &mut self,
+        reader: &mut F,
+        frontier: &[GraphNode],
+        layer: &mut Layer<'_>,
+        next: &mut Vec<GraphNode>,
+    ) -> Result<bool, String> {
+        for group in frontier.chunks(FRONTIER_BATCH) {
+            if !self.expand_group(reader, group, layer, next).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
 async fn impact_trace<F: Frontier>(
     root: &GraphNode,
     reader: &mut F,
     scope: &TraceScope<'_>,
 ) -> Result<ImpactTrace, String> {
     let root_key = root.resource_key().map_err(|error| error.to_string())?;
-    let mut seen = HashSet::from([root_key]);
+    let mut search = ImpactSearch {
+        scope,
+        seen: HashSet::from([root_key]),
+        witnesses: Vec::new(),
+        limited: false,
+    };
     let mut frontier = vec![root.clone()];
-    let mut witnesses = Vec::new();
     let mut hops = [0_usize; MAX_HOPS];
-    let mut limited = false;
-    'traverse: for (depth, layer) in hops.iter_mut().enumerate() {
+    for (depth, count) in hops.iter_mut().enumerate() {
         if frontier.is_empty() {
             break;
         }
         let mut next = Vec::new();
-        for group in frontier.chunks(FRONTIER_BATCH) {
-            let batches = reader
-                .frontier(group, MAX_EDGES_PER_NODE, EdgeDirection::Incoming)
-                .await
-                .map_err(|error| error.to_string())?;
-            limited |= batches.iter().any(|(_, more)| *more);
-            for edge in batches
-                .into_iter()
-                .flat_map(|(edges, _)| edges)
-                .filter(|edge| scope.permits(edge))
-            {
-                let from = edge
-                    .from
-                    .resource_key()
-                    .map_err(|error| error.to_string())?;
-                if seen.contains(&from) {
-                    continue;
-                }
-                if witnesses.len() >= MAX_DEPENDENTS {
-                    limited = true;
-                    break 'traverse;
-                }
-                seen.insert(from);
-                *layer = layer.saturating_add(1);
-                let distance = depth.saturating_add(1);
-                next.push(edge.from.clone());
-                witnesses.push((distance, edge));
-            }
+        let mut layer = Layer { depth, count };
+        if !search
+            .expand_layer(reader, &frontier, &mut layer, &mut next)
+            .await?
+        {
+            break;
         }
         frontier = next;
     }
-    let mut status = impact_status(witnesses.len(), hops, limited);
+    let mut status = impact_status(search.witnesses.len(), &hops, search.limited);
     if scope.restricted() {
         status.push_str(" · verified deployments only");
     }
-    let evidence = impact_evidence(root, &status, &witnesses)?;
+    let evidence = impact_evidence(root, &status, &search.witnesses)?;
     Ok(ImpactTrace {
-        witnesses,
+        witnesses: search.witnesses,
         status,
         evidence,
     })
 }
 
-fn impact_status(count: usize, hops: [usize; MAX_HOPS], limited: bool) -> String {
+fn impact_status(count: usize, hops: &[usize; MAX_HOPS], limited: bool) -> String {
     let qualifier = if limited { "at least " } else { "" };
     let distances = if limited { "observed " } else { "" };
     let [first, second, third] = hops;
@@ -758,11 +818,11 @@ mod tests {
     #[test]
     fn impact_status_marks_a_truncated_scan() {
         assert_eq!(
-            impact_status(3, [1, 2, 0], true),
+            impact_status(3, &[1, 2, 0], true),
             "at least 3 reachable within 3 hops · observed H1 1 / H2 2 / H3 0 · scan limited"
         );
         assert_eq!(
-            impact_status(3, [1, 2, 0], false),
+            impact_status(3, &[1, 2, 0], false),
             "3 reachable within 3 hops · H1 1 / H2 2 / H3 0"
         );
     }
@@ -771,7 +831,7 @@ mod tests {
     fn impact_evidence_lists_each_witness_with_distance_and_provenance() -> TestResult {
         let root = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "root");
         let source = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "src");
-        let status = impact_status(1, [1, 0, 0], false);
+        let status = impact_status(1, &[1, 0, 0], false);
         let witnesses = vec![(
             1,
             GraphEdge {

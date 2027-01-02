@@ -1,7 +1,8 @@
 use std::{
     env,
     error::Error,
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -74,7 +75,10 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("failed to clean closed-sweep check directory: {error}");
+            let _diagnostic = writeln!(
+                io::stderr().lock(),
+                "failed to clean closed-sweep check directory: {error}"
+            );
         }
     }
 }
@@ -119,7 +123,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         {
             return Err(format!("{cfg}: {}\n{stdout}\n{stderr}", result.status).into());
         }
-        println!("{cfg}: {marker}; {summary}");
+        writeln!(io::stdout().lock(), "{cfg}: {marker}; {summary}")?;
     }
     Ok(())
 }

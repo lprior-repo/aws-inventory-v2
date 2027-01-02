@@ -23,9 +23,7 @@ pub(super) fn collect(
         operation(
             &mut counts,
             &resources,
-            model,
-            id,
-            classify(&facts, deny),
+            (model, id, classify(&facts, deny)),
             vocabulary,
             deny,
         )
@@ -40,9 +38,7 @@ pub(super) fn collect(
 fn operation<'a>(
     c: &mut Counts,
     resources: &std::cell::OnceCell<expansion::ResourceIndex<'a>>,
-    model: &Model<'a>,
-    id: &str,
-    class: Class,
+    (model, id, class): (&Model<'a>, &str, Class),
     vocabulary: &Vocabulary,
     deny: &DenyList<'_>,
 ) -> Result<(), Error> {

@@ -286,14 +286,16 @@ fn branch_context(
     (request, response): (&Record, &Record),
 ) -> TestResult<DiscoveryContext> {
     let frame = DiscoveryFrame::project(
-        scope.service().clone(),
-        scope.operation().clone(),
-        0,
+        &inventory_core::inventory::DiscoveryFrameIdentity {
+            service: scope.service().clone(),
+            operation: scope.operation().clone(),
+            ordinal: 0,
+            branch: scope.branch(),
+        },
         parent.context_projection(),
         row,
         response,
         request,
-    )?
-    .with_branch(scope.branch())?;
+    )?;
     Ok(DiscoveryContext::empty().push(frame)?)
 }

@@ -16,11 +16,10 @@
 use std::time::Duration;
 
 use inventory_assessment::evidence::e03::{
-    BatchCompletion, EnrichmentRequest, PageQuery, PageQueryStatus, PageReader, QueryCompletion,
-    ReadBatch, ReadBudget, ReadConsent, ReadNeed, RuleNeed, SourceFailure, SourcePage,
-    SourceProvenance, StopReason, UnavailableReason, execute,
+    BatchCompletion, EnrichmentRequest, PageQuery, PageQueryStatus, PageReader, PageRequest,
+    QueryCompletion, ReadBatch, ReadBudget, ReadConsent, ReadNeed, RuleNeed, SourceFailure,
+    SourcePage, SourceProvenance, StopReason, UnavailableReason, execute,
 };
-use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,12 +50,15 @@ impl PageReader<&'static str> for FixtureReader {
 
     async fn read_page(
         &mut self,
-        needs: &[ReadNeed<&'static str>],
-        next_token: Option<&str>,
-        max_bytes: usize,
-        _deadline: Instant,
-        cancel: &CancellationToken,
+        request: PageRequest<'_, &'static str>,
     ) -> Result<SourcePage<Self::Value>, SourceFailure> {
+        let PageRequest {
+            needs,
+            next_token,
+            max_bytes,
+            deadline: _,
+            cancel,
+        } = request;
         assert!(!cancel.is_cancelled());
         assert!(max_bytes >= 1);
         self.calls += 1;
@@ -485,11 +487,7 @@ impl PageReader<&'static str> for NeverReader {
 
     async fn read_page(
         &mut self,
-        _needs: &[ReadNeed<&'static str>],
-        _next_token: Option<&str>,
-        _max_bytes: usize,
-        _deadline: Instant,
-        _cancel: &CancellationToken,
+        _request: PageRequest<'_, &'static str>,
     ) -> Result<SourcePage<Self::Value>, SourceFailure> {
         self.calls += 1;
         Err(SourceFailure::Failed)

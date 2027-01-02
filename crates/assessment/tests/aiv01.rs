@@ -22,7 +22,8 @@ use inventory_assessment::maps::graph::{
     MAX_GRAPH_NODES, SnapshotCoverage, SnapshotEvidence,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, Resolution,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope, Resolution,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -81,7 +82,13 @@ fn reference_with<'a>(
     value: &'a str,
     candidate_kinds: &[&'a str],
 ) -> Result<Reference<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    Reference::new(account, region, kind, mode, path, value, candidate_kinds)
+    Reference::new(
+        &ReferenceScope::new(account, region, kind),
+        mode,
+        path,
+        value,
+        candidate_kinds,
+    )
 }
 
 fn observed_edge<'a>(
@@ -92,8 +99,7 @@ fn observed_edge<'a>(
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     ReferenceOutcome::resolved(
         from,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         reference(to.id())?,
         to,
         evidence,
@@ -108,8 +114,7 @@ fn unresolved_edge<'a>(
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     ReferenceOutcome::unresolved(
         from,
-        relation,
-        EdgeSource::Model,
+        &ReferenceRelation::new(relation, EdgeSource::Model),
         reference(target_id)?,
         evidence,
     )
@@ -165,24 +170,24 @@ fn finding_with_fields(
     basis: AmountBasis,
 ) -> Result<Finding, inventory_assessment::evidence::fact::FactError> {
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        coverage,
-        reason,
-        period.saturating_add(1),
-        1000,
-        basis,
-    )?;
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: period.saturating_add(1),
+        confidence_permille: 1000,
+        amount_basis: basis,
+    })?;
     let reference = EvidenceReference::from_bytes(sha2::Sha256::digest(source).into());
-    Finding::new(
-        b"map.graph",
-        b"v1",
-        subject,
-        source,
-        reference,
+    Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: b"map.graph",
+        rule_version: b"v1",
+        subject_key: subject,
+        evidence_source: source,
+        evidence_reference: reference,
         period,
         envelope,
-    )
+    })
 }
 
 fn nodes(count: usize) -> Result<Vec<ResourceKey>, inventory_core::inventory::InventoryError> {
@@ -241,8 +246,7 @@ fn equal_resource_ids_across_account_region_and_kind_project_stably()
     let from_kind = Endpoint::new("111111111111", "us-east-1", "aws::s3::bucket", "shared")?;
     let base_to_account = ReferenceOutcome::resolved(
         from_base,
-        "account-link",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("account-link", EdgeSource::ReviewedRule),
         reference_with(
             "222222222222",
             "us-east-1",
@@ -257,8 +261,7 @@ fn equal_resource_ids_across_account_region_and_kind_project_stably()
     )?;
     let kind_to_region = ReferenceOutcome::resolved(
         from_kind,
-        "kind-link",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("kind-link", EdgeSource::ReviewedRule),
         reference_with(
             "111111111111",
             "us-west-2",
@@ -273,8 +276,7 @@ fn equal_resource_ids_across_account_region_and_kind_project_stably()
     )?;
     let region_to_base = ReferenceOutcome::resolved(
         from_region,
-        "region-link",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("region-link", EdgeSource::ReviewedRule),
         reference_with(
             "111111111111",
             "us-east-1",
@@ -289,8 +291,7 @@ fn equal_resource_ids_across_account_region_and_kind_project_stably()
     )?;
     let account_to_missing = ReferenceOutcome::unresolved(
         from_account,
-        "unresolved-link",
-        EdgeSource::Model,
+        &ReferenceRelation::new("unresolved-link", EdgeSource::Model),
         reference_with(
             "333333333333",
             "ap-southeast-2",

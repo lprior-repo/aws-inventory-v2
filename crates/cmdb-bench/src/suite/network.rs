@@ -164,36 +164,50 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
     } else {
         &[1, 8, 32]
     };
-    let payloads: &[usize] = if extensive {
-        &[0, 1_024, 65_536]
-    } else {
-        &[1_024, 65_536]
-    };
-    let requests = if profile == Profile::Soak {
-        MAX_REQUESTS
-    } else {
-        256
+    let matrix = CaseMatrix {
+        requests: if profile == Profile::Soak {
+            MAX_REQUESTS
+        } else {
+            256
+        },
+        payloads: if extensive {
+            &[0, 1_024, 65_536]
+        } else {
+            &[1_024, 65_536]
+        },
+        delays: if extensive { &[0, 5, 25] } else { &[0, 5] },
+        origins: if extensive { &[1, 4, 16] } else { &[1, 4] },
     };
     let mut cases = Vec::new();
     for protocol in [Protocol::Http1, Protocol::Https1, Protocol::Https2] {
         for &concurrency in concurrencies {
-            for &payload_bytes in payloads {
-                add_payload_cases(
-                    &mut cases,
-                    protocol,
-                    concurrency,
-                    payload_bytes,
-                    (requests, extensive),
-                );
-            }
-            add_connection_cases(&mut cases, protocol, concurrency, requests);
-            add_error_cases(&mut cases, protocol, concurrency, requests);
+            add_concurrency_cases(&mut cases, protocol, concurrency, &matrix);
         }
     }
     if extensive {
-        add_pressure_cases(&mut cases, requests);
+        add_pressure_cases(&mut cases, matrix.requests);
     }
     cases
+}
+
+struct CaseMatrix {
+    requests: usize,
+    payloads: &'static [usize],
+    delays: &'static [u64],
+    origins: &'static [usize],
+}
+
+fn add_concurrency_cases(
+    cases: &mut Vec<Case>,
+    protocol: Protocol,
+    concurrency: usize,
+    matrix: &CaseMatrix,
+) {
+    for &payload_bytes in matrix.payloads {
+        add_payload_cases(cases, protocol, concurrency, payload_bytes, matrix);
+    }
+    add_connection_cases(cases, protocol, concurrency, matrix.requests);
+    add_error_cases(cases, protocol, concurrency, matrix.requests);
 }
 
 fn add_payload_cases(
@@ -201,25 +215,25 @@ fn add_payload_cases(
     protocol: Protocol,
     concurrency: usize,
     payload_bytes: usize,
-    (requests, extensive): (usize, bool),
+    matrix: &CaseMatrix,
 ) {
-    let delays: &[u64] = if extensive { &[0, 5, 25] } else { &[0, 5] };
-    let origins: &[usize] = if extensive { &[1, 4, 16] } else { &[1, 4] };
-    for &origin_count in origins {
-        for &response_delay_ms in delays {
-            for pool in [Pool::Warm, Pool::Cold] {
-                cases.push(Case {
-                    protocol,
-                    pool,
-                    fault: Fault::None,
-                    concurrency,
-                    requests,
-                    payload_bytes,
-                    response_delay_ms,
-                    origins: origin_count,
-                    connection_limit: 256,
-                });
-            }
+    for (&origin_count, &response_delay_ms) in matrix
+        .origins
+        .iter()
+        .flat_map(|origins| matrix.delays.iter().map(move |delay| (origins, delay)))
+    {
+        for pool in [Pool::Warm, Pool::Cold] {
+            cases.push(Case {
+                protocol,
+                pool,
+                fault: Fault::None,
+                concurrency,
+                requests: matrix.requests,
+                payload_bytes,
+                response_delay_ms,
+                origins: origin_count,
+                connection_limit: 256,
+            });
         }
     }
 }

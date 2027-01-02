@@ -181,27 +181,37 @@ fn build_plan_buckets(plans: &[CallablePlan<'_>]) -> Result<Box<[u32]>, RuntimeC
         .try_reserve_exact(cap)
         .map_err(|_| RuntimeCatalogError::Bounds)?;
     buckets.resize(cap, EMPTY);
-    let mask = cap.saturating_sub(1);
     for (position, plan) in plans.iter().enumerate() {
-        let encoded = bucket_position(position)?;
-        let mut slot = hash_pair(plan.service_name(), plan.operation_name()) & mask;
-        for _ in 0..cap {
-            let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
-            if *cell == EMPTY {
-                *cell = encoded;
-                break;
-            }
-            let existing = usize::try_from(*cell).map_err(|_| RuntimeCatalogError::Bounds)?;
-            if plans.get(existing).is_some_and(|other| {
-                other.service_name() == plan.service_name()
-                    && other.operation_name() == plan.operation_name()
-            }) {
-                break;
-            }
-            slot = slot.wrapping_add(1) & mask;
-        }
+        insert_plan_bucket(&mut buckets, plans, position, plan)?;
     }
     Ok(buckets.into_boxed_slice())
+}
+
+fn insert_plan_bucket(
+    buckets: &mut [u32],
+    plans: &[CallablePlan<'_>],
+    position: usize,
+    plan: &CallablePlan<'_>,
+) -> Result<(), RuntimeCatalogError> {
+    let encoded = bucket_position(position)?;
+    let mask = buckets.len().saturating_sub(1);
+    let mut slot = hash_pair(plan.service_name(), plan.operation_name()) & mask;
+    for _ in 0..buckets.len() {
+        let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
+        if *cell == EMPTY {
+            *cell = encoded;
+            return Ok(());
+        }
+        let existing = usize::try_from(*cell).map_err(|_| RuntimeCatalogError::Bounds)?;
+        if plans.get(existing).is_some_and(|other| {
+            other.service_name() == plan.service_name()
+                && other.operation_name() == plan.operation_name()
+        }) {
+            return Ok(());
+        }
+        slot = slot.wrapping_add(1) & mask;
+    }
+    Ok(())
 }
 
 fn build_name_buckets(name_paths: &[KindNamePath]) -> Result<Box<[u32]>, RuntimeCatalogError> {
@@ -214,27 +224,37 @@ fn build_name_buckets(name_paths: &[KindNamePath]) -> Result<Box<[u32]>, Runtime
         .try_reserve_exact(cap)
         .map_err(|_| RuntimeCatalogError::Bounds)?;
     buckets.resize(cap, EMPTY);
-    let mask = cap.saturating_sub(1);
     for (position, entry) in name_paths.iter().enumerate() {
-        let encoded = bucket_position(position)?;
-        let mut slot = hash_str(entry.kind.as_str()) & mask;
-        for _ in 0..cap {
-            let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
-            if *cell == EMPTY {
-                *cell = encoded;
-                break;
-            }
-            let existing = usize::try_from(*cell).map_err(|_| RuntimeCatalogError::Bounds)?;
-            if name_paths
-                .get(existing)
-                .is_some_and(|other| other.kind == entry.kind)
-            {
-                break;
-            }
-            slot = slot.wrapping_add(1) & mask;
-        }
+        insert_name_bucket(&mut buckets, name_paths, position, entry)?;
     }
     Ok(buckets.into_boxed_slice())
+}
+
+fn insert_name_bucket(
+    buckets: &mut [u32],
+    name_paths: &[KindNamePath],
+    position: usize,
+    entry: &KindNamePath,
+) -> Result<(), RuntimeCatalogError> {
+    let encoded = bucket_position(position)?;
+    let mask = buckets.len().saturating_sub(1);
+    let mut slot = hash_str(entry.kind.as_str()) & mask;
+    for _ in 0..buckets.len() {
+        let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
+        if *cell == EMPTY {
+            *cell = encoded;
+            return Ok(());
+        }
+        let existing = usize::try_from(*cell).map_err(|_| RuntimeCatalogError::Bounds)?;
+        if name_paths
+            .get(existing)
+            .is_some_and(|other| other.kind == entry.kind)
+        {
+            return Ok(());
+        }
+        slot = slot.wrapping_add(1) & mask;
+    }
+    Ok(())
 }
 
 fn build_relation_buckets(
@@ -264,19 +284,29 @@ fn build_relation_buckets(
         .try_reserve_exact(cap)
         .map_err(|_| RuntimeCatalogError::Bounds)?;
     buckets.resize(cap, (EMPTY, 0));
-    let mask = cap.saturating_sub(1);
     for (kind, s, e) in ranges {
-        let mut slot = hash_str(kind.as_str()) & mask;
-        for _ in 0..cap {
-            let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
-            if cell.0 == EMPTY {
-                *cell = (s, e);
-                break;
-            }
-            slot = slot.wrapping_add(1) & mask;
-        }
+        insert_relation_bucket(&mut buckets, kind, s, e)?;
     }
     Ok(buckets.into_boxed_slice())
+}
+
+fn insert_relation_bucket(
+    buckets: &mut [(u32, u32)],
+    kind: &Kind,
+    start: u32,
+    end: u32,
+) -> Result<(), RuntimeCatalogError> {
+    let mask = buckets.len().saturating_sub(1);
+    let mut slot = hash_str(kind.as_str()) & mask;
+    for _ in 0..buckets.len() {
+        let cell = buckets.get_mut(slot).ok_or(RuntimeCatalogError::Bounds)?;
+        if cell.0 == EMPTY {
+            *cell = (start, end);
+            return Ok(());
+        }
+        slot = slot.wrapping_add(1) & mask;
+    }
+    Ok(())
 }
 
 #[inline]

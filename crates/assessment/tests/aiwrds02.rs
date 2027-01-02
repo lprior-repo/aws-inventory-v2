@@ -91,22 +91,24 @@ fn finding(check: CheckId, subject: &str) -> Result<Finding, Box<dyn Error>> {
 
 fn unscoped_finding(check: CheckId, subject: &str) -> Result<Finding, Box<dyn Error>> {
     let context = EvidenceContext::unknown_scope(Eligibility::Eligible);
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
     Ok(Finding::new(
-        check.finding_rule_id(),
-        b"1",
-        subject.as_bytes(),
-        SOURCE,
-        EvidenceReference::from_bytes([0; STABLE_ID_BYTES]),
-        1,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: b"1",
+            subject_key: subject.as_bytes(),
+            evidence_source: SOURCE,
+            evidence_reference: EvidenceReference::from_bytes([0; STABLE_ID_BYTES]),
+            period: 1,
+            envelope,
+        },
     )?)
 }
 
@@ -192,23 +194,25 @@ fn scoped_finding_for_resource(
         Eligibility::Eligible,
         format!("aws/{}", resource.account.as_str()).as_bytes(),
     )?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
     let subject = resource.id.as_str().as_bytes();
     Ok(Finding::new(
-        check.finding_rule_id(),
-        b"1",
-        subject,
-        SOURCE,
-        EvidenceReference::from_bytes([0; STABLE_ID_BYTES]),
-        1,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: b"1",
+            subject_key: subject,
+            evidence_source: SOURCE,
+            evidence_reference: EvidenceReference::from_bytes([0; STABLE_ID_BYTES]),
+            period: 1,
+            envelope,
+        },
     )?)
 }
 

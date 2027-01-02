@@ -1,4 +1,5 @@
 use super::segment_visible;
+use makepad_widgets::{Rect, dvec2};
 
 #[test]
 fn diagonal_segment_with_overlapping_bounds_but_no_viewport_crossing_is_culled() {
@@ -58,20 +59,33 @@ fn edge_blocks_keep_the_exact_order_of_visible_edges() -> Result<(), &'static st
         .collect();
     let layout = super::EstateLayout::compute(&keys, &[], &edges);
     for &[x, y] in layout.points().iter().step_by(7) {
-        for radius in [0.0, 2.0, 35.0, 200.0, layout.width().max(layout.height())] {
-            let bounds = [x - radius, y - radius, x + radius, y + radius];
-            let mut expected = Vec::new();
-            for &edge in layout.edges() {
-                let a = layout.point(edge.from).ok_or("missing edge start")?;
-                let b = layout.point(edge.to).ok_or("missing edge end")?;
-                if segment_visible(bounds, a, b) {
-                    expected.push((edge, a, b));
-                }
-            }
-            let mut actual = Vec::new();
-            super::for_each_visible_edge(&layout, bounds, |edge, a, b| actual.push((edge, a, b)));
-            assert_eq!(actual, expected);
+        assert_edge_order(&layout, x, y)?;
+    }
+    Ok(())
+}
+
+fn expected_visible_edges(
+    layout: &super::EstateLayout,
+    bounds: [f32; 4],
+) -> Result<Vec<(super::EstateEdge, [f32; 2], [f32; 2])>, &'static str> {
+    let mut expected = Vec::new();
+    for &edge in layout.edges() {
+        let a = layout.point(edge.from).ok_or("missing edge start")?;
+        let b = layout.point(edge.to).ok_or("missing edge end")?;
+        if segment_visible(bounds, a, b) {
+            expected.push((edge, a, b));
         }
+    }
+    Ok(expected)
+}
+
+fn assert_edge_order(layout: &super::EstateLayout, x: f32, y: f32) -> Result<(), &'static str> {
+    for radius in [0.0, 2.0, 35.0, 200.0, layout.width().max(layout.height())] {
+        let bounds = [x - radius, y - radius, x + radius, y + radius];
+        let expected = expected_visible_edges(layout, bounds)?;
+        let mut actual = Vec::new();
+        super::for_each_visible_edge(layout, bounds, |edge, a, b| actual.push((edge, a, b)));
+        assert_eq!(actual, expected);
     }
     Ok(())
 }
@@ -182,25 +196,34 @@ fn label_bands_match_full_collision_scan_after_resizes_and_at_boundaries() {
         size: dvec2(80.0, 20.0),
     };
     for (top, height) in [(-200.0, 560.0), (180.0, 1024.0), (0.0, 2160.0)] {
-        bands.clear(Rect {
-            pos: dvec2(0.0, top),
-            size: dvec2(1440.0, height),
-        });
-        let mut placed = Vec::new();
-        for index in 0..260 {
-            let x = f64::from(index * 71 % 1300);
-            let y = top + height * f64::from(index * 13 % 32) / 32.0;
-            for delta in [-20.0, -19.9, 0.0, 19.9, 20.0] {
-                let area = plate(x, y + delta);
-                assert_eq!(
-                    bands.available(area),
-                    super::label_clear(&placed, area, &(0..0))
-                );
-            }
-            let area = plate(x, y);
-            bands.insert(area);
-            placed.push(area);
+        check_label_bands(&mut bands, top, height, plate);
+    }
+}
+
+fn check_label_bands(
+    bands: &mut super::LabelBands,
+    top: f64,
+    height: f64,
+    plate: impl Fn(f64, f64) -> Rect,
+) {
+    bands.clear(Rect {
+        pos: dvec2(0.0, top),
+        size: dvec2(1440.0, height),
+    });
+    let mut placed = Vec::new();
+    for index in 0..260 {
+        let x = f64::from(index * 71 % 1300);
+        let y = top + height * f64::from(index * 13 % 32) / 32.0;
+        for delta in [-20.0, -19.9, 0.0, 19.9, 20.0] {
+            let area = plate(x, y + delta);
+            assert_eq!(
+                bands.available(area),
+                super::label_clear(&placed, area, &(0..0))
+            );
         }
+        let area = plate(x, y);
+        bands.insert(area);
+        placed.push(area);
     }
 }
 

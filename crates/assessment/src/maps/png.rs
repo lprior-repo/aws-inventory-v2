@@ -494,27 +494,85 @@ fn draw_node(
     let radius_squared = NODE_RADIUS
         .checked_mul(NODE_RADIUS)
         .ok_or(PngError::SizeOverflow)?;
+    let geometry = NodeGeometry {
+        center_x: center_x_i32,
+        center_y: center_y_i32,
+        radius_squared,
+    };
     for y in -NODE_RADIUS..=NODE_RADIUS {
-        for x in -NODE_RADIUS..=NODE_RADIUS {
-            let distance_squared = x
-                .checked_mul(x)
-                .and_then(|x_squared| {
-                    y.checked_mul(y)
-                        .and_then(|y_squared| x_squared.checked_add(y_squared))
-                })
-                .ok_or(PngError::SizeOverflow)?;
-            if distance_squared <= radius_squared {
-                let pixel_x =
-                    usize::try_from(center_x_i32.checked_add(x).ok_or(PngError::SizeOverflow)?)
-                        .map_err(|_| PngError::SizeOverflow)?;
-                let pixel_y =
-                    usize::try_from(center_y_i32.checked_add(y).ok_or(PngError::SizeOverflow)?)
-                        .map_err(|_| PngError::SizeOverflow)?;
-                set_pixel(raw, dimensions, pixel_x, pixel_y, NODE_FILL)?;
-            }
-        }
+        draw_node_row(raw, dimensions, &geometry, y)?;
     }
     draw_node_label(raw, dimensions, center_x, center_y, node.id.as_str())
+}
+
+struct NodeGeometry {
+    center_x: i32,
+    center_y: i32,
+    radius_squared: i32,
+}
+
+fn draw_node_row(
+    raw: &mut [u8],
+    dimensions: PngDimensions,
+    geometry: &NodeGeometry,
+    y: i32,
+) -> Result<(), PngError> {
+    for x in -NODE_RADIUS..=NODE_RADIUS {
+        let distance_squared = x
+            .checked_mul(x)
+            .and_then(|x_squared| {
+                y.checked_mul(y)
+                    .and_then(|y_squared| x_squared.checked_add(y_squared))
+            })
+            .ok_or(PngError::SizeOverflow)?;
+        if distance_squared > geometry.radius_squared {
+            continue;
+        }
+        let pixel_x = usize::try_from(
+            geometry
+                .center_x
+                .checked_add(x)
+                .ok_or(PngError::SizeOverflow)?,
+        )
+        .map_err(|_| PngError::SizeOverflow)?;
+        let pixel_y = usize::try_from(
+            geometry
+                .center_y
+                .checked_add(y)
+                .ok_or(PngError::SizeOverflow)?,
+        )
+        .map_err(|_| PngError::SizeOverflow)?;
+        set_pixel(raw, dimensions, pixel_x, pixel_y, NODE_FILL)?;
+    }
+    Ok(())
+}
+
+struct GlyphCanvas<'a> {
+    raw: &'a mut [u8],
+    dimensions: PngDimensions,
+    start_x: usize,
+    start_y: usize,
+}
+
+impl GlyphCanvas<'_> {
+    fn draw_row(&mut self, index: usize, row: usize, pattern: &u8) -> Result<(), PngError> {
+        for (column, mask) in [4_u8, 2, 1].into_iter().enumerate() {
+            if pattern & mask == 0 {
+                continue;
+            }
+            let x = self
+                .start_x
+                .checked_add(index.checked_mul(4).ok_or(PngError::SizeOverflow)?)
+                .and_then(|value| value.checked_add(column))
+                .ok_or(PngError::SizeOverflow)?;
+            let y = self
+                .start_y
+                .checked_add(row)
+                .ok_or(PngError::SizeOverflow)?;
+            set_pixel(self.raw, self.dimensions, x, y, [15, 23, 42, 255])?;
+        }
+        Ok(())
+    }
 }
 
 fn draw_node_label(
@@ -540,6 +598,12 @@ fn draw_node_label(
         .checked_sub(label_width / 2)
         .ok_or(PngError::SizeOverflow)?;
     let start_y = center_y.checked_add(7).ok_or(PngError::SizeOverflow)?;
+    let mut canvas = GlyphCanvas {
+        raw,
+        dimensions,
+        start_x,
+        start_y,
+    };
     for (index, character) in identity.chars().take(8).enumerate() {
         let displayed = if index == 7 && character_count > 8 {
             '.'
@@ -548,16 +612,7 @@ fn draw_node_label(
         };
         let rows = glyph_rows(displayed);
         for (row, pattern) in rows.iter().enumerate() {
-            for (column, mask) in [4_u8, 2, 1].into_iter().enumerate() {
-                if pattern & mask != 0 {
-                    let x = start_x
-                        .checked_add(index.checked_mul(4).ok_or(PngError::SizeOverflow)?)
-                        .and_then(|value| value.checked_add(column))
-                        .ok_or(PngError::SizeOverflow)?;
-                    let y = start_y.checked_add(row).ok_or(PngError::SizeOverflow)?;
-                    set_pixel(raw, dimensions, x, y, [15, 23, 42, 255])?;
-                }
-            }
+            canvas.draw_row(index, row, pattern)?;
         }
     }
     Ok(())
@@ -632,12 +687,11 @@ fn draw_line(
         .ok_or(PngError::SizeOverflow)?;
     let step_y = if y < end_y { 1 } else { -1 };
     let mut error = dx.checked_add(dy).ok_or(PngError::SizeOverflow)?;
-    let mut step = 0usize;
     let max_steps = usize::try_from(dx.max(dy.checked_neg().ok_or(PngError::SizeOverflow)?))
         .map_err(|_| PngError::SizeOverflow)?
         .checked_add(1)
         .ok_or(PngError::SizeOverflow)?;
-    while step < max_steps {
+    for step in 0..max_steps {
         let visible = match style {
             LineStyle::Solid => true,
             LineStyle::Dashed => step % 6 < 3,
@@ -660,7 +714,6 @@ fn draw_line(
             error = error.checked_add(dx).ok_or(PngError::SizeOverflow)?;
             y = y.checked_add(step_y).ok_or(PngError::SizeOverflow)?;
         }
-        step = step.checked_add(1).ok_or(PngError::SizeOverflow)?;
     }
     Err(PngError::SizeOverflow)
 }
@@ -721,16 +774,13 @@ fn encode_png(raw: &[u8], plan: &PngPlan) -> Result<Vec<u8>, PngError> {
     append_chunk_header(&mut output, *b"IDAT", converted_zlib_length);
     let crc_start = output.len().checked_sub(4).ok_or(PngError::SizeOverflow)?;
     output.extend_from_slice(&[0x78, 0x01]);
-    let mut remaining = raw;
-    while !remaining.is_empty() {
-        let block_len = remaining.len().min(decision::MAX_DEFLATE_BLOCK_BYTES);
-        let final_block = block_len == remaining.len();
+    for (block_index, block) in raw.chunks(decision::MAX_DEFLATE_BLOCK_BYTES).enumerate() {
+        let final_block = block_index.checked_add(1).ok_or(PngError::SizeOverflow)? == block_count;
         output.push(u8::from(final_block));
-        let length = u16::try_from(block_len).map_err(|_| PngError::SizeOverflow)?;
+        let length = u16::try_from(block.len()).map_err(|_| PngError::SizeOverflow)?;
         output.extend_from_slice(&length.to_le_bytes());
         output.extend_from_slice(&(!length).to_le_bytes());
-        output.extend_from_slice(remaining.get(..block_len).ok_or(PngError::SizeOverflow)?);
-        remaining = remaining.get(block_len..).ok_or(PngError::SizeOverflow)?;
+        output.extend_from_slice(block);
     }
     let (adler_a, adler_b) = adler32(raw)?;
     output.extend_from_slice(&((adler_b << 16) | adler_a).to_be_bytes());

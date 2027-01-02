@@ -95,24 +95,24 @@ impl Wec204Evidence {
             ResourceKind::DedicatedHost => 1,
             ResourceKind::Instance => 2,
         }]);
-        hash_optional_i128(&mut hasher, self.end_days_away);
-        hash_optional_i128(&mut hasher, self.reservation_term_days);
+        hash_optional_i128(&mut hasher, &self.end_days_away);
+        hash_optional_i128(&mut hasher, &self.reservation_term_days);
         hash_optional_bool(&mut hasher, self.reservation_coverage_complete);
-        hash_optional_i128(&mut hasher, self.eligible_workload_forecast);
+        hash_optional_i128(&mut hasher, &self.eligible_workload_forecast);
         hash_optional_bool(&mut hasher, self.renewal_planned);
         hasher.update(self.instance_count.to_le_bytes());
-        hash_optional_i128(&mut hasher, self.reserved_monthly_cents);
-        hash_optional_i128(&mut hasher, self.on_demand_monthly_cents);
-        hash_optional_i128(&mut hasher, self.hours_used_over_lookback);
-        hash_optional_i128(&mut hasher, self.utilization_percent);
-        hash_optional_i128(&mut hasher, self.utilization_lookback_days);
-        hash_optional_i128(&mut hasher, self.host_monthly_cents);
+        hash_optional_i128(&mut hasher, &self.reserved_monthly_cents);
+        hash_optional_i128(&mut hasher, &self.on_demand_monthly_cents);
+        hash_optional_i128(&mut hasher, &self.hours_used_over_lookback);
+        hash_optional_i128(&mut hasher, &self.utilization_percent);
+        hash_optional_i128(&mut hasher, &self.utilization_lookback_days);
+        hash_optional_i128(&mut hasher, &self.host_monthly_cents);
         hash_optional_bool(&mut hasher, self.host_allocated);
         hash_optional_bool(&mut hasher, self.host_compliance_exception);
         hash_optional_bool(&mut hasher, self.host_disaster_recovery_exception);
-        hash_optional_i128(&mut hasher, self.running_instances);
-        hash_optional_i128(&mut hasher, self.host_assignment_history_days);
-        hash_optional_i128(&mut hasher, self.observation.lookback_days);
+        hash_optional_i128(&mut hasher, &self.running_instances);
+        hash_optional_i128(&mut hasher, &self.host_assignment_history_days);
+        hash_optional_i128(&mut hasher, &self.observation.lookback_days);
         hasher.update([match self.observation.dependency_scope {
             None => 0,
             Some(DependencyScope::AccountRegion) => 1,
@@ -139,7 +139,7 @@ fn hash_optional_bool(hasher: &mut Sha256, value: Option<bool>) {
 }
 
 #[cfg(not(inventory_verus))]
-fn hash_optional_i128(hasher: &mut Sha256, value: Option<i128>) {
+fn hash_optional_i128(hasher: &mut Sha256, value: &Option<i128>) {
     match value {
         Some(present_value) => {
             hasher.update([1]);
@@ -841,16 +841,14 @@ pub fn intake_publications<'a>(
         .try_reserve_exact(publications.len())
         .map_err(|_| IntakeError::AllocationFailed)?;
     for &publication in publications {
-        if let Some(existing) = accepted
+        match accepted
             .iter()
             .find(|existing| same_recommendation_key(existing, &publication))
         {
-            if *existing == publication {
-                continue;
-            }
-            return Err(IntakeError::ConflictingPublication);
+            Some(existing) if *existing == publication => continue,
+            Some(_) => return Err(IntakeError::ConflictingPublication),
+            None => accepted.push(publication),
         }
-        accepted.push(publication);
     }
     Ok(accepted)
 }

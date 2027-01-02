@@ -90,6 +90,8 @@ mod webs06_report;
 mod wec203;
 #[path = "wec205.rs"]
 mod wec205;
+#[path = "wlambda05.rs"]
+mod wlambda05;
 #[path = "wnetwork08.rs"]
 mod wnetwork08;
 #[path = "ws301.rs"]

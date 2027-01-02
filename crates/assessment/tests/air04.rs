@@ -47,17 +47,23 @@ fn finding_at(
     period: u64,
 ) -> Result<(Finding, ResourceKey), Box<dyn Error>> {
     let context = EvidenceContext::known(Eligibility::Eligible, account)?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    let finding = Finding::new(
-        b"rule", b"1", subject, b"source", reference, period, envelope,
-    )?;
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: b"rule",
+        rule_version: b"1",
+        subject_key: subject,
+        evidence_source: b"source",
+        evidence_reference: reference,
+        period,
+        envelope,
+    })?;
     let resolved_account = std::str::from_utf8(account)?;
     let resource = ResourceKey {
         account: AccountId::parse(resolved_account)?,

@@ -39,23 +39,23 @@ fn ddb_finding_version(
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, ReasonCode,
     };
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    crate::evidence::fact::Finding::new(
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
+    crate::evidence::fact::Finding::new(&crate::evidence::fact::FindingInput {
         rule_id,
-        version,
-        subject.as_bytes(),
-        source,
-        EvidenceReference::from_bytes([evidence_byte; 32]),
+        rule_version: version,
+        subject_key: subject.as_bytes(),
+        evidence_source: source,
+        evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
         period,
         envelope,
-    )
+    })
 }
 
 fn binding(check: CheckId, subject: &str, evidence_byte: u8, period: u64) -> DynamoDbBinding {
@@ -153,6 +153,13 @@ fn view_keys(inputs: &[DynamoDbInput]) -> Vec<ResourceKey> {
     keys
 }
 
+fn known_resource_count(keys: &[ResourceKey]) -> u32 {
+    match u32::try_from(keys.len()) {
+        Ok(count) => count,
+        Err(_) => u32::MAX,
+    }
+}
+
 fn view_for<'a>(
     findings: &'a [&'a crate::evidence::fact::Finding],
     keys: &'a [ResourceKey],
@@ -182,24 +189,24 @@ fn view_for_eligibility<'a>(
         findings: &finding_refs,
         eligible_resources: ResourceDenominator::Known {
             eligible: if eligibility == crate::evidence::fact::Eligibility::Eligible {
-                u32::try_from(keys.len()).unwrap_or(u32::MAX)
+                known_resource_count(keys)
             } else {
                 0
             },
             observed: if eligibility == crate::evidence::fact::Eligibility::Eligible {
-                u32::try_from(keys.len()).unwrap_or(u32::MAX)
+                known_resource_count(keys)
             } else {
                 0
             },
         },
         default_resources: ResourceDenominator::Known {
             eligible: if eligibility == crate::evidence::fact::Eligibility::DefaultResource {
-                u32::try_from(keys.len()).unwrap_or(u32::MAX)
+                known_resource_count(keys)
             } else {
                 0
             },
             observed: if eligibility == crate::evidence::fact::Eligibility::DefaultResource {
-                u32::try_from(keys.len()).unwrap_or(u32::MAX)
+                known_resource_count(keys)
             } else {
                 0
             },
@@ -347,9 +354,11 @@ fn public_assessment_applies_threshold_at_exact_boundary_for_both_policy_ids() {
                 &view,
                 &below_threshold,
                 &below_recommendations[0],
-                None,
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: None,
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             )
             .expect("below-threshold recommendation is not savings")
             .is_none()

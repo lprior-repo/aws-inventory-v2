@@ -247,9 +247,9 @@ fn caller_supplied_numeric_rate_is_not_authoritative() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            idle_ev("fn-forged-rate", 10, 720, 0),
+            &idle_ev("fn-forged-rate", 10, 720, 0),
             LambdaPolicy::default_policy(),
-            forged,
+            &forged,
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate),
     );
@@ -270,9 +270,9 @@ fn caller_supplied_numeric_rate_is_not_authoritative() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            unpriced_evidence,
+            &unpriced_evidence,
             LambdaPolicy::default_policy(),
-            unpriced,
+            &unpriced,
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate),
     );
@@ -411,9 +411,9 @@ fn idle_and_excess_happy_paths_isolate_ids() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            idle,
+            &idle,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::Priced {
             monthly_savings: IDLE_METERED * RATE
@@ -423,9 +423,9 @@ fn idle_and_excess_happy_paths_isolate_ids() {
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
-            excess,
+            &excess,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::Priced {
             monthly_savings: TWO_UNIT_METERED * RATE
@@ -437,18 +437,18 @@ fn idle_and_excess_happy_paths_isolate_ids() {
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
-            idle_with_peak,
+            &idle_with_peak,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotEligible
     );
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            excess,
+            &excess,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotEligible
     );
@@ -464,7 +464,7 @@ fn non_lambda_resources_are_not_eligible() {
         CheckId::ExcessProvisionedConcurrency,
     ] {
         assert_eq!(
-            decision::classify(check, evidence, policy, resolved()),
+            decision::classify(check, &evidence, policy, &resolved()),
             Classification::NotEligible
         );
     }
@@ -476,9 +476,9 @@ fn active_functions_are_not_eligible() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            serving,
+            &serving,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotEligible
     );
@@ -486,9 +486,9 @@ fn active_functions_are_not_eligible() {
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
-            over_capacity,
+            &over_capacity,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
@@ -503,9 +503,9 @@ fn missing_required_fields_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            no_deployed,
+            &no_deployed,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     );
@@ -514,9 +514,9 @@ fn missing_required_fields_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            no_memory,
+            &no_memory,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingMemoryConfiguration)
     );
@@ -525,9 +525,9 @@ fn missing_required_fields_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            no_region,
+            &no_region,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
@@ -537,18 +537,18 @@ fn missing_required_fields_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            base,
+            &base,
             policy,
-            wrong_region_rate
+            &wrong_region_rate
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            no_memory,
+            &no_memory,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingMemoryConfiguration)
     );
@@ -557,9 +557,9 @@ fn missing_required_fields_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            no_level,
+            &no_level,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
     );
@@ -568,9 +568,9 @@ fn missing_required_fields_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            no_lookback,
+            &no_lookback,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
     );
@@ -579,9 +579,9 @@ fn missing_required_fields_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            no_invocations,
+            &no_invocations,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation)
     );
@@ -591,9 +591,9 @@ fn missing_required_fields_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
-            no_peak,
+            &no_peak,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingPeakObservation)
     );
@@ -603,9 +603,9 @@ fn missing_required_fields_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
-            zero_invocations_missing_peak,
+            &zero_invocations_missing_peak,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingPeakObservation)
     );
@@ -617,7 +617,7 @@ fn unobserved_interval_is_not_zero() {
     let mut e = idle_ev("fn-idle", 10, 720, 0);
     e.lookback_hours = None;
     assert_eq!(
-        decision::classify(CheckId::IdleProvisionedConcurrency, e, policy, resolved()),
+        decision::classify(CheckId::IdleProvisionedConcurrency, &e, policy, &resolved()),
         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
     );
 }
@@ -629,9 +629,9 @@ fn unresolved_rate_is_not_assessed_not_zero() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            idle,
+            &idle,
             policy,
-            unresolved()
+            &unresolved()
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
@@ -646,9 +646,9 @@ fn invalid_quantities_and_rate_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            empty_interval,
+            &empty_interval,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::IncompleteScope)
     );
@@ -656,9 +656,9 @@ fn invalid_quantities_and_rate_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            negative_level,
+            &negative_level,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
@@ -669,9 +669,9 @@ fn invalid_quantities_and_rate_are_not_assessed() {
         assert_eq!(
             decision::classify(
                 CheckId::IdleProvisionedConcurrency,
-                invalid_memory,
+                &invalid_memory,
                 policy,
-                rate,
+                &rate,
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
@@ -687,9 +687,9 @@ fn invalid_quantities_and_rate_are_not_assessed() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            idle_ev("fn-idle", 10, 720, 0),
+            &idle_ev("fn-idle", 10, 720, 0),
             policy,
-            negative_rate,
+            &negative_rate,
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
@@ -703,9 +703,9 @@ fn overflow_is_bounded_not_panicked() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            huge,
+            &huge,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
@@ -714,9 +714,9 @@ fn overflow_is_bounded_not_panicked() {
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
-            huge_excess,
+            &huge_excess,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
@@ -728,9 +728,9 @@ fn exact_metered_quantity_is_priced_without_a_policy_floor() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            evidence,
+            &evidence,
             LambdaPolicy::default_policy(),
-            resolved(),
+            &resolved(),
         ),
         Classification::Priced {
             monthly_savings: IDLE_METERED * RATE
@@ -741,9 +741,9 @@ fn exact_metered_quantity_is_priced_without_a_policy_floor() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            one_invocation,
+            &one_invocation,
             LambdaPolicy::default_policy(),
-            resolved(),
+            &resolved(),
         ),
         Classification::NotEligible
     );
@@ -755,9 +755,9 @@ fn exact_excess_spare_boundary_prices_and_one_unit_less_is_ineligible() {
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
-            evidence,
+            &evidence,
             LambdaPolicy::default_policy(),
-            resolved(),
+            &resolved(),
         ),
         Classification::Priced {
             monthly_savings: TWO_UNIT_METERED * RATE
@@ -768,9 +768,9 @@ fn exact_excess_spare_boundary_prices_and_one_unit_less_is_ineligible() {
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
-            evidence,
+            &evidence,
             LambdaPolicy::default_policy(),
-            resolved(),
+            &resolved(),
         ),
         Classification::NotEligible
     );
@@ -782,9 +782,9 @@ fn exact_720_hour_coverage_is_required() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            evidence,
+            &evidence,
             LambdaPolicy::default_policy(),
-            resolved(),
+            &resolved(),
         ),
         Classification::NotAssessed(NotAssessedReason::IncompleteScope)
     );
@@ -793,9 +793,9 @@ fn exact_720_hour_coverage_is_required() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            evidence,
+            &evidence,
             LambdaPolicy::default_policy(),
-            resolved(),
+            &resolved(),
         ),
         Classification::NotEligible
     );
@@ -808,9 +808,9 @@ fn excess_does_not_require_invocation_observations() {
     assert_eq!(
         decision::classify(
             CheckId::ExcessProvisionedConcurrency,
-            evidence,
+            &evidence,
             LambdaPolicy::default_policy(),
-            resolved(),
+            &resolved(),
         ),
         Classification::Priced {
             monthly_savings: TWO_UNIT_METERED * RATE
@@ -825,9 +825,9 @@ fn rejected_case_after_valid_case_has_no_stale_result() {
     assert!(matches!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            valid,
+            &valid,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::Priced { .. }
     ));
@@ -836,18 +836,18 @@ fn rejected_case_after_valid_case_has_no_stale_result() {
     assert_eq!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            rejected,
+            &rejected,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
     );
     assert!(matches!(
         decision::classify(
             CheckId::IdleProvisionedConcurrency,
-            valid,
+            &valid,
             policy,
-            resolved()
+            &resolved()
         ),
         Classification::Priced { .. }
     ));
@@ -860,23 +860,23 @@ fn lambda_finding(
     period: u64,
 ) -> Result<Finding, FactError> {
     let scope = b"aws/123456789012";
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    Finding::new(
-        check.finding_rule_id(),
-        b"1",
-        subject.as_bytes(),
-        b"lambda://provisioned-concurrency",
-        EvidenceReference::from_bytes([evidence_byte; 32]),
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
+    Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: check.finding_rule_id(),
+        rule_version: b"1",
+        subject_key: subject.as_bytes(),
+        evidence_source: b"lambda://provisioned-concurrency",
+        evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
         period,
         envelope,
-    )
+    })
 }
 
 #[allow(dead_code)]
@@ -1013,23 +1013,23 @@ fn lambda_finding_with_reference(
     period: u64,
 ) -> Result<Finding, FactError> {
     let scope = b"aws/123456789012";
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    Finding::new(
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
+    Finding::new(&crate::evidence::fact::FindingInput {
         rule_id,
         rule_version,
-        subject.as_bytes(),
-        b"lambda://provisioned-concurrency",
+        subject_key: subject.as_bytes(),
+        evidence_source: b"lambda://provisioned-concurrency",
         evidence_reference,
         period,
         envelope,
-    )
+    })
 }
 
 fn assess_authoritative(request: &LambdaRequest) -> LambdaAssessment {
@@ -1289,7 +1289,12 @@ fn mismatched_memory_rate_is_not_assessed() {
         Some([7; 32]),
     );
     assert_eq!(
-        decision::classify(CheckId::IdleProvisionedConcurrency, evidence, policy, rate),
+        decision::classify(
+            CheckId::IdleProvisionedConcurrency,
+            &evidence,
+            policy,
+            &rate
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
 }
@@ -1402,9 +1407,11 @@ fn excess_deployed_digest_must_match_binding_and_recovers_at_consumer() {
             &view,
             &rejected,
             rejected_recommendation,
-            None,
-            "USD",
-            BillingPeriod::Monthly,
+            &SavingsInputOptions {
+                amount: None,
+                currency: "USD",
+                billing_period: BillingPeriod::Monthly,
+            },
         )
         .expect("invalid binding remains an explicit unpriced result")
         .is_none()
@@ -1428,9 +1435,11 @@ fn excess_deployed_digest_must_match_binding_and_recovers_at_consumer() {
         &view,
         &recovered,
         recovered_recommendation,
-        Some(&amount),
-        "USD",
-        BillingPeriod::Monthly,
+        &SavingsInputOptions {
+            amount: Some(&amount),
+            currency: "USD",
+            billing_period: BillingPeriod::Monthly,
+        },
     )
     .expect("recovered excess projects")
     .expect("recovered savings remains visible to consumer");
@@ -1523,9 +1532,11 @@ fn distinct_current_stable_ids_reject_single_input_at_csv_boundary() {
             &view,
             &assessment,
             &forged_from_ambiguous_finding,
-            Some(&amount),
-            "USD",
-            BillingPeriod::Monthly,
+            &SavingsInputOptions {
+                amount: Some(&amount),
+                currency: "USD",
+                billing_period: BillingPeriod::Monthly,
+            },
         ),
         Err(SavingsInputError::InvalidAmount)
     );
@@ -1566,9 +1577,11 @@ fn excess_missing_interval_after_valid_has_no_stale_consumer_result() {
         &view,
         &accepted,
         accepted_recommendation,
-        Some(&accepted_amount),
-        "USD",
-        BillingPeriod::Monthly,
+        &SavingsInputOptions {
+            amount: Some(&accepted_amount),
+            currency: "USD",
+            billing_period: BillingPeriod::Monthly,
+        },
     )
     .expect("valid excess projects")
     .expect("priced excess remains visible to consumer");
@@ -1583,9 +1596,11 @@ fn excess_missing_interval_after_valid_has_no_stale_consumer_result() {
             &view,
             &accepted,
             accepted_recommendation,
-            Some(&accepted_amount),
-            "EUR",
-            BillingPeriod::Monthly,
+            &SavingsInputOptions {
+                amount: Some(&accepted_amount),
+                currency: "EUR",
+                billing_period: BillingPeriod::Monthly,
+            },
         ),
         Err(SavingsInputError::InvalidCurrency)
     );
@@ -1594,9 +1609,11 @@ fn excess_missing_interval_after_valid_has_no_stale_consumer_result() {
             &view,
             &accepted,
             accepted_recommendation,
-            Some(&accepted_amount),
-            "USD",
-            BillingPeriod::Quarterly,
+            &SavingsInputOptions {
+                amount: Some(&accepted_amount),
+                currency: "USD",
+                billing_period: BillingPeriod::Quarterly,
+            },
         ),
         Err(SavingsInputError::InvalidAmount)
     );
@@ -1628,9 +1645,11 @@ fn excess_missing_interval_after_valid_has_no_stale_consumer_result() {
             &view,
             &rejected,
             rejected_recommendation,
-            None,
-            "USD",
-            BillingPeriod::Monthly,
+            &SavingsInputOptions {
+                amount: None,
+                currency: "USD",
+                billing_period: BillingPeriod::Monthly,
+            },
         )
         .expect("unpriced recommendation is not a consumer error")
         .is_none()
@@ -1696,9 +1715,11 @@ fn project_priced(check: CheckId, subject: &str, cost_consent: bool) -> Result<S
         &view,
         &assessment,
         recommendation,
-        Some(&amount),
-        "USD",
-        BillingPeriod::Monthly,
+        &SavingsInputOptions {
+            amount: Some(&amount),
+            currency: "USD",
+            billing_period: BillingPeriod::Monthly,
+        },
     )
     .map_err(|error| error.to_string())?;
     let resolved_savings = savings.ok_or("savings input rejected")?;
@@ -1736,9 +1757,11 @@ fn project_unpriced(check: CheckId, subject: &str) -> Result<String, String> {
         &view,
         &assessment,
         recommendation,
-        None,
-        "USD",
-        BillingPeriod::Monthly,
+        &SavingsInputOptions {
+            amount: None,
+            currency: "USD",
+            billing_period: BillingPeriod::Monthly,
+        },
     )
     .map_err(|error| error.to_string())?;
     assert!(savings.is_none());
@@ -1791,9 +1814,11 @@ fn priced_lambda_consumer_rejects_currency_and_period_relabeling() {
         &view,
         &assessment,
         &recommendation,
-        Some(&amount),
-        "USD",
-        BillingPeriod::Monthly,
+        &SavingsInputOptions {
+            amount: Some(&amount),
+            currency: "USD",
+            billing_period: BillingPeriod::Monthly,
+        },
     )
     .expect("canonical consumer input")
     .expect("priced Lambda input");
@@ -1809,9 +1834,11 @@ fn priced_lambda_consumer_rejects_currency_and_period_relabeling() {
             &view,
             &assessment,
             &recommendation,
-            Some(&amount),
-            "EUR",
-            BillingPeriod::Monthly,
+            &SavingsInputOptions {
+                amount: Some(&amount),
+                currency: "EUR",
+                billing_period: BillingPeriod::Monthly,
+            },
         ),
         Err(SavingsInputError::InvalidCurrency)
     );
@@ -1820,9 +1847,11 @@ fn priced_lambda_consumer_rejects_currency_and_period_relabeling() {
             &view,
             &assessment,
             &recommendation,
-            Some(&amount),
-            "USD",
-            BillingPeriod::Quarterly,
+            &SavingsInputOptions {
+                amount: Some(&amount),
+                currency: "USD",
+                billing_period: BillingPeriod::Quarterly,
+            },
         ),
         Err(SavingsInputError::InvalidAmount)
     );
@@ -1885,9 +1914,11 @@ proptest! {
                 &view,
                 &assessment,
                 recommendation,
-                Some(&amount),
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsInputOptions {
+                    amount: Some(&amount),
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             )
             .map_err(|error| TestCaseError::fail(format!("consumer rejected recommendation: {error:?}")))?
             .ok_or_else(|| TestCaseError::fail("priced recommendation was omitted by consumer"))?;
@@ -1898,9 +1929,11 @@ proptest! {
                 &view,
                 &assessment,
                 recommendation,
-                Some("1.00"),
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsInputOptions {
+                    amount: Some("1.00"),
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             );
             prop_assert!(matches!(forged_amount_result, Err(SavingsInputError::InvalidAmount)));
         }
@@ -1935,9 +1968,11 @@ fn excess_consumer_prices_only_capacity_above_positive_peak() -> Result<(), Stri
         &view,
         &assessment,
         &recommendation,
-        Some(&amount),
-        "USD",
-        BillingPeriod::Monthly,
+        &SavingsInputOptions {
+            amount: Some(&amount),
+            currency: "USD",
+            billing_period: BillingPeriod::Monthly,
+        },
     );
     let inner_projected = projected
         .map_err(|error| format!("authentic excess amount rejected: {error:?}"))?
@@ -2017,9 +2052,11 @@ fn forged_projection_is_rejected() {
             &view,
             &assessment,
             &forged,
-            Some("0.000010"),
-            "USD",
-            BillingPeriod::Monthly,
+            &SavingsInputOptions {
+                amount: Some("0.000010"),
+                currency: "USD",
+                billing_period: BillingPeriod::Monthly,
+            },
         ),
         Err(SavingsInputError::InvalidAmount)
     );

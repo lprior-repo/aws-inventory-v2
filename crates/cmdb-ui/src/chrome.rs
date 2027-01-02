@@ -169,30 +169,18 @@ struct FacetRows {
     shown: Vec<(String, Option<u64>)>,
 }
 
+struct FacetContext<'a> {
+    controls: &'a FacetControls,
+    active: Option<&'a str>,
+}
+
 fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
     let table_widget = ui.widget(cx, ids!(table));
     let table = table_widget.borrow::<ResourceTable>()?;
     let filter = table.filter();
     ui.button(cx, ids!(open_resource_graph))
         .set_enabled(cx, table.can_drill() && table.selected_key().is_some());
-    let facets = FACET_CONTROLS.map(|controls| {
-        let show_counts =
-            table.can_drill() && !table.more_pending() && controls.value(&filter).is_none();
-        let options = table.options(controls.facet);
-        let total = options.len();
-        let shown = displayed_options(options, controls.chips.len(), controls.value(&filter))
-            .into_iter()
-            .map(|value| {
-                let count = if show_counts {
-                    table.facet_count(controls.facet, &value)
-                } else {
-                    None
-                };
-                (value, count)
-            })
-            .collect();
-        FacetRows { total, shown }
-    });
+    let facets = FACET_CONTROLS.map(|controls| read_facet_rows(&table, &controls, &filter));
     Some(ChromeState {
         counts: table.counts(),
         summary: table.summary(),
@@ -205,43 +193,30 @@ fn read_state(ui: &WidgetRef, cx: &mut Cx) -> Option<ChromeState> {
     })
 }
 
+fn read_facet_rows(table: &ResourceTable, controls: &FacetControls, filter: &Filter) -> FacetRows {
+    let active = controls.value(filter);
+    let show_counts = table.can_drill() && !table.more_pending() && active.is_none();
+    let options = table.options(controls.facet);
+    let total = options.len();
+    let shown = displayed_options(options, controls.chips.len(), active)
+        .into_iter()
+        .map(|value| {
+            let count = show_counts
+                .then(|| table.facet_count(controls.facet, &value))
+                .flatten();
+            (value, count)
+        })
+        .collect();
+    FacetRows { total, shown }
+}
+
 pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&str>) {
     let Some(state) = read_state(ui, cx) else {
         return;
     };
     write_summary(ui, cx, &state);
-    for (controls, FacetRows { total, shown }) in FACET_CONTROLS.iter().zip(state.facets) {
-        let active = controls.value(&state.filter);
-        let (heading, title) = controls.heading;
-        ui.label(cx, heading).set_text(cx, title);
-        let browse = ui.button(cx, controls.browse);
-        browse.set_visible(cx, total > shown.len());
-        if total > shown.len() {
-            browse.set_text(cx, &format!("All {total} ›"));
-        }
-        for (index, &(button, mark, row)) in controls.chips.iter().enumerate() {
-            let option = shown.get(index);
-            let inner_row = ui.widget(cx, row);
-            inner_row.set_visible(cx, option.is_some());
-            let inner_button = ui.widget(cx, button);
-            inner_button.set_visible(cx, option.is_some());
-            if let Some((value, count)) = option {
-                let count_button = inner_row.button(cx, ids!(facet_count));
-                count_button.set_visible(cx, count.is_some());
-                if let Some(present_count) = count {
-                    count_button.set_text(cx, &cmdb_ui::naming::grouped(*present_count));
-                }
-                if controls.facet == Facet::Kind {
-                    let mut name = String::new();
-                    cmdb_ui::naming::write_friendly_kind(value, &mut name);
-                    inner_button.set_text(cx, &name);
-                } else {
-                    inner_button.set_text(cx, value);
-                }
-            }
-            let selected = option.is_some_and(|(value, _)| active == Some(value.as_str()));
-            set_chip_selection(inner_button, ui.widget(cx, mark), cx, selected);
-        }
+    for (controls, rows) in FACET_CONTROLS.iter().zip(&state.facets) {
+        sync_facet(ui, cx, controls, &state.filter, rows);
     }
     for &(button, mark, window) in &CHANGED_CHIPS {
         set_chip_selection(
@@ -273,6 +248,78 @@ fn displayed_options(mut options: Vec<String>, slots: usize, active: Option<&str
     options
 }
 
+fn sync_facet(
+    ui: &WidgetRef,
+    cx: &mut Cx,
+    controls: &FacetControls,
+    filter: &Filter,
+    rows: &FacetRows,
+) {
+    let FacetRows { total, shown } = rows;
+    let (heading, title) = controls.heading;
+    ui.label(cx, heading).set_text(cx, title);
+    let browse = ui.button(cx, controls.browse);
+    browse.set_visible(cx, *total > shown.len());
+    if *total > shown.len() {
+        browse.set_text(cx, &format!("All {total} ›"));
+    }
+    let context = FacetContext {
+        controls,
+        active: controls.value(filter),
+    };
+    for (index, chip) in controls.chips.iter().enumerate() {
+        sync_facet_chip(ui, cx, &context, chip, shown.get(index));
+    }
+}
+
+fn sync_facet_chip(
+    ui: &WidgetRef,
+    cx: &mut Cx,
+    context: &FacetContext,
+    chip: &(WidgetPath, WidgetPath, WidgetPath),
+    option: Option<&(String, Option<u64>)>,
+) {
+    let (button, mark, row) = *chip;
+    let inner_row = ui.widget(cx, row);
+    inner_row.set_visible(cx, option.is_some());
+    let inner_button = ui.widget(cx, button);
+    inner_button.set_visible(cx, option.is_some());
+    let Some(option) = option else {
+        set_chip_selection(inner_button, ui.widget(cx, mark), cx, false);
+        return;
+    };
+    let (value, _) = option;
+    sync_facet_option(cx, context.controls, &inner_row, &inner_button, option);
+    let selected = context.active == Some(value.as_str());
+    set_chip_selection(inner_button, ui.widget(cx, mark), cx, selected);
+}
+
+fn sync_facet_option(
+    cx: &mut Cx,
+    controls: &FacetControls,
+    inner_row: &WidgetRef,
+    inner_button: &WidgetRef,
+    option: &(String, Option<u64>),
+) {
+    let (value, count) = option;
+    let count_button = inner_row.button(cx, ids!(facet_count));
+    count_button.set_visible(cx, count.is_some());
+    if let Some(present_count) = count {
+        count_button.set_text(cx, &cmdb_ui::naming::grouped(*present_count));
+    }
+    set_facet_label(cx, controls, inner_button, value);
+}
+
+fn set_facet_label(cx: &mut Cx, controls: &FacetControls, inner_button: &WidgetRef, value: &str) {
+    if controls.facet == Facet::Kind {
+        let mut name = String::new();
+        cmdb_ui::naming::write_friendly_kind(value, &mut name);
+        inner_button.set_text(cx, &name);
+    } else {
+        inner_button.set_text(cx, value);
+    }
+}
+
 fn record_class_selection(
     class: crate::data::RecordClass,
     selected: crate::data::RecordClass,
@@ -284,6 +331,27 @@ fn record_class_selection(
         class.label().to_owned()
     };
     (active, label)
+}
+
+fn sync_class_chip(
+    ui: &WidgetRef,
+    cx: &mut Cx,
+    selected: crate::data::RecordClass,
+    restricted: bool,
+    controls: &RecordClassControls,
+) {
+    let (button, mark, overview, class) = *controls;
+    let (active, label) = record_class_selection(class, selected);
+    set_chip_selection(ui.widget(cx, button), ui.widget(cx, mark), cx, active);
+    let Some(present_overview) = overview else {
+        return;
+    };
+    let control = ui.widget(cx, present_overview);
+    // Overview owns Unclassified visibility from the snapshot totals.
+    if class != crate::data::RecordClass::Unknown {
+        control.set_visible(cx, !restricted || class.is_deployment_scope());
+    }
+    control.set_text(cx, &label);
 }
 
 fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
@@ -318,17 +386,8 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     ] {
         ui.widget(cx, row).set_visible(cx, !restricted);
     }
-    for (button, mark, overview, class) in RECORD_CLASSES {
-        let (active, label) = record_class_selection(class, state.filter.class);
-        set_chip_selection(ui.widget(cx, button), ui.widget(cx, mark), cx, active);
-        if let Some(present_overview) = overview {
-            let control = ui.widget(cx, present_overview);
-            // Overview owns Unclassified visibility from the snapshot totals.
-            if class != crate::data::RecordClass::Unknown {
-                control.set_visible(cx, !restricted || class.is_deployment_scope());
-            }
-            control.set_text(cx, &label);
-        }
+    for controls in &RECORD_CLASSES {
+        sync_class_chip(ui, cx, state.filter.class, restricted, controls);
     }
     ui.label(cx, ids!(detail_heading)).set_text(
         cx,
@@ -475,14 +534,13 @@ fn last_changed_text(last_changed_ms: Option<i64>, now_ms: i64) -> String {
 
 pub(crate) fn format_utc_millis(milliseconds: i64) -> String {
     let nanoseconds = i128::from(milliseconds).saturating_mul(1_000_000);
-    time::OffsetDateTime::from_unix_timestamp_nanos(nanoseconds)
-        .ok()
-        .and_then(|datetime| {
-            datetime
-                .format(&time::format_description::well_known::Rfc3339)
-                .ok()
-        })
-        .unwrap_or_else(|| format!("{milliseconds} ms since Unix epoch"))
+    let Ok(datetime) = time::OffsetDateTime::from_unix_timestamp_nanos(nanoseconds) else {
+        return format!("{milliseconds} ms since Unix epoch");
+    };
+    let Ok(text) = datetime.format(&time::format_description::well_known::Rfc3339) else {
+        return format!("{milliseconds} ms since Unix epoch");
+    };
+    text
 }
 
 fn hide_details(ui: &WidgetRef, cx: &mut Cx) {

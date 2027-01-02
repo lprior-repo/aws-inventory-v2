@@ -555,14 +555,12 @@ pub(super) fn aggregate<'row, 'data, 'model>(
                     row_number: line.row_number(),
                 });
             }
-            super::core::ModelClass::Excluded => {
-                if evidence.is_some() {
-                    return Err(BedrockSpendError::EvidenceScopeMismatch {
-                        row_number: line.row_number(),
-                    });
-                }
-                continue;
+            super::core::ModelClass::Excluded if evidence.is_some() => {
+                return Err(BedrockSpendError::EvidenceScopeMismatch {
+                    row_number: line.row_number(),
+                });
             }
+            super::core::ModelClass::Excluded => continue,
         };
         contributions.push(Contribution {
             key: BedrockSpendKey {
@@ -578,10 +576,9 @@ pub(super) fn aggregate<'row, 'data, 'model>(
                 row_number: line.row_number(),
                 line_item_type: line.line_item_type(),
                 usage: line.normalized().usage(),
-                usage_amount: if line.line_item_type() == "Credit" {
-                    DecimalScaled::from_scaled(0)
-                } else {
-                    line.usage_amount()
+                usage_amount: match line.line_item_type() {
+                    "Credit" => DecimalScaled::from_scaled(0),
+                    _ => line.usage_amount(),
                 },
                 amount: line.amount(),
             },
@@ -691,10 +688,7 @@ pub(super) fn aggregate<'row, 'data, 'model>(
             ==> total_reconciles_sources(&totals@[total_index]),
         decreases contributions.len() - index,
     ))]
-    while index < contributions.len() {
-        let Some(first) = contributions.get(index).copied() else {
-            break;
-        };
+    while let Some(first) = contributions.get(index).copied() {
         let mut next = index
             .checked_add(1)
             .ok_or_else(|| BedrockSpendError::Spend {

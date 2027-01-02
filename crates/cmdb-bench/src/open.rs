@@ -1,3 +1,4 @@
+use crate::error::{BenchResult, text};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry};
@@ -8,7 +9,7 @@ use std::{collections::BTreeMap, path::PathBuf, time::Instant};
 pub(crate) struct OpenArgs {
     pub catalog: PathBuf,
 }
-pub(crate) fn parse(args: &mut impl Iterator<Item = String>) -> Result<OpenArgs, String> {
+pub(crate) fn parse(args: &mut impl Iterator<Item = String>) -> BenchResult<OpenArgs> {
     match (args.next(), args.next(), args.next()) {
         (Some(flag), Some(path), None)
             if flag == "--catalog" && !path.is_empty() && !path.starts_with("--") =>
@@ -20,7 +21,7 @@ pub(crate) fn parse(args: &mut impl Iterator<Item = String>) -> Result<OpenArgs,
         _ => Err("open requires exactly --catalog <file>".into()),
     }
 }
-pub(crate) async fn run(args: &OpenArgs) -> Result<(), String> {
+pub(crate) async fn run(args: &OpenArgs) -> BenchResult {
     let bytes = tokio::fs::read(&args.catalog).await.map_err(text)?;
     let started = Instant::now();
     let runtime = RuntimeCatalog::from_bytes(&bytes).map_err(text)?;
@@ -43,7 +44,7 @@ async fn measure(
     url: &str,
     registry: SchemaRegistry,
     runtime: &RuntimeCatalog<'_>,
-) -> Result<(u128, u128, u128, usize, usize), String> {
+) -> BenchResult<(u128, u128, u128, usize, usize)> {
     let database = DatabaseUrl::parse(url).map_err(text)?;
     let config = PgWriteConfig::default();
     let started = Instant::now();
@@ -79,7 +80,7 @@ async fn measure(
                     .prepare(AssertSqlSafe(sql).into_sql_str())
                     .await
                     .map_err(text)?;
-                Ok::<_, String>(item_connection)
+                Ok::<_, crate::error::BenchError>(item_connection)
             },
         )
         .await?;
@@ -111,14 +112,11 @@ fn insert_sql(table: &str, columns: &[String]) -> String {
 fn quote(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
-fn text(error: impl std::fmt::Display) -> String {
-    error.to_string()
-}
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn exact_catalog_argument_and_quoted_prepared_insert() -> Result<(), String> {
+    fn exact_catalog_argument_and_quoted_prepared_insert() -> BenchResult {
         assert_eq!(
             parse(&mut ["--catalog", "a"].map(str::to_owned).into_iter())?.catalog,
             PathBuf::from("a")

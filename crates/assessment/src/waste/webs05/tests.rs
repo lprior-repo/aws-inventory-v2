@@ -6,7 +6,7 @@ use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
 use serde_json::json;
 
-fn classify(check: CheckId, evidence: Evidence) -> Outcome {
+fn classify(check: CheckId, evidence: &Evidence) -> Outcome {
     let region = Region::parse("us-east-1").expect("valid fixture region");
     super::classify(check, evidence, &region)
 }
@@ -146,7 +146,7 @@ fn unbound_evidence(observed: i128) -> Evidence {
 
 #[test]
 fn stopped_priced_when_proven_days_meet_threshold() {
-    let o = classify(STOPPED, stopped_evidence(31));
+    let o = classify(STOPPED, &stopped_evidence(31));
     assert_eq!(
         o,
         Outcome::Match {
@@ -164,14 +164,14 @@ fn public_classifier_rejects_rate_from_another_region() {
     let evidence = stopped_evidence(31);
     let region = Region::parse("us-west-2").expect("valid fixture region");
     assert_eq!(
-        super::classify(STOPPED, evidence, &region),
+        super::classify(STOPPED, &evidence, &region),
         Outcome::NotAssessed(Unknown::PriceRegionMismatch)
     );
 }
 
 #[test]
 fn released_claim_priced_only_by_unclaimed_check() {
-    let o = classify(UNCLAIMED, unclaimed_evidence(31));
+    let o = classify(UNCLAIMED, &unclaimed_evidence(31));
     assert_eq!(
         o,
         Outcome::Match {
@@ -186,7 +186,7 @@ fn released_claim_priced_only_by_unclaimed_check() {
 
 #[test]
 fn unbound_claim_matches_unclaimed_check() {
-    let o = classify(UNCLAIMED, unbound_evidence(31));
+    let o = classify(UNCLAIMED, &unbound_evidence(31));
     assert!(matches!(
         o,
         Outcome::Match {
@@ -199,7 +199,7 @@ fn unbound_claim_matches_unclaimed_check() {
 #[test]
 fn stopped_threshold_one_below_is_near_miss() {
     assert_eq!(
-        classify(STOPPED, stopped_evidence(30)),
+        classify(STOPPED, &stopped_evidence(30)),
         Outcome::NoMatch(Exclusion::BelowThreshold)
     );
 }
@@ -207,7 +207,7 @@ fn stopped_threshold_one_below_is_near_miss() {
 #[test]
 fn stopped_threshold_exact_equality_matches() {
     assert!(matches!(
-        classify(STOPPED, stopped_evidence(31)),
+        classify(STOPPED, &stopped_evidence(31)),
         Outcome::Match { .. }
     ));
 }
@@ -215,7 +215,7 @@ fn stopped_threshold_exact_equality_matches() {
 #[test]
 fn stopped_exact_contract_boundary_is_near_miss() {
     assert_eq!(
-        classify(STOPPED, stopped_evidence(30)),
+        classify(STOPPED, &stopped_evidence(30)),
         Outcome::NoMatch(Exclusion::BelowThreshold)
     );
 }
@@ -223,7 +223,7 @@ fn stopped_exact_contract_boundary_is_near_miss() {
 #[test]
 fn unclaimed_threshold_one_below_is_near_miss() {
     assert_eq!(
-        classify(UNCLAIMED, unclaimed_evidence(30)),
+        classify(UNCLAIMED, &unclaimed_evidence(30)),
         Outcome::NoMatch(Exclusion::BelowThreshold)
     );
 }
@@ -231,7 +231,7 @@ fn unclaimed_threshold_one_below_is_near_miss() {
 #[test]
 fn unclaimed_threshold_one_above_matches() {
     assert!(matches!(
-        classify(UNCLAIMED, unclaimed_evidence(32)),
+        classify(UNCLAIMED, &unclaimed_evidence(32)),
         Outcome::Match { .. }
     ));
 }
@@ -241,7 +241,7 @@ fn stopped_volume_without_proven_attachment_is_not_assessed() {
     let mut evidence = stopped_evidence(31);
     evidence.instance_volume_attached = None;
     assert_eq!(
-        classify(STOPPED, evidence),
+        classify(STOPPED, &evidence),
         Outcome::NotAssessed(Unknown::MissingVolumeAttachment)
     );
 }
@@ -251,14 +251,14 @@ fn unclaimed_volume_with_missing_or_live_kubernetes_reference_is_rejected() {
     let mut evidence = unclaimed_evidence(31);
     evidence.kubernetes_references = None;
     assert_eq!(
-        classify(UNCLAIMED, evidence),
+        classify(UNCLAIMED, &evidence),
         Outcome::NotAssessed(Unknown::MissingKubernetesReferences)
     );
 
     let mut next_evidence = unclaimed_evidence(31);
     next_evidence.kubernetes_references = Some(super::KubernetesReferenceState::Referenced);
     assert_eq!(
-        classify(UNCLAIMED, next_evidence),
+        classify(UNCLAIMED, &next_evidence),
         Outcome::NoMatch(Exclusion::ActiveCounterexample)
     );
 }
@@ -273,7 +273,7 @@ fn stopped_hygiene_flag_without_rates_is_explicitly_unpriced() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
@@ -289,7 +289,7 @@ fn incomplete_price_scope_is_explicitly_unpriced() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
@@ -464,7 +464,7 @@ fn all_supported_volume_api_names_bind_their_capacity_meter()
         assert_eq!(
             classify(
                 STOPPED,
-                Evidence {
+                &Evidence {
                     volume_api_name: Some(api_name),
                     monthly_rate: Some(rate),
                     ..stopped_evidence(40)
@@ -489,7 +489,7 @@ fn capacity_meter_must_match_volume_api_name() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
@@ -505,7 +505,7 @@ fn non_monthly_and_fractional_micro_rates_never_price() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, wrong_unit),
+        classify(STOPPED, &wrong_unit),
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
@@ -517,7 +517,7 @@ fn non_monthly_and_fractional_micro_rates_never_price() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, fractional_micro),
+        classify(STOPPED, &fractional_micro),
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
@@ -534,7 +534,7 @@ fn non_usd_rate_stays_explicitly_unpriced() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
@@ -547,7 +547,7 @@ fn non_usd_rate_stays_explicitly_unpriced() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, next_ev),
+        classify(STOPPED, &next_ev),
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
@@ -563,7 +563,7 @@ fn unresolved_rate_is_explicitly_unpriced_not_zero() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
@@ -579,7 +579,7 @@ fn quantity_mismatch_never_prices_partial() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::Match {
             check: STOPPED,
             observed_days: 40,
@@ -595,7 +595,7 @@ fn missing_instance_state_is_unknown_for_stopped_check() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NotAssessed(Unknown::MissingInstanceState)
     );
 }
@@ -607,7 +607,7 @@ fn missing_claim_state_is_unknown_for_unclaimed_check() {
         ..unclaimed_evidence(20)
     };
     assert_eq!(
-        classify(UNCLAIMED, ev),
+        classify(UNCLAIMED, &ev),
         Outcome::NotAssessed(Unknown::MissingClaimState)
     );
 }
@@ -619,7 +619,7 @@ fn missing_window_is_unknown() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NotAssessed(Unknown::MissingObservationWindow)
     );
 }
@@ -631,7 +631,7 @@ fn missing_observations_are_unknown() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NotAssessed(Unknown::MissingObservations)
     );
 }
@@ -643,7 +643,7 @@ fn window_below_lookback_is_unknown() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NotAssessed(Unknown::ShortLookback)
     );
     let next_ev = Evidence {
@@ -651,7 +651,7 @@ fn window_below_lookback_is_unknown() {
         ..unclaimed_evidence(31)
     };
     assert_eq!(
-        classify(UNCLAIMED, next_ev),
+        classify(UNCLAIMED, &next_ev),
         Outcome::NotAssessed(Unknown::ShortLookback)
     );
 }
@@ -663,7 +663,7 @@ fn missing_dependency_scope_is_unknown() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NotAssessed(Unknown::MissingDependencyScope)
     );
 }
@@ -675,7 +675,7 @@ fn incomplete_dependency_scope_is_unknown() {
         ..unclaimed_evidence(20)
     };
     assert_eq!(
-        classify(UNCLAIMED, ev),
+        classify(UNCLAIMED, &ev),
         Outcome::NotAssessed(Unknown::IncompleteDependencyScope)
     );
 }
@@ -687,7 +687,7 @@ fn protection_blocks_cleanup_guidance() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NoMatch(Exclusion::Protected)
     );
 }
@@ -699,7 +699,7 @@ fn retention_blocks_cleanup_guidance() {
         ..unclaimed_evidence(20)
     };
     assert_eq!(
-        classify(UNCLAIMED, ev),
+        classify(UNCLAIMED, &ev),
         Outcome::NoMatch(Exclusion::Retained)
     );
 }
@@ -711,7 +711,7 @@ fn running_instance_is_active_counterexample() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NoMatch(Exclusion::ActiveCounterexample)
     );
 }
@@ -723,7 +723,7 @@ fn bound_claim_is_active_counterexample() {
         ..unclaimed_evidence(20)
     };
     assert_eq!(
-        classify(UNCLAIMED, ev),
+        classify(UNCLAIMED, &ev),
         Outcome::NoMatch(Exclusion::ActiveCounterexample)
     );
 }
@@ -736,7 +736,7 @@ fn adjacent_and_invalid_observations_fail_closed() {
         ..stopped_evidence(91)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NotAssessed(Unknown::InconsistentObservation)
     );
     let next_ev = Evidence {
@@ -744,7 +744,7 @@ fn adjacent_and_invalid_observations_fail_closed() {
         ..stopped_evidence(-1)
     };
     assert_eq!(
-        classify(STOPPED, next_ev),
+        classify(STOPPED, &next_ev),
         Outcome::NotAssessed(Unknown::InvalidQuantity)
     );
 }
@@ -756,7 +756,7 @@ fn negative_quantity_is_invalid_not_priced() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NotAssessed(Unknown::InvalidQuantity)
     );
 }
@@ -768,7 +768,7 @@ fn negative_rate_is_invalid_not_priced() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NotAssessed(Unknown::InvalidRate)
     );
 }
@@ -782,7 +782,7 @@ fn overflow_is_not_assessed_not_panicked() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NotAssessed(Unknown::ArithmeticOverflow)
     );
 
@@ -793,7 +793,7 @@ fn overflow_is_not_assessed_not_panicked() {
         ..unclaimed_evidence(31)
     };
     assert_eq!(
-        classify(UNCLAIMED, next_ev),
+        classify(UNCLAIMED, &next_ev),
         Outcome::NotAssessed(Unknown::ArithmeticOverflow)
     );
 }
@@ -805,7 +805,7 @@ fn wrong_kind_never_matches_either_check() {
         ..stopped_evidence(40)
     };
     assert_eq!(
-        classify(STOPPED, ev),
+        classify(STOPPED, &ev),
         Outcome::NoMatch(Exclusion::WrongKind)
     );
     let next_ev = Evidence {
@@ -813,7 +813,7 @@ fn wrong_kind_never_matches_either_check() {
         ..unclaimed_evidence(20)
     };
     assert_eq!(
-        classify(UNCLAIMED, next_ev),
+        classify(UNCLAIMED, &next_ev),
         Outcome::NoMatch(Exclusion::WrongKind)
     );
 }
@@ -821,8 +821,8 @@ fn wrong_kind_never_matches_either_check() {
 #[test]
 fn each_volume_matches_exactly_one_id() {
     let stopped = stopped_evidence(40);
-    let a = classify(STOPPED, stopped);
-    let b = classify(UNCLAIMED, stopped);
+    let a = classify(STOPPED, &stopped);
+    let b = classify(UNCLAIMED, &stopped);
     assert!(matches!(
         a,
         Outcome::Match {
@@ -832,8 +832,8 @@ fn each_volume_matches_exactly_one_id() {
     ));
     assert_eq!(b, Outcome::NotAssessed(Unknown::MissingClaimState));
     let unclaimed = unclaimed_evidence(31);
-    let next_a = classify(STOPPED, unclaimed);
-    let next_b = classify(UNCLAIMED, unclaimed);
+    let next_a = classify(STOPPED, &unclaimed);
+    let next_b = classify(UNCLAIMED, &unclaimed);
     assert_eq!(next_a, Outcome::NotAssessed(Unknown::MissingInstanceState));
     assert!(matches!(
         next_b,
@@ -847,14 +847,14 @@ fn each_volume_matches_exactly_one_id() {
 #[test]
 fn duplicate_evidence_is_idempotent() {
     let ev = stopped_evidence(40);
-    let first = classify(STOPPED, ev);
-    let second = classify(STOPPED, ev);
+    let first = classify(STOPPED, &ev);
+    let second = classify(STOPPED, &ev);
     assert_eq!(first, second);
 }
 
 #[test]
 fn rejected_case_after_success_leaves_no_stale_savings() {
-    let first = classify(STOPPED, stopped_evidence(40));
+    let first = classify(STOPPED, &stopped_evidence(40));
     assert!(matches!(
         first,
         Outcome::Match {
@@ -864,14 +864,14 @@ fn rejected_case_after_success_leaves_no_stale_savings() {
     ));
     let mut adverse = stopped_evidence(40);
     adverse.dependency_scope_complete = None;
-    let second = classify(STOPPED, adverse);
+    let second = classify(STOPPED, &adverse);
     assert_eq!(
         second,
         Outcome::NotAssessed(Unknown::MissingDependencyScope)
     );
     let mut active = stopped_evidence(40);
     active.instance_state = Some(InstanceState::Running);
-    let third = classify(STOPPED, active);
+    let third = classify(STOPPED, &active);
     assert_eq!(third, Outcome::NoMatch(Exclusion::ActiveCounterexample));
 }
 

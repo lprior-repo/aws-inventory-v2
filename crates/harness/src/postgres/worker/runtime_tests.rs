@@ -33,9 +33,11 @@ async fn given_runtime_build_failure_when_serving_then_waiter_gets_error_and_no_
         NeverCalled(calls.clone()),
         "runtime-database",
         &failures,
-        created,
-        command,
-        done,
+        WorkerChannels {
+            created,
+            keep: command,
+            done,
+        },
     );
     let error = ready
         .await?

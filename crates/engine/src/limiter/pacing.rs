@@ -1,26 +1,4 @@
-use super::{ApiError, Duration, Instant, MAX_RETRY_AFTER_MS, RetryAfter};
-
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug)]
-pub(super) enum RejectedHint {
-    Invalid,
-    Excessive,
-}
-
-impl RejectedHint {
-    pub(super) fn detail(self) -> &'static str {
-        match self {
-            Self::Invalid => "invalid server retry hint",
-            Self::Excessive => {
-                "server retry delay exceeds 300000 milliseconds or the monotonic clock range"
-            }
-        }
-    }
-
-    pub(super) fn error(self) -> ApiError {
-        ApiError::RetryAfterRejected(self.detail().into())
-    }
-}
+use super::{Duration, Instant, MAX_RETRY_AFTER_MS, RetryAfter};
 
 #[derive(Debug, Default)]
 pub(super) struct PacingState {
@@ -28,17 +6,9 @@ pub(super) struct PacingState {
     pub(super) spacing: Duration,
     pub(super) pressure_epoch: u64,
     pub(super) cooldown_until: Option<Instant>,
-    pub(super) rejected: Option<RejectedHint>,
 }
 
 impl PacingState {
-    pub(super) fn due_at(&self) -> Result<Option<Instant>, ApiError> {
-        if let Some(rejected) = self.rejected {
-            return Err(rejected.error());
-        }
-        Ok(self.cooldown_until)
-    }
-
     pub(super) fn back_off(&mut self, interval: Option<Duration>) {
         self.spacing = match interval {
             Some(base) => self
@@ -62,16 +32,5 @@ impl PacingState {
             return;
         };
         self.cooldown_until = self.cooldown_until.max(Some(deadline));
-    }
-
-    pub(super) fn feedback<T>(
-        &mut self,
-        result: &Result<T, ApiError>,
-        now: Instant,
-    ) -> Result<(), ApiError> {
-        if let Err(ApiError::RetryAfter { retry_after, .. }) = result {
-            self.apply_hint(*retry_after, now);
-        }
-        Ok(())
     }
 }

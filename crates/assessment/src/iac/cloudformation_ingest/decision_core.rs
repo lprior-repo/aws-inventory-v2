@@ -33,14 +33,18 @@ pub(in crate::iac::cloudformation_ingest) fn page_order_violation(
     is_failed_page: bool,
     is_last_page: bool,
 ) -> Option<PageOrderViolation> {
-    if terminal_seen {
-        Some(PageOrderViolation::AfterTerminal)
-    } else if !token_matches {
-        Some(PageOrderViolation::RequestTokenMismatch)
-    } else if failed_seen || (is_failed_page && !is_last_page) {
-        Some(PageOrderViolation::AfterFailure)
-    } else {
-        None
+    match (
+        terminal_seen,
+        token_matches,
+        failed_seen,
+        is_failed_page,
+        is_last_page,
+    ) {
+        (true, ..) => Some(PageOrderViolation::AfterTerminal),
+        (false, false, ..) => Some(PageOrderViolation::RequestTokenMismatch),
+        (false, true, true, ..) => Some(PageOrderViolation::AfterFailure),
+        (false, true, false, true, false) => Some(PageOrderViolation::AfterFailure),
+        (false, true, false, ..) => None,
     }
 }
 
@@ -78,12 +82,13 @@ pub(in crate::iac::cloudformation_ingest) fn page_set_coverage(
     failed: bool,
 ) -> ScopeOutcome {
     if evidence_count == 0 {
-        ScopeOutcome::Unobserved
-    } else if failed {
-        ScopeOutcome::Failed
-    } else if complete_page_set(evidence_count, terminal, failed) {
-        ScopeOutcome::Complete
-    } else {
-        ScopeOutcome::Partial
+        return ScopeOutcome::Unobserved;
     }
+    if failed {
+        return ScopeOutcome::Failed;
+    }
+    if complete_page_set(evidence_count, terminal, failed) {
+        return ScopeOutcome::Complete;
+    }
+    ScopeOutcome::Partial
 }

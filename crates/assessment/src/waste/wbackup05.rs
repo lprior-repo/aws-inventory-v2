@@ -1012,19 +1012,22 @@ pub fn classify(
     }
 
     match check {
-        CheckId::VaultLockExcludedCleanup => {
+        CheckId::VaultLockExcludedCleanup => 'arm: {
             if vault_state_unknown(evidence) {
-                return Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown);
+                break 'arm Classification::NotAssessed(
+                    EvidenceUnavailable::ProtectionStateUnknown,
+                );
             }
+            let retention_unexpired = match evidence.retention_expires_at_ms {
+                Some(expires) => expires > interval.observed_at_ms,
+                None => false,
+            };
             match evidence.vault_lock_status {
                 VaultLockStatus::Enabled => Classification::Excluded,
                 VaultLockStatus::NotConfigured | VaultLockStatus::Disabled => {
                     if !matches!(evidence.protection_status, ProtectionStatus::None)
                         || !matches!(evidence.retention_status, RetentionStatus::None)
-                        || (match evidence.retention_expires_at_ms {
-                            Some(expires) => expires > interval.observed_at_ms,
-                            None => false,
-                        })
+                        || retention_unexpired
                     {
                         Classification::Excluded
                     } else {
@@ -1071,6 +1074,10 @@ pub fn classify(
             if snapshot_age_days < 91 {
                 return Classification::NotMatched;
             }
+            let retention_unexpired = match evidence.retention_expires_at_ms {
+                Some(expires) => expires > interval.observed_at_ms,
+                None => false,
+            };
             match flux_core::orphan_snapshot_gate_code(
                 matches!(
                     evidence.cluster_absence_proof_status,
@@ -1088,10 +1095,7 @@ pub fn classify(
                 matches!(evidence.vault_lock_status, VaultLockStatus::Disabled),
                 matches!(evidence.protection_status, ProtectionStatus::None),
                 matches!(evidence.retention_status, RetentionStatus::None),
-                match evidence.retention_expires_at_ms {
-                    Some(expires) => expires > interval.observed_at_ms,
-                    None => false,
-                },
+                retention_unexpired,
             ) {
                 0 => return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence),
                 1 => return Classification::NotMatched,
@@ -1258,7 +1262,7 @@ pub struct Assessment {
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
-fn unpriced_reason(check: CheckId, outcome: Classification) -> Option<&'static str> {
+fn unpriced_reason(check: CheckId, outcome: &Classification) -> Option<&'static str> {
     match outcome {
         Classification::Priced { .. } => None,
         Classification::UnpricedWaste(UnpricedReason::MissingMeasuredCharge) => {
@@ -1308,12 +1312,12 @@ fn unpriced_reason(check: CheckId, outcome: Classification) -> Option<&'static s
 #[cfg(all(not(inventory_verus), not(flux)))]
 fn assess_one(
     check: CheckId,
-    evidence: BackupEvidence<'_>,
+    evidence: &BackupEvidence<'_>,
     threshold: i128,
     lookback_days: i128,
 ) -> Finding {
     let policy = policy(check);
-    let outcome = classify(check, evidence, threshold, lookback_days);
+    let outcome = classify(check, *evidence, threshold, lookback_days);
     let identity_is_unknown = matches!(
         outcome,
         Classification::NotAssessed(
@@ -1335,7 +1339,7 @@ fn assess_one(
             .then(|| evidence.dependency_scope.map(str::to_owned))
             .flatten(),
         outcome,
-        unpriced_reason: unpriced_reason(check, outcome),
+        unpriced_reason: unpriced_reason(check, &outcome),
         policy,
     }
 }
@@ -1348,13 +1352,13 @@ pub fn assess(evidence: BackupEvidence<'_>, threshold: i128, lookback_days: i128
         findings: [
             assess_one(
                 CheckId::VaultLockExcludedCleanup,
-                evidence,
+                &evidence,
                 threshold,
                 lookback_days,
             ),
             assess_one(
                 CheckId::OrphanedClusterSnapshot,
-                evidence,
+                &evidence,
                 threshold,
                 lookback_days,
             ),
@@ -1416,15 +1420,7 @@ fn evidence_link_matches(
         }
         && finding.subject_key() == resource.id.as_str().as_bytes()
         && evidence.kind == Some(check.eligible_kind())
-        && consumer::evidence_source_matches(
-            check,
-            evidence,
-            resource.account.as_str(),
-            resource.region.as_str(),
-            resource.kind.as_str(),
-            resource.id.as_str(),
-            finding.evidence_source(),
-        )
+        && consumer::evidence_source_matches(check, evidence, resource, finding.evidence_source())
         && finding.rule_id() == check.as_str().as_bytes()
         && finding.evidence_source() == dependency_scope.as_bytes()
 }
@@ -1456,26 +1452,42 @@ pub fn priced_recommendation<'a>(
         return Ok(None);
     };
     priced_recommendation_for_amount(
+        PricedRecommendationRequest {
+            check,
+            evidence,
+            finding_view,
+            currency,
+            period,
+            amount,
+        },
+        amount_out,
+    )
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+#[derive(Clone, Copy)]
+pub(super) struct PricedRecommendationRequest<'a, 'b> {
+    pub check: CheckId,
+    pub evidence: BackupEvidence<'b>,
+    pub finding_view: FindingView<'a>,
+    pub currency: &'a str,
+    pub period: BillingPeriod,
+    pub amount: i128,
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+pub(super) fn priced_recommendation_for_amount<'a>(
+    request: PricedRecommendationRequest<'a, '_>,
+    amount_out: &'a mut String,
+) -> Result<Option<SavingsRecommendationInput<'a>>, RecommendationError> {
+    let PricedRecommendationRequest {
         check,
         evidence,
         finding_view,
         currency,
         period,
         amount,
-        amount_out,
-    )
-}
-
-#[cfg(all(not(inventory_verus), not(flux)))]
-pub(super) fn priced_recommendation_for_amount<'a>(
-    check: CheckId,
-    evidence: BackupEvidence<'_>,
-    finding_view: FindingView<'a>,
-    currency: &'a str,
-    period: BillingPeriod,
-    amount: i128,
-    amount_out: &'a mut String,
-) -> Result<Option<SavingsRecommendationInput<'a>>, RecommendationError> {
+    } = request;
     amount_out.clear();
     if !evidence_link_matches(check, &evidence, &finding_view) {
         return Err(RecommendationError::EvidenceLinkMismatch);
@@ -1660,7 +1672,7 @@ mod tests {
     }
 
     fn finding(check: CheckId, evidence: BackupEvidence<'static>) -> Finding {
-        assess_one(check, evidence, 100, 30)
+        assess_one(check, &evidence, 100, 30)
     }
 
     fn assessment_finding<'a>(assessment: &'a Assessment, check: CheckId) -> &'a Finding {

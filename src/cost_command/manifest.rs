@@ -48,16 +48,13 @@ pub const fn manifest_read_limit() -> u64 {
 }
 
 pub fn validate_manifest_size(byte_len: usize, path_label: &str) -> Result<(), Refusal> {
-    if u64::try_from(byte_len)
-        .ok()
-        .is_none_or(|len| len > MAX_MANIFEST_BYTES)
-    {
-        return Err(refuse(
+    match u64::try_from(byte_len) {
+        Ok(len) if len <= MAX_MANIFEST_BYTES => Ok(()),
+        _ => Err(refuse(
             Reason::BadManifest,
             format!("{path_label}: larger than {MAX_MANIFEST_BYTES} bytes"),
-        ));
+        )),
     }
-    Ok(())
 }
 
 #[must_use]
@@ -162,17 +159,17 @@ pub fn plan_manifest(bytes: &[u8], period: &str) -> Result<ManifestPlan, Refusal
             ),
         ));
     }
-    let row_count = usize::try_from(claimed)
-        .ok()
-        .filter(|count| *count <= MAX_BILL_LINES)
-        .ok_or_else(|| {
-            refuse(
+    let row_count = match usize::try_from(claimed) {
+        Ok(count) if count <= MAX_BILL_LINES => count,
+        _ => {
+            return Err(refuse(
                 Reason::TooManyRows,
                 format!(
                     "the manifest claims {claimed} rows; at most {MAX_BILL_LINES} are read, and the command refuses rather than truncate"
                 ),
-            )
-        })?;
+            ));
+        }
+    };
     Ok(ManifestPlan { parts, row_count })
 }
 

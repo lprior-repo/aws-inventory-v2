@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use inventory_control::{AuthToken, Endpoint};
 use inventory_control::{Client, ClientOptions, Id, JobState, Request, Response};
-use std::{path::Path, process::ExitCode, time::Duration};
+use std::{io::Write, path::Path, process::ExitCode, time::Duration};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
@@ -77,7 +77,10 @@ async fn submit(options: FleetSubmitArgs, cancel: &CancellationToken) -> Result<
         Some(value) => Id::parse(value)?,
         None => Id::default(),
     };
-    eprintln!("fleet submit idempotency key: {key}");
+    writeln!(
+        std::io::stderr().lock(),
+        "fleet submit idempotency key: {key}"
+    )?;
     let response = client
         .request(
             &Request::Submit {
@@ -156,10 +159,10 @@ async fn publish_report(
     path: &Path,
     cancel: &CancellationToken,
 ) -> Result<(u32, String)> {
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let parent = match path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        Some(parent) => parent,
+        None => Path::new("."),
+    };
     let temporary = parent.join(format!(".inventory-report-{}.part", Id::new()));
     let mut options = tokio::fs::OpenOptions::new();
     options.create_new(true).write(true);

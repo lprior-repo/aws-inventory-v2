@@ -54,7 +54,14 @@ fn initialize<'a>(
     let mut stats = Counts::default();
     for operation in model.operation_names() {
         let class = reviewed_class(model, operation, deny, reviewed)?;
-        if let Some(mut entry) = entry(model, operation, class, scope, vocabulary, deny)? {
+        if let Some(mut entry) = entry(EntryContext {
+            model,
+            operation,
+            class,
+            scope,
+            vocabulary,
+            deny,
+        })? {
             retain_reviewed(service, operation, &mut entry, reviewed)?;
             record(class, &entry, &mut stats)?;
             append(&mut entries, operation, entry)?;
@@ -188,24 +195,34 @@ fn defer_kind_conflicts(
     Ok(())
 }
 
-fn entry(
-    model: &Model<'_>,
-    operation: &str,
+struct EntryContext<'a, 'm, 'd> {
+    model: &'a Model<'m>,
+    operation: &'a str,
     class: Class,
     scope: Option<Scope>,
-    vocabulary: &Vocabulary,
-    deny: &DenyList<'_>,
-) -> Result<Option<OperationOverlay>, OverlayError> {
-    match class {
+    vocabulary: &'a Vocabulary,
+    deny: &'a DenyList<'d>,
+}
+
+fn entry(context: EntryContext<'_, '_, '_>) -> Result<Option<OperationOverlay>, OverlayError> {
+    match context.class {
         Class::Denied(_) => Ok(None),
         Class::Expand => Ok(Some(deferred(
             "expand: bindings not generated yet".to_owned(),
         ))),
         Class::Unclassified => Ok(Some(deferred("unclassified read: not reviewed".to_owned()))),
         Class::Enumerate => {
-            let result = scope.map_or_else(
+            let result = context.scope.map_or_else(
                 || Err("endpoint: not resolved".to_owned()),
-                |item_scope| derive::enumerate(model, operation, item_scope, vocabulary, deny),
+                |item_scope| {
+                    derive::enumerate(
+                        context.model,
+                        context.operation,
+                        item_scope,
+                        context.vocabulary,
+                        context.deny,
+                    )
+                },
             );
             Ok(Some(enumerate(result)))
         }

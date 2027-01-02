@@ -561,12 +561,11 @@ fn valid_account_id(account: &str) -> bool {
             forall|i: int| 0 <= i < index ==> 48 <= #[trigger] bytes@[i] <= 57,
         decreases bytes.len() - index,
     ))]
-    while index < bytes.len() {
-        match bytes.get(index) {
-            Some(b'0'..=b'9') => {}
+    while let Some(byte) = bytes.get(index) {
+        match byte {
+            b'0'..=b'9' => index = index.saturating_add(1),
             _ => return false,
         }
-        index = index.saturating_add(1);
     }
     true
 }

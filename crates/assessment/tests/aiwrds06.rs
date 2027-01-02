@@ -181,20 +181,22 @@ fn public_rds_intake_accepts_identity_bound_unpriced_findings() -> Result<(), Bo
     };
     let make_finding = |check: CheckId, reference| -> Result<_, Box<dyn Error>> {
         Ok(Finding::new(
-            check.finding_rule_id(),
-            b"1",
-            key.id.as_str().as_bytes(),
-            SOURCE,
-            EvidenceReference::from_bytes(reference),
-            202412,
-            Envelope::new(
-                EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-                CoverageClass::Fresh,
-                ReasonCode::None,
-                OBSERVED_AT_MS,
-                1000,
-                AmountBasis::Gross { usd_micros: 1 },
-            )?,
+            &inventory_assessment::evidence::fact::FindingInput {
+                rule_id: check.finding_rule_id(),
+                rule_version: b"1",
+                subject_key: key.id.as_str().as_bytes(),
+                evidence_source: SOURCE,
+                evidence_reference: EvidenceReference::from_bytes(reference),
+                period: 202412,
+                envelope: Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+                    context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+                    coverage_class: CoverageClass::Fresh,
+                    reason_code: ReasonCode::None,
+                    observed_at_ms: OBSERVED_AT_MS,
+                    confidence_permille: 1000,
+                    amount_basis: AmountBasis::Gross { usd_micros: 1 },
+                })?,
+            },
         )?)
     };
     let findings = [

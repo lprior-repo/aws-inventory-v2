@@ -50,14 +50,23 @@ impl EndpointTemplate {
         } else {
             PayloadHeaderPolicy::Omit
         };
-        if let Some(mode) = route_mode {
-            self.path_mode = mode;
-        } else if self.path_mode != EndpointPathMode::S3 && self.signing_name == "s3" {
-            if is_s3_control_endpoint(&self.url) {
-                self.path_mode = EndpointPathMode::S3Control;
-            } else if is_s3_object_endpoint(&self.url) {
-                self.path_mode = EndpointPathMode::S3;
-            }
+        let Some(mode) = route_mode else {
+            self.adapt_unrouted_path_mode();
+            return;
+        };
+        self.path_mode = mode;
+    }
+
+    fn adapt_unrouted_path_mode(&mut self) {
+        if self.path_mode == EndpointPathMode::S3 || self.signing_name != "s3" {
+            return;
+        }
+        if is_s3_control_endpoint(&self.url) {
+            self.path_mode = EndpointPathMode::S3Control;
+            return;
+        }
+        if is_s3_object_endpoint(&self.url) {
+            self.path_mode = EndpointPathMode::S3;
         }
     }
 

@@ -45,6 +45,107 @@ fn rejection(error: crate::prices::p01::PriceError) -> PriceRejection {
     }
 }
 
+fn production_identity(
+    check_id: CheckId,
+    subject: &Subject<'_>,
+    interval: Interval,
+    estimate: &Cur2UsageEstimate<'_, '_, '_, '_>,
+) -> Result<(), PriceRejection> {
+    if policy(check_id).kind != subject.kind || !valid_absolute_interval(policy(check_id), interval)
+    {
+        return Err(PriceRejection::InvalidPrice);
+    }
+    let observed = estimate.observed_actual();
+    let normalized = observed.normalized();
+    if normalized.usage_account() != Some(subject.account)
+        || normalized.region() != subject.region
+        || normalized.service() != price_service_for(check_id)
+        || observed.resource_id() != Some(subject.resource_id)
+    {
+        return Err(PriceRejection::InvalidPrice);
+    }
+    let start = parse_utc(observed.usage_interval().start())
+        .map_err(|_| PriceRejection::InvalidPrice)?
+        .value();
+    let end = parse_utc(observed.usage_interval().end())
+        .map_err(|_| PriceRejection::InvalidPrice)?
+        .value();
+    if start != interval.start_ms || end != interval.end_ms {
+        return Err(PriceRejection::InvalidPrice);
+    }
+    Ok(())
+}
+
+fn production_offer(
+    check_id: CheckId,
+    subject: &Subject<'_>,
+    estimate: &Cur2UsageEstimate<'_, '_, '_, '_>,
+) -> Result<(), PriceRejection> {
+    let offer = estimate.offer_estimate();
+    if offer.source().region().as_str() != subject.region {
+        return Err(PriceRejection::InvalidPrice);
+    }
+    let mut service_dimensions = offer
+        .selected()
+        .offer()
+        .dimensions()
+        .iter()
+        .filter(|(key, _)| key == "servicecode");
+    if !matches!(
+        service_dimensions.next(),
+        Some((_, value)) if value.as_str() == price_service_for(check_id)
+    ) || service_dimensions.next().is_some()
+    {
+        return Err(PriceRejection::InvalidPrice);
+    }
+    let indexed = offer.selected().rate();
+    let Some(rate) = indexed.as_rate() else {
+        return Err(PriceRejection::InvalidPrice);
+    };
+    if rate.amount().currency() != Currency::USD
+        || offer.priced().amount().currency() != Currency::USD
+        || rate.amount().scaled_units() < 0
+        || offer.priced().amount().scaled_units() < 0
+    {
+        return Err(PriceRejection::InvalidPrice);
+    }
+    Ok(())
+}
+
+fn production_recomputed(
+    estimate: &Cur2UsageEstimate<'_, '_, '_, '_>,
+) -> Result<(UsageQuantity, i128), PriceRejection> {
+    let observed = estimate.observed_actual();
+    let offer = estimate.offer_estimate();
+    let rate = offer
+        .selected()
+        .rate()
+        .as_rate()
+        .ok_or(PriceRejection::InvalidPrice)?;
+    let quantity = UsageQuantity::new(Unit::Hours, observed.usage_amount()).map_err(rejection)?;
+    let recomputed = price_quantity(rate, quantity).map_err(rejection)?;
+    if recomputed != offer.priced() {
+        return Err(PriceRejection::InvalidPrice);
+    }
+    Ok((quantity, recomputed.amount().scaled_units()))
+}
+
+fn production_effective(
+    estimate: &Cur2UsageEstimate<'_, '_, '_, '_>,
+) -> Result<(i64, Option<i64>), PriceRejection> {
+    let effective = estimate
+        .offer_estimate()
+        .selected()
+        .rate()
+        .effective_interval();
+    let start = price_instant_ms(effective.starts_at()).ok_or(PriceRejection::InvalidPrice)?;
+    let end = match effective.ends_at() {
+        Some(value) => Some(price_instant_ms(value).ok_or(PriceRejection::InvalidPrice)?),
+        None => None,
+    };
+    Ok((start, end))
+}
+
 impl<'a> PriceEvidence<'a> {
     #[must_use]
     pub fn from_production(
@@ -53,82 +154,29 @@ impl<'a> PriceEvidence<'a> {
         interval: Interval,
         estimate: Cur2UsageEstimate<'_, '_, '_, '_>,
     ) -> Self {
-        let rejected = |reason| Self::Rejected(reason);
-        if policy(check_id).kind != subject.kind
-            || !valid_absolute_interval(policy(check_id), interval)
-        {
-            return rejected(PriceRejection::InvalidPrice);
+        match Self::try_from_production(check_id, &subject, interval, &estimate) {
+            Ok(bound) => Self::Bound(bound),
+            Err(reason) => Self::Rejected(reason),
         }
+    }
+
+    fn try_from_production(
+        check_id: CheckId,
+        subject: &Subject<'a>,
+        interval: Interval,
+        estimate: &Cur2UsageEstimate<'_, '_, '_, '_>,
+    ) -> Result<BoundPrice<'a>, PriceRejection> {
+        production_identity(check_id, subject, interval, estimate)?;
+        production_offer(check_id, subject, estimate)?;
+        let (quantity, recomputed) = production_recomputed(estimate)?;
+        let (effective_start_ms, effective_end_ms) = production_effective(estimate)?;
         let observed = estimate.observed_actual();
-        let normalized = observed.normalized();
-        if normalized.usage_account() != Some(subject.account)
-            || normalized.region() != subject.region
-            || normalized.service() != price_service_for(check_id)
-            || observed.resource_id() != Some(subject.resource_id)
-        {
-            return rejected(PriceRejection::InvalidPrice);
-        }
-        let start = match parse_utc(observed.usage_interval().start()) {
-            Ok(value) => value.value(),
-            Err(_) => return rejected(PriceRejection::InvalidPrice),
-        };
-        let end = match parse_utc(observed.usage_interval().end()) {
-            Ok(value) => value.value(),
-            Err(_) => return rejected(PriceRejection::InvalidPrice),
-        };
-        if start != interval.start_ms || end != interval.end_ms {
-            return rejected(PriceRejection::InvalidPrice);
-        }
         let offer = estimate.offer_estimate();
-        if offer.source().region().as_str() != subject.region {
-            return rejected(PriceRejection::InvalidPrice);
-        }
-        let mut service_dimensions = offer
+        let rate = offer
             .selected()
-            .offer()
-            .dimensions()
-            .iter()
-            .filter(|(key, _)| key == "servicecode");
-        if !matches!(
-            service_dimensions.next(),
-            Some((_, value)) if value.as_str() == price_service_for(check_id)
-        ) || service_dimensions.next().is_some()
-        {
-            return rejected(PriceRejection::InvalidPrice);
-        }
-        let indexed = offer.selected().rate();
-        let Some(rate) = indexed.as_rate() else {
-            return rejected(PriceRejection::InvalidPrice);
-        };
-        if rate.amount().currency() != Currency::USD
-            || offer.priced().amount().currency() != Currency::USD
-            || rate.amount().scaled_units() < 0
-            || offer.priced().amount().scaled_units() < 0
-        {
-            return rejected(PriceRejection::InvalidPrice);
-        }
-        let quantity = match UsageQuantity::new(Unit::Hours, observed.usage_amount()) {
-            Ok(value) => value,
-            Err(error) => return rejected(rejection(error)),
-        };
-        let recomputed = match price_quantity(rate, quantity) {
-            Ok(value) => value,
-            Err(error) => return rejected(rejection(error)),
-        };
-        if recomputed != offer.priced() {
-            return rejected(PriceRejection::InvalidPrice);
-        }
-        let effective = indexed.effective_interval();
-        let Some(effective_start_ms) = price_instant_ms(effective.starts_at()) else {
-            return rejected(PriceRejection::InvalidPrice);
-        };
-        let effective_end_ms = match effective.ends_at() {
-            Some(value) => match price_instant_ms(value) {
-                Some(present_value) => Some(present_value),
-                None => return rejected(PriceRejection::InvalidPrice),
-            },
-            None => None,
-        };
+            .rate()
+            .as_rate()
+            .ok_or(PriceRejection::InvalidPrice)?;
         let date = rate.rate_date();
         let bound = BoundPrice {
             check_id,
@@ -137,7 +185,7 @@ impl<'a> PriceEvidence<'a> {
             region: subject.region,
             resource_id: subject.resource_id,
             interval,
-            amount: recomputed.amount().scaled_units(),
+            amount: recomputed,
             quantity_scaled: quantity.amount().scaled_units(),
             rate_scaled: rate.amount().scaled_units(),
             rate_date_key: i32::from(date.year())
@@ -152,11 +200,11 @@ impl<'a> PriceEvidence<'a> {
             amount_valid: true,
         };
         if !bound.unit_valid {
-            return rejected(PriceRejection::InvalidUnit);
+            return Err(PriceRejection::InvalidUnit);
         }
         if !bound.rate_covers(interval) {
-            return rejected(PriceRejection::InvalidPrice);
+            return Err(PriceRejection::InvalidPrice);
         }
-        Self::Bound(bound)
+        Ok(bound)
     }
 }

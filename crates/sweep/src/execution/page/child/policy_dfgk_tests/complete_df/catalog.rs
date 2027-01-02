@@ -1,5 +1,17 @@
 use super::*;
+use std::fmt;
 use std::sync::LazyLock;
+
+#[derive(Debug)]
+struct CatalogError(String);
+
+impl fmt::Display for CatalogError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CatalogError {}
 
 const SERVICES: &[(&str, &str, &[&str])] = &[
     (
@@ -69,8 +81,8 @@ const SERVICES: &[(&str, &str, &[&str])] = &[
     ),
     ("secrets-manager", "2017-10-17", &["ListSecrets"]),
 ];
-static CATALOG: LazyLock<Result<Vec<u8>, String>> =
-    LazyLock::new(|| compile().map_err(|error| error.to_string()));
+static CATALOG: LazyLock<Result<Vec<u8>, CatalogError>> =
+    LazyLock::new(|| compile().map_err(|error| CatalogError(error.to_string())));
 
 pub(super) fn catalog() -> TestResult<RuntimeCatalog<'static>> {
     match &*CATALOG {

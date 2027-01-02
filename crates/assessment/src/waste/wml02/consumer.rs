@@ -688,7 +688,7 @@ impl MonthlyEvidence {
             row_index,
             check,
             &finding,
-            BilledResource {
+            &BilledResource {
                 id: finding.resource().id.as_str(),
                 digest: resource_digest,
                 owner_digest: resource_digest,
@@ -701,7 +701,7 @@ impl MonthlyEvidence {
         row_index: usize,
         check: CheckId,
         finding: &FindingView<'_>,
-        billed: BilledResource<'_>,
+        billed: &BilledResource<'_>,
     ) -> Result<Self, SavingsProjectionError> {
         let line = file
             .lines()
@@ -818,7 +818,7 @@ impl MonthlyEvidence {
             row_index,
             CheckId::InactiveNotebook,
             &finding,
-            BilledResource {
+            &BilledResource {
                 id: storage.id.as_str(),
                 digest: storage_digest,
                 owner_digest: notebook_digest,
@@ -909,7 +909,7 @@ pub(crate) fn candidate_quantity(
             Classification::Candidate {
                 lookback_spend_usd_micros: lookback,
             },
-            Some(monthly),
+            Some(monthly_evidence),
             Some(quantity),
             Some(digest),
         ) => {
@@ -917,28 +917,32 @@ pub(crate) fn candidate_quantity(
             proof! {
                 reveal(MonthlyEvidence::parts);
                 reveal(MonthlyBoundary::parts);
-                monthly.projections();
-                monthly.range_start.projections();
-                monthly.range_end.projections();
+                monthly_evidence.projections();
+                monthly_evidence.range_start.projections();
+                monthly_evidence.range_end.projections();
             }
             if quantity > 0
                 && lookback == quantity
                 && finding_quantity == lookback
-                && digests_equal(monthly.deployed_resource_digest, digest)
-                && digest_is_nonzero(monthly.billed_resource_digest)
-                && digest_is_nonzero(monthly.billed_owner_digest)
-                && digests_equal(monthly.billed_owner_digest, digest)
-                && quantity == monthly.monthly_spend_usd_micros
-                && billed_digest_matches(&evidence, monthly.billed_resource_digest, digest)
-                && monthly_range_valid(monthly)
-                && monthly.usage_rate_usd_micros >= 0
-                && monthly.monthly_spend_usd_micros > 0
-                && monthly.source_row_number > 0
-                && digest_is_nonzero(monthly.source_row_digest)
-                && digest_is_nonzero(monthly.source_checksum)
-                && finding_period_matches(finding_period, monthly.period_year, monthly.period_month)
+                && digests_equal(monthly_evidence.deployed_resource_digest, digest)
+                && digest_is_nonzero(monthly_evidence.billed_resource_digest)
+                && digest_is_nonzero(monthly_evidence.billed_owner_digest)
+                && digests_equal(monthly_evidence.billed_owner_digest, digest)
+                && quantity == monthly_evidence.monthly_spend_usd_micros
+                && billed_digest_matches(&evidence, monthly_evidence.billed_resource_digest, digest)
+                && monthly_range_valid(monthly_evidence)
+                && monthly_evidence.usage_rate_usd_micros >= 0
+                && monthly_evidence.monthly_spend_usd_micros > 0
+                && monthly_evidence.source_row_number > 0
+                && digest_is_nonzero(monthly_evidence.source_row_digest)
+                && digest_is_nonzero(monthly_evidence.source_checksum)
+                && finding_period_matches(
+                    finding_period,
+                    monthly_evidence.period_year,
+                    monthly_evidence.period_month,
+                )
             {
-                Some(monthly.monthly_spend_usd_micros)
+                Some(monthly_evidence.monthly_spend_usd_micros)
             } else {
                 None
             }

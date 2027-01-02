@@ -456,13 +456,14 @@ mod tests {
         commit_charged_page_with_limit, commit_with_queue_input_limit,
     };
     use crate::snapshot::s13::{
-        Committed, LeaseIdentity, Outcome, Page, QueueState, ScopeIdentity, Seed, SweepError, claim,
+        Committed, LeaseIdentity, Outcome, Page, QueueLimits, QueueState, ScopeIdentity, Seed,
+        SweepError, claim,
     };
 
     const DIGEST: [u8; 32] = [1; 32];
 
     fn claimed_queue() -> Result<(QueueState<'static>, i64), SweepError> {
-        let mut queue = QueueState::new_with_byte_limit(b"sweep", 2, 1, 128)?;
+        let mut queue = QueueState::new_with_byte_limit(b"sweep", QueueLimits::new(2, 1, 128))?;
         queue.seed_with_token(
             ScopeIdentity::new(b"root".to_vec(), b"bb".to_vec(), b"ctx".to_vec())?,
             Some(b"old".to_vec()),
@@ -579,7 +580,7 @@ mod tests {
     }
 
     fn charged_queue() -> Result<(QueueState<'static>, i64), SweepError> {
-        let mut queue = QueueState::new_with_byte_limit(b"sweep", 2, 1, 256)?;
+        let mut queue = QueueState::new_with_byte_limit(b"sweep", QueueLimits::new(2, 1, 256))?;
         queue.seed_with_token(
             ScopeIdentity::new(ROOT.to_vec(), b"bb".to_vec(), Vec::new())?,
             Some(b"old".to_vec()),
@@ -697,7 +698,7 @@ mod tests {
     fn charged_page_checks_stale_fence_before_payload_and_allows_public_retry()
     -> Result<(), Box<dyn std::error::Error>> {
         let (root, child, observations) = charged_fixture("123456789012")?;
-        let mut queue = QueueState::new_with_byte_limit(b"sweep", 2, 2, 256)?;
+        let mut queue = QueueState::new_with_byte_limit(b"sweep", QueueLimits::new(2, 2, 256))?;
         queue.seed_with_token(
             ScopeIdentity::new(ROOT.to_vec(), b"bb".to_vec(), Vec::new())?,
             Some(b"old".to_vec()),

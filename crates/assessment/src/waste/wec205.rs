@@ -435,34 +435,34 @@ pub fn try_consume_subjects(
             if !eligible(policy.id, row.kind) {
                 continue;
             }
-            update_slot(slot, row);
+            update_slot(slot, &row);
         }
     }
 
     let mut results = super::batch::output(subjects.len(), POLICIES.len())?;
     for (subject_id, policies) in subjects {
         for (policy, slot) in POLICIES.iter().zip(policies) {
-            results.push(format_result(subject_id, policy.id, slot));
+            results.push(format_result(subject_id, policy.id, slot.as_ref()));
         }
     }
     Ok(results)
 }
 
-fn update_slot(slot: &mut Option<(Evidence, bool)>, row: Evidence) {
+fn update_slot(slot: &mut Option<(Evidence, bool)>, row: &Evidence) {
     match *slot {
-        Some((first, _)) if first != row => *slot = Some((first, true)),
+        Some((first, _)) if first != *row => *slot = Some((first, true)),
         Some(_) => {}
-        None => *slot = Some((row, false)),
+        None => *slot = Some((*row, false)),
     }
 }
 
 fn format_result(
     subject_id: SubjectId,
     policy_id: PolicyId,
-    slot: Option<(Evidence, bool)>,
+    slot: Option<&(Evidence, bool)>,
 ) -> Assessment {
     match slot {
-        Some((evidence, false)) => assess(policy_id, evidence),
+        Some((evidence, false)) => assess(policy_id, *evidence),
         Some((_, true)) => result(
             subject_id,
             policy_id,

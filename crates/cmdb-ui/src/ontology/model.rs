@@ -23,25 +23,23 @@ pub(crate) struct KindDetails {
 
 impl KindDetails {
     pub fn inventory_class(self, resources: usize) -> Option<RecordClass> {
-        if resources > 0 {
-            Some(RecordClass::Deployed)
-        } else if self.metadata > 0 {
-            Some(RecordClass::Excluded)
-        } else if self.unclassified > 0 {
-            Some(RecordClass::Unknown)
-        } else {
-            None
+        match (resources > 0, self.metadata > 0, self.unclassified > 0) {
+            (true, _, _) => Some(RecordClass::Deployed),
+            (false, true, _) => Some(RecordClass::Excluded),
+            (false, false, true) => Some(RecordClass::Unknown),
+            (false, false, false) => None,
         }
     }
 }
 
 pub(crate) type InventoryDetails = BTreeMap<String, KindDetails>;
 
-// Seed the graph with deployed types. Other types enter through actual links;
-// neither the number of edges nor the sample of endpoints is a record count.
 fn is_hidden(class: RecordClass, r: &EstateRecord) -> bool {
     class == RecordClass::WithoutBenchmarks && !class.includes(r.disposition, &r.id)
 }
+
+// Seed the graph with deployed types. Other types enter through actual links;
+// neither the number of edges nor the sample of endpoints is a record count.
 pub(crate) fn inventory_by_kind(
     records: &[EstateRecord],
     class: RecordClass,
@@ -59,7 +57,6 @@ pub(crate) fn inventory_by_kind(
         };
         *count = count.saturating_add(1);
     }
-
     let mut deployed = Vec::new();
     let mut other = InventoryDetails::new();
     for (kind, (resources, details)) in kinds {

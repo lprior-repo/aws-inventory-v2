@@ -59,6 +59,32 @@ fn request() -> PageRequest {
     }
 }
 
+fn populated_keys() -> Vec<(&'static str, String)> {
+    let mut keys: Vec<(&'static str, String)> = [
+        ("AWS::Example::Kind0", 167_usize),
+        ("AWS::Example::Kind1", 167),
+        ("AWS::Example::Kind2", 166),
+    ]
+    .into_iter()
+    .flat_map(|(kind, count)| (1..=count).map(move |id| (kind, format!("id-{id}"))))
+    .collect();
+    keys.sort();
+    keys
+}
+
+fn populated_scan_bytes(record: &Record) -> usize {
+    populated_keys()
+        .iter()
+        .map(|(kind, id)| {
+            "111111111111".len()
+                + "us-east-1".len()
+                + kind.len()
+                + id.len()
+                + record.as_bytes().len()
+        })
+        .sum()
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn postgres_row_page_includes_a_large_record_and_continues_to_the_next_key() -> TestResult {
@@ -441,6 +467,239 @@ async fn postgres_given_five_hundred_records_over_three_kinds_when_visiting_then
         snapshot.visit_records(0, |_| {}).await,
         Err(StoreError::PageLimit)
     ));
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_bounded_record_visit_accepts_exact_row_byte_and_record_limits() -> TestResult {
+    let (database, record) = populated_database().await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let record_bytes = record.as_bytes().len();
+    let mut callbacks = 0_usize;
+
+    let visited = snapshot
+        .visit_records_bounded(
+            500,
+            &RecordVisitBounds {
+                max_rows: 500,
+                max_bytes: populated_scan_bytes(&record),
+                max_record_bytes: record_bytes,
+            },
+            |_| {
+                callbacks += 1;
+                Ok::<(), ()>(())
+            },
+        )
+        .await?;
+
+    assert_eq!(visited, 500);
+    assert_eq!(callbacks, 500);
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_bounded_record_visit_rejects_each_limit_one_below_without_callbacks() -> TestResult
+{
+    let (database, record) = populated_database().await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let record_bytes = record.as_bytes().len();
+    let max_bytes = populated_scan_bytes(&record);
+    let mut callbacks = 0_usize;
+
+    let rows = snapshot
+        .visit_records_bounded(
+            500,
+            &RecordVisitBounds {
+                max_rows: 499,
+                max_bytes,
+                max_record_bytes: record_bytes,
+            },
+            |_| {
+                callbacks += 1;
+                Ok::<(), ()>(())
+            },
+        )
+        .await;
+    assert!(matches!(
+        rows,
+        Err(RecordVisitError::Limit(RecordVisitLimit::Rows { max: 499 }))
+    ));
+    assert_eq!(callbacks, 0);
+
+    let bytes = snapshot
+        .visit_records_bounded(
+            500,
+            &RecordVisitBounds {
+                max_rows: 500,
+                max_bytes: max_bytes - 1,
+                max_record_bytes: record_bytes,
+            },
+            |_| {
+                callbacks += 1;
+                Ok::<(), ()>(())
+            },
+        )
+        .await;
+    assert!(matches!(
+        bytes,
+        Err(RecordVisitError::Limit(RecordVisitLimit::Bytes { max }))
+            if max == max_bytes - 1
+    ));
+    assert_eq!(callbacks, 0);
+
+    let record = snapshot
+        .visit_records_bounded(
+            500,
+            &RecordVisitBounds {
+                max_rows: 500,
+                max_bytes,
+                max_record_bytes: record_bytes - 1,
+            },
+            |_| {
+                callbacks += 1;
+                Ok::<(), ()>(())
+            },
+        )
+        .await;
+    assert!(matches!(
+        record,
+        Err(RecordVisitError::Limit(RecordVisitLimit::RecordTooLarge {
+            actual,
+            max,
+        })) if actual == record_bytes && max == record_bytes - 1
+    ));
+    assert_eq!(callbacks, 0);
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_bounded_record_visit_shares_one_budget_across_full_and_short_kind_pages()
+-> TestResult {
+    let (database, record) = populated_database().await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let keys = populated_keys();
+    let mut expected = keys.iter();
+
+    let visited = snapshot
+        .visit_records_bounded(
+            100,
+            &RecordVisitBounds {
+                max_rows: 500,
+                max_bytes: populated_scan_bytes(&record),
+                max_record_bytes: record.as_bytes().len(),
+            },
+            |stored| {
+                let next = expected.next().map(|(kind, id)| (*kind, id.as_str()));
+                assert_eq!(
+                    Some((stored.kind, stored.id)),
+                    next,
+                    "kind-then-key order with no repeats"
+                );
+                Ok::<(), ()>(())
+            },
+        )
+        .await?;
+
+    assert_eq!(visited, 500);
+    assert_eq!(expected.next(), None);
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_bounded_record_visit_returns_callback_error_and_stops_later_callbacks()
+-> TestResult {
+    let (database, record) = populated_database().await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let expected = [
+        ("AWS::Example::Kind0", "id-1"),
+        ("AWS::Example::Kind0", "id-10"),
+        ("AWS::Example::Kind0", "id-100"),
+    ];
+    let mut callbacks = 0_usize;
+
+    let result = snapshot
+        .visit_records_bounded(
+            100,
+            &RecordVisitBounds {
+                max_rows: 500,
+                max_bytes: populated_scan_bytes(&record),
+                max_record_bytes: record.as_bytes().len(),
+            },
+            |stored| {
+                assert_eq!(Some(&(stored.kind, stored.id)), expected.get(callbacks));
+                callbacks += 1;
+                if callbacks == expected.len() {
+                    Err("stop")
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .await;
+
+    assert!(matches!(result, Err(RecordVisitError::Callback("stop"))));
+    assert_eq!(callbacks, 3);
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_bounded_record_visit_rejects_every_zero_bound_without_callbacks() -> TestResult {
+    let (database, record) = populated_database().await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let record_bytes = record.as_bytes().len();
+    let max_bytes = populated_scan_bytes(&record);
+    let mut callbacks = 0_usize;
+
+    for (max_rows, max_bytes, max_record_bytes) in [
+        (0, max_bytes, record_bytes),
+        (500, 0, record_bytes),
+        (500, max_bytes, 0),
+    ] {
+        let result = snapshot
+            .visit_records_bounded(
+                100,
+                &RecordVisitBounds {
+                    max_rows,
+                    max_bytes,
+                    max_record_bytes,
+                },
+                |_| {
+                    callbacks += 1;
+                    Ok::<(), ()>(())
+                },
+            )
+            .await;
+        assert!(matches!(
+            result,
+            Err(RecordVisitError::Limit(RecordVisitLimit::InvalidBounds))
+        ));
+        assert_eq!(callbacks, 0);
+    }
     snapshot.finish().await?;
     reader.pool.close().await;
     database.finish().await?;

@@ -448,7 +448,7 @@ impl<'a> VpcTopology<'a> {
 #[cfg(test)]
 mod projection_tests {
     use super::*;
-    use crate::snapshot::s05::Reference;
+    use crate::snapshot::s05::{Reference, ReferenceRelation, ReferenceScope};
     use inventory_core::catalog::runtime::RelationTargetMode;
     use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId};
 
@@ -487,9 +487,7 @@ mod projection_tests {
     fn projected_edge_keeps_unverified_claims_explicit() {
         let from = endpoint_of("123456789012", "us-east-1", "AWS::EC2::Subnet", "subnet-1");
         let reference = Reference::new(
-            "123456789012",
-            "us-east-1",
-            "AWS::EC2::VPC",
+            &ReferenceScope::new("123456789012", "us-east-1", "AWS::EC2::VPC"),
             RelationTargetMode::CanonicalId,
             &[],
             "vpc-1",
@@ -498,8 +496,7 @@ mod projection_tests {
         .expect("reference");
         let outcome = ReferenceOutcome::unresolved(
             from,
-            "IN_VPC",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("IN_VPC", EdgeSource::ReviewedRule),
             reference,
             &["rule-1"],
         )

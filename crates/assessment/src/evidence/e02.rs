@@ -797,31 +797,7 @@ fn validate_evidence_inputs(
         if rule.details.is_empty() {
             continue;
         }
-        let mut rule_fields = crate::try_vec_exact(rule.fields.len(), PlanError::Allocation)?;
-        rule_fields.extend(rule.fields.iter());
-        rule_fields.sort_unstable();
-        rule_fields.dedup();
-        for need in rule.details {
-            if !resource_matches_scope(catalog, need.resource, need.operation) {
-                return Err(PlanError::IncompatibleDetailScope);
-            }
-            if need.rule_id != rule.rule_id {
-                return Err(PlanError::DetailRuleMismatch);
-            }
-            if !membership.has_resource(need.resource) {
-                return Err(PlanError::UnselectedResource);
-            }
-            if rule_fields
-                .binary_search_by(|item| {
-                    item.kind
-                        .cmp(&need.resource.kind)
-                        .then_with(|| item.field.cmp(&need.field))
-                })
-                .is_err()
-            {
-                return Err(PlanError::UnrequiredField);
-            }
-        }
+        validate_detail_needs(rule, catalog, membership)?;
     }
     for bulk in bulk_fields {
         if !membership.has_resource(bulk.resource) {
@@ -842,6 +818,37 @@ fn validate_evidence_inputs(
         .any(|item| !membership.has_operation(item.scope))
     {
         return Err(PlanError::UnrequestedScopeEvidence);
+    }
+    Ok(())
+}
+
+fn validate_detail_needs(
+    rule: &RuleRequirements<'_>,
+    catalog: &impl OperationKinds,
+    membership: &Membership<'_>,
+) -> Result<(), PlanError> {
+    let mut rule_fields = crate::try_vec_exact(rule.fields.len(), PlanError::Allocation)?;
+    rule_fields.extend(rule.fields.iter());
+    rule_fields.sort_unstable();
+    rule_fields.dedup();
+    for need in rule.details {
+        if !resource_matches_scope(catalog, need.resource, need.operation) {
+            return Err(PlanError::IncompatibleDetailScope);
+        }
+        if need.rule_id != rule.rule_id {
+            return Err(PlanError::DetailRuleMismatch);
+        }
+        if !membership.has_resource(need.resource) {
+            return Err(PlanError::UnselectedResource);
+        }
+        let positional = rule_fields.binary_search_by(|item| {
+            item.kind
+                .cmp(&need.resource.kind)
+                .then_with(|| item.field.cmp(&need.field))
+        });
+        if positional.is_err() {
+            return Err(PlanError::UnrequiredField);
+        }
     }
     Ok(())
 }
@@ -1009,19 +1016,19 @@ fn assess_scopes<'a>(
     let mut cursor = 0usize;
     for operation in operations {
         let inner_operation = *operation;
-        while ordered
-            .get(cursor)
-            .is_some_and(|item| item.scope < inner_operation)
-        {
-            cursor = cursor.saturating_add(1);
-        }
+        let leading_tail: &[&ScopeEvidence<'_>] = match ordered.get(cursor..) {
+            Some(tail) => tail,
+            None => &[],
+        };
+        let leading = leading_tail.partition_point(|item| item.scope < inner_operation);
+        cursor = cursor.saturating_add(leading);
         let start = cursor;
-        while ordered
-            .get(cursor)
-            .is_some_and(|item| item.scope == inner_operation)
-        {
-            cursor = cursor.saturating_add(1);
-        }
+        let matching_tail: &[&ScopeEvidence<'_>] = match ordered.get(cursor..) {
+            Some(tail) => tail,
+            None => &[],
+        };
+        let matching = matching_tail.partition_point(|item| item.scope == inner_operation);
+        cursor = cursor.saturating_add(matching);
         let group = match ordered.get(start..cursor) {
             Some(items) => items,
             None => &[],
@@ -1098,15 +1105,8 @@ fn assess_bulk_fields<'a>(
             (false, true) => Some(BulkConflictReason::ConflictingScopeEvidence),
             (false, false) => None,
         };
-        let state = if conflicting_statuses || conflicting_scope {
-            BulkEvidenceState::Unknown
-        } else {
-            match scope.map_or(ScopeState::Pending, |item| item.state) {
-                ScopeState::Pending => BulkEvidenceState::Pending,
-                ScopeState::Unknown { .. } => BulkEvidenceState::Unknown,
-                ScopeState::Verified => bulk_status_state(first.status),
-            }
-        };
+        let state =
+            bulk_state_for_scope(scope, conflicting_statuses, conflicting_scope, first.status);
         result.push(BulkFieldAssessment {
             resource: first.resource,
             field: first.field,
@@ -1134,6 +1134,26 @@ const fn bulk_status_state(status: BulkFieldStatus) -> BulkEvidenceState {
         BulkFieldStatus::Verified => BulkEvidenceState::Verified,
         BulkFieldStatus::Partial => BulkEvidenceState::Partial,
         BulkFieldStatus::Unknown => BulkEvidenceState::Unknown,
+    }
+}
+
+fn bulk_state_for_scope(
+    scope: Option<&ScopeAssessment<'_>>,
+    conflicting_statuses: bool,
+    conflicting_scope: bool,
+    status: BulkFieldStatus,
+) -> BulkEvidenceState {
+    if conflicting_statuses || conflicting_scope {
+        return BulkEvidenceState::Unknown;
+    }
+    let scope_state = match scope {
+        Some(item) => item.state,
+        None => ScopeState::Pending,
+    };
+    match scope_state {
+        ScopeState::Pending => BulkEvidenceState::Pending,
+        ScopeState::Unknown { .. } => BulkEvidenceState::Unknown,
+        ScopeState::Verified => bulk_status_state(status),
     }
 }
 
@@ -1209,7 +1229,11 @@ fn assess_field_coverage<'a>(
     for resource in eligible {
         let start = fields.partition_point(|item| item.kind < resource.kind);
         let end = fields.partition_point(|item| item.kind <= resource.kind);
-        for requirement in fields.get(start..end).unwrap_or(&[]) {
+        let requirements: &[FieldRequirement] = match fields.get(start..end) {
+            Some(requirements) => requirements,
+            None => &[],
+        };
+        for requirement in requirements {
             let field = requirement.field;
             coverage.push(FieldCoverageAssessment {
                 resource,
@@ -1284,10 +1308,11 @@ fn detail_requests<'a>(
         }
         let mut source_rules = Vec::new();
         for need in group.chunk_by(|left, right| left.rule_id == right.rule_id) {
-            if let Some(present_need) = need.first() {
-                source_rules.try_reserve(1)?;
-                source_rules.push(present_need.rule_id);
-            }
+            let Some(present_need) = need.first() else {
+                continue;
+            };
+            source_rules.try_reserve(1)?;
+            source_rules.push(present_need.rule_id);
         }
         output.push(TargetedRequest {
             resource: first.resource,

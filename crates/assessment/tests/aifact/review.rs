@@ -249,15 +249,15 @@ fn review_survives_ordinary_observations_in_both_orders() -> TestResult {
 #[test]
 fn stale_primary_keeps_secondary_review_reason_and_source_in_both_orders() -> TestResult {
     let review = finding(7, env(Cov::Fresh, Why::RuleVersionMismatch, 900, GROSS)?)?;
-    let stale = super::Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        b"cur",
-        super::evidence_reference(b"cur"),
-        7,
-        env(Cov::Stale, Why::StaleWindow, 400, GROSS)?,
-    )?;
+    let stale = super::Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: b"cur",
+        evidence_reference: super::evidence_reference(b"cur"),
+        period: 7,
+        envelope: env(Cov::Stale, Why::StaleWindow, 400, GROSS)?,
+    })?;
     for (first, second) in [(&stale, &review), (&review, &stale)] {
         let mut log = FindingLog::new();
         added(&mut log, first, "initial observation")?;
@@ -491,41 +491,41 @@ fn cross_scope_gross_absence_permutations_preserve_absence_and_block_stale_money
     let scope_a = super::EvidenceContext::known(super::Eligibility::Eligible, b"aws/account-a")?;
     let scope_b = super::EvidenceContext::known(super::Eligibility::Eligible, b"aws/account-b")?;
     let make_gross = |source: &[u8], context, amount| {
-        Finding::new(
-            RULE,
-            VERSION,
-            SUBJECT,
-            source,
-            evidence_reference(source),
-            7,
-            super::Envelope::new(
+        Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: source,
+            evidence_reference: evidence_reference(source),
+            period: 7,
+            envelope: super::Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
                 context,
-                Cov::Fresh,
-                Why::None,
-                OBSERVED,
-                900,
-                super::AmountBasis::Gross { usd_micros: amount },
-            )?,
-        )
+                coverage_class: Cov::Fresh,
+                reason_code: Why::None,
+                observed_at_ms: OBSERVED,
+                confidence_permille: 900,
+                amount_basis: super::AmountBasis::Gross { usd_micros: amount },
+            })?,
+        })
     };
     let gross_100 = make_gross(b"scope-a", scope_a, 100)?;
     let gross_200 = make_gross(b"scope-b", scope_b, 200)?;
-    let absent_finding = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        b"scope-a",
-        evidence_reference(b"scope-a"),
-        7,
-        super::Envelope::new(
-            scope_a,
-            Cov::NoCoverage,
-            Why::FieldAbsent,
-            OBSERVED,
-            0,
-            ABSENT,
-        )?,
-    )?;
+    let absent_finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: b"scope-a",
+        evidence_reference: evidence_reference(b"scope-a"),
+        period: 7,
+        envelope: super::Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: scope_a,
+            coverage_class: Cov::NoCoverage,
+            reason_code: Why::FieldAbsent,
+            observed_at_ms: OBSERVED,
+            confidence_permille: 0,
+            amount_basis: ABSENT,
+        })?,
+    })?;
     for observation in [&gross_100, &gross_200, &absent_finding] {
         eq(
             observation.observation_key(),
@@ -869,15 +869,15 @@ fn assert_review_entry(
 #[test]
 fn competing_reviews_report_both_reasons_without_mutating_the_log() -> TestResult {
     let observation = |source: &[u8], coverage, reason, confidence| {
-        Finding::new(
-            RULE,
-            VERSION,
-            SUBJECT,
-            source,
-            evidence_reference(source),
-            7,
-            env(coverage, reason, confidence, GROSS)?,
-        )
+        Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: source,
+            evidence_reference: evidence_reference(source),
+            period: 7,
+            envelope: env(coverage, reason, confidence, GROSS)?,
+        })
     };
     let stale = observation(b"stale", Cov::Stale, Why::StaleWindow, 400)?;
     let rule = observation(b"rule", Cov::Fresh, Why::RuleVersionMismatch, 900)?;

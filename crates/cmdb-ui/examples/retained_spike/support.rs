@@ -4,7 +4,7 @@ use makepad_widgets::makepad_platform::{
     retained_instances::RetainedInstances,
     shared_instances::PublishHints,
 };
-use makepad_widgets::*;
+use makepad_widgets::{Cx, DrawVars, LiveId, id};
 use std::{sync::Arc, thread, time::Instant};
 
 const FIELDS: [(LiveId, u32); 8] = [

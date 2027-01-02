@@ -1,3 +1,4 @@
+use crate::error::{BenchResult, text};
 use cmdb_ui::hierarchy::{HierarchyInput, MAX_NODES, layout};
 use std::time::Instant;
 
@@ -8,16 +9,16 @@ pub(crate) struct LayoutArgs {
     target: usize,
 }
 
-pub(crate) fn parse(args: &mut impl Iterator<Item = String>) -> Result<LayoutArgs, String> {
-    let text = args.next().ok_or_else(|| USAGE.to_owned())?;
-    let target = text.parse::<usize>().map_err(|_| USAGE.to_owned())?;
+pub(crate) fn parse(args: &mut impl Iterator<Item = String>) -> BenchResult<LayoutArgs> {
+    let text = args.next().ok_or(USAGE)?;
+    let target = text.parse::<usize>().map_err(|_| USAGE)?;
     if target == 0 || target > MAX_NODES || args.next().is_some() {
-        return Err(USAGE.to_owned());
+        return Err(USAGE.into());
     }
     Ok(LayoutArgs { target })
 }
 
-pub(crate) fn run(args: &LayoutArgs) -> Result<(), String> {
+pub(crate) fn run(args: &LayoutArgs) -> BenchResult {
     let fixture = fixture(args.target)?;
     let input = HierarchyInput {
         kinds: &fixture.kinds,
@@ -30,7 +31,7 @@ pub(crate) fn run(args: &LayoutArgs) -> Result<(), String> {
         args.target
     );
     let started = Instant::now();
-    let result = layout(input).map_err(|error| error.to_string())?;
+    let result = layout(input).map_err(text)?;
     let elapsed = started.elapsed();
     println!(
         "p13 nodes={} groups={} seconds={:.6}",
@@ -48,14 +49,14 @@ struct Fixture {
     node_kinds: Vec<u32>,
 }
 
-fn fixture(target: usize) -> Result<Fixture, String> {
+fn fixture(target: usize) -> BenchResult<Fixture> {
     let mut accounts = buffer(target)?;
     let mut regions = buffer(target)?;
     let mut node_kinds = buffer(target)?;
-    (0..target).try_for_each(|i| -> Result<(), String> {
-        accounts.push(u16::try_from((i / 36) % 4).map_err(|e| e.to_string())?);
-        regions.push(u16::try_from((i / 3) % 12).map_err(|e| e.to_string())?);
-        node_kinds.push(u32::try_from(i % 3).map_err(|e| e.to_string())?);
+    (0..target).try_for_each(|i| -> BenchResult {
+        accounts.push(u16::try_from((i / 36) % 4).map_err(text)?);
+        regions.push(u16::try_from((i / 3) % 12).map_err(text)?);
+        node_kinds.push(u32::try_from(i % 3).map_err(text)?);
         Ok(())
     })?;
     Ok(Fixture {
@@ -70,11 +71,9 @@ fn fixture(target: usize) -> Result<Fixture, String> {
     })
 }
 
-fn buffer<T>(capacity: usize) -> Result<Vec<T>, String> {
+fn buffer<T>(capacity: usize) -> BenchResult<Vec<T>> {
     let mut values = Vec::new();
-    values
-        .try_reserve_exact(capacity)
-        .map_err(|error| error.to_string())?;
+    values.try_reserve_exact(capacity).map_err(text)?;
     Ok(values)
 }
 
@@ -111,7 +110,7 @@ mod tests {
             let error = parse(&mut case.into_iter().map(str::to_owned))
                 .err()
                 .ok_or("expected an error")?;
-            assert_eq!(error, USAGE);
+            assert_eq!(error.to_string(), USAGE);
             Ok(())
         })
     }

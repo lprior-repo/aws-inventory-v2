@@ -784,35 +784,35 @@ fn network_finding(
 ) -> Result<Finding, Box<dyn std::error::Error>> {
     let scope = format!("aws/{}", key.account.as_str());
     let envelope = fixture_step(
-        Envelope::new(
-            fixture_step(
+        Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: fixture_step(
                 EvidenceContext::known(Eligibility::Eligible, scope.as_bytes()),
                 "build network finding eligibility context",
             )?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
             observed_at_ms,
-            1000,
-            AmountBasis::Gross {
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross {
                 usd_micros: fixture_step(
                     u64::try_from(amount / 10_000),
                     "convert network finding amount",
                 )?,
             },
-        ),
+        }),
         "build network finding envelope",
     )?;
     let rule = stable_id(check);
     fixture_step(
-        Finding::new(
-            rule.as_bytes(),
-            b"1",
-            key.id.as_str().as_bytes(),
-            NETWORK_EVIDENCE_SOURCE,
-            EvidenceReference::from_bytes(*key.digest().as_bytes()),
-            observed_at_ms,
+        Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: rule.as_bytes(),
+            rule_version: b"1",
+            subject_key: key.id.as_str().as_bytes(),
+            evidence_source: NETWORK_EVIDENCE_SOURCE,
+            evidence_reference: EvidenceReference::from_bytes(*key.digest().as_bytes()),
+            period: observed_at_ms,
             envelope,
-        ),
+        }),
         "build network finding",
     )
 }

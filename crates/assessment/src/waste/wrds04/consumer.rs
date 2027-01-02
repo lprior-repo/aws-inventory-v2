@@ -11,8 +11,8 @@ use crate::waste::priced_consumer::{EncodeError, current_finding_ordinal, encode
 use inventory_core::inventory::ResourceKey;
 
 use super::{
-    CheckId, Classification, NotAssessedReason, RateBinding, SavingsRate, WorkloadEvidence,
-    WorkloadKind,
+    CheckId, Classification, NotAssessedReason, RateBinding, RateBindingRequirements, SavingsRate,
+    WorkloadEvidence, WorkloadKind,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -356,21 +356,24 @@ impl From<EncodeError> for SavingsProjectionError {
 }
 
 pub fn project_deployed_savings_row(
-    check: CheckId,
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,
-    finding: FindingView<'_>,
-    deployed: DeployedRdsEvidence<'_>,
+    candidate: RdsSavingsCandidate<'_>,
     index: &PriceIndex,
-    query: RdsRateQuery<'_>,
 ) -> Result<String, SavingsProjectionError> {
+    let RdsSavingsCandidate {
+        check,
+        finding,
+        evidence,
+        query,
+    } = candidate;
     let amount = priced_amount(
         view,
         safe_report,
         &DeployedSavingsRow {
             check,
             finding,
-            evidence: deployed,
+            evidence,
             index,
             query,
         },
@@ -636,9 +639,11 @@ fn priced_amount(
     if !present_rate.is_bound_to(
         check,
         *finding,
-        Some(next_excess_units),
-        Some(sku_digest),
-        Some(dimension_digest),
+        RateBindingRequirements {
+            required_excess_units: Some(next_excess_units),
+            sku_digest: Some(sku_digest),
+            dimension_digest: Some(dimension_digest),
+        },
     ) || monthly_savings <= 0
     {
         return Err(SavingsProjectionError::NotPriced(
@@ -812,15 +817,28 @@ fn price_candidates<'a>(
     Ok(results)
 }
 
-pub fn compose_report_with_rds_savings<'data>(
-    view: &AssessmentView<'data>,
-    template: &Template,
-    filter: ReportFilter<'_>,
-    metadata: &[ResourceMetadata<'data>],
-    policy: &RedactionPolicy<'_>,
-    index: &PriceIndex,
-    candidates: &[RdsSavingsCandidate<'_>],
+pub struct RdsReportInput<'input, 'filter, 'policy_data, 'candidate_data, 'data> {
+    pub view: &'input AssessmentView<'data>,
+    pub template: &'input Template,
+    pub filter: ReportFilter<'filter>,
+    pub metadata: &'input [ResourceMetadata<'data>],
+    pub policy: &'input RedactionPolicy<'policy_data>,
+    pub index: &'input PriceIndex,
+    pub candidates: &'input [RdsSavingsCandidate<'candidate_data>],
+}
+
+pub fn compose_report_with_rds_savings(
+    input: RdsReportInput<'_, '_, '_, '_, '_>,
 ) -> Result<RdsReportOutput, SavingsProjectionError> {
+    let RdsReportInput {
+        view,
+        template,
+        filter,
+        metadata,
+        policy,
+        index,
+        candidates,
+    } = input;
     let presentation = compose_report(view, template, filter, metadata, policy)?;
     if candidates.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(SavingsProjectionError::TooManyRows);
@@ -1000,6 +1018,14 @@ pub(crate) mod consumer_tests {
         }
     }
 
+    struct Fixture<'a> {
+        check: CheckId,
+        evidence_id: u8,
+        observed_ms: u64,
+        effective_at: &'a str,
+        product_family: &'a str,
+    }
+
     fn fixture(
         check: CheckId,
         evidence_id: u8,
@@ -1028,21 +1054,19 @@ pub(crate) mod consumer_tests {
         ) -> Result<(), Box<dyn Error>>,
     ) -> Result<(), Box<dyn Error>> {
         fixture_with_product(
-            check,
-            evidence_id,
-            observed_ms,
-            effective_at,
-            "Database Instance",
+            Fixture {
+                check,
+                evidence_id,
+                observed_ms,
+                effective_at,
+                product_family: "Database Instance",
+            },
             run,
         )
     }
 
     fn fixture_with_product(
-        check: CheckId,
-        evidence_id: u8,
-        observed_ms: u64,
-        effective_at: &str,
-        product_family: &str,
+        fixture: Fixture<'_>,
         run: impl FnOnce(
             &AssessmentView<'_>,
             &ShareSafeReport<'_>,
@@ -1051,6 +1075,13 @@ pub(crate) mod consumer_tests {
             &[(&str, &str)],
         ) -> Result<(), Box<dyn Error>>,
     ) -> Result<(), Box<dyn Error>> {
+        let Fixture {
+            check,
+            evidence_id,
+            observed_ms,
+            effective_at,
+            product_family,
+        } = fixture;
         let (kind, _, _, _) = check_kind(check);
         let account = AccountId::parse("123456789012")?;
         let key = ResourceKey {
@@ -1063,23 +1094,23 @@ pub(crate) mod consumer_tests {
                 "db-test"
             })?,
         };
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            observed_ms,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )?;
-        let finding = Finding::new(
-            check.finding_rule_id(),
-            b"1",
-            key.id.as_str().as_bytes(),
-            policy_rule_for(check).aws_source.as_bytes(),
-            EvidenceReference::from_bytes([evidence_id; 32]),
-            202412,
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: observed_ms,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        })?;
+        let finding = Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: b"1",
+            subject_key: key.id.as_str().as_bytes(),
+            evidence_source: policy_rule_for(check).aws_source.as_bytes(),
+            evidence_reference: EvidenceReference::from_bytes([evidence_id; 32]),
+            period: 202412,
             envelope,
-        )?;
+        })?;
         let findings = [&finding];
         let coverage = [ResourceCoverageEvidence::new(
             &key,
@@ -1187,15 +1218,15 @@ pub(crate) mod consumer_tests {
     ) -> Result<super::RdsReportOutput, SavingsProjectionError> {
         let template = Template::parse(&["findings"])?;
         let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
-        compose_report_with_rds_savings(
+        compose_report_with_rds_savings(super::RdsReportInput {
             view,
-            &template,
-            ReportFilter::default(),
-            &[],
-            &policy,
+            template: &template,
+            filter: ReportFilter::default(),
+            metadata: &[],
+            policy: &policy,
             index,
             candidates,
-        )
+        })
     }
 
     fn priced_values(check: CheckId) -> (i128, i128) {
@@ -1348,11 +1379,13 @@ pub(crate) mod consumer_tests {
                 CheckId::ProvisionedIopsHeadroom => 72,
             };
             fixture_with_product(
-                check,
-                evidence_id,
-                OBSERVED_MS,
-                "2024-01-01",
-                "Other",
+                Fixture {
+                    check,
+                    evidence_id,
+                    observed_ms: OBSERVED_MS,
+                    effective_at: "2024-01-01",
+                    product_family: "Other",
+                },
                 |view, _safe, finding, index, dimensions| {
                     let candidate = RdsSavingsCandidate {
                         check,

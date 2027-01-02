@@ -294,7 +294,7 @@ pub fn assess_capture_batch<'a>(
                 })
                 .ok_or(AssessmentBatchError::FindingNotPublished)?,
         };
-        let bound = capture.bind(finding);
+        let bound = capture.bind(&finding);
         let duplicate_key = (
             bound.assessment().check_id(),
             bound.observation().finding.resource(),
@@ -700,7 +700,7 @@ pub fn savings_projection<'data>(
     let assessment = assess(observation);
     let finding_bound =
         crate::waste::priced_consumer::is_current_finding(current_view, &observation.finding)
-            && finding_binding_matches(observation);
+            && finding_binding_matches(&observation);
     let unpriced_reason = match assessment.price_component() {
         PriceComponent::NotApplicable => None,
         PriceComponent::Unpriced(reason) => Some(reason),
@@ -720,7 +720,7 @@ pub fn assess(observation: Observation<'_>) -> Assessment {
         outcome: Outcome::Unknown(UnknownReason::FindingEvidenceMismatch),
         check_id: observation.evidence.check_id(),
     };
-    if !finding_binding_matches(observation) {
+    if !finding_binding_matches(&observation) {
         result.outcome = Outcome::Unknown(UnknownReason::FindingEvidenceMismatch);
         return result;
     }
@@ -748,9 +748,9 @@ pub fn assess(observation: Observation<'_>) -> Assessment {
             unexpired_snapshots_present,
             performance_floor_required,
         } => {
-            result.outcome = classify_fsx(
-                resource.kind.as_str(),
-                observation.evidence_source,
+            result.outcome = classify_fsx(FsxClassificationInput {
+                kind: resource.kind.as_str(),
+                source: observation.evidence_source,
                 capacity_gib,
                 minimum_free_bytes,
                 interval_complete,
@@ -759,7 +759,7 @@ pub fn assess(observation: Observation<'_>) -> Assessment {
                 replica_present,
                 unexpired_snapshots_present,
                 performance_floor_required,
-            );
+            });
         }
         Evidence::Kinesis {
             incoming_bytes,
@@ -773,9 +773,9 @@ pub fn assess(observation: Observation<'_>) -> Assessment {
             retention_hours,
             producer_outage,
         } => {
-            result.outcome = classify_kinesis(
-                resource.kind.as_str(),
-                observation.evidence_source,
+            result.outcome = classify_kinesis(KinesisClassificationInput {
+                kind: resource.kind.as_str(),
+                source: observation.evidence_source,
                 incoming_bytes,
                 incoming_records,
                 shard_count,
@@ -786,13 +786,13 @@ pub fn assess(observation: Observation<'_>) -> Assessment {
                 deletion_protected,
                 retention_hours,
                 producer_outage,
-            );
+            });
         }
     }
     result
 }
 
-fn finding_binding_matches(observation: Observation<'_>) -> bool {
+fn finding_binding_matches(observation: &Observation<'_>) -> bool {
     let finding = observation.finding.finding();
     let expected_rule = observation.evidence.check_id().as_str();
     finding.rule_id() == expected_rule.as_bytes()
@@ -810,11 +810,11 @@ fn finding_binding_matches(observation: Observation<'_>) -> bool {
         )
 }
 
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(inventory_verus, verus_verify)]
-fn classify_fsx(
-    kind: &str,
-    source: &[u8],
+#[derive(Clone, Copy)]
+struct FsxClassificationInput<'a> {
+    kind: &'a str,
+    source: &'a [u8],
     capacity_gib: Option<u64>,
     minimum_free_bytes: Option<u64>,
     interval_complete: bool,
@@ -823,7 +823,26 @@ fn classify_fsx(
     replica_present: Option<bool>,
     unexpired_snapshots_present: Option<bool>,
     performance_floor_required: Option<bool>,
-) -> Outcome {
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the classifier mirrors the complete FSX evidence contract; its inputs are grouped at call boundaries"
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+fn classify_fsx(input: FsxClassificationInput<'_>) -> Outcome {
+    let FsxClassificationInput {
+        kind,
+        source,
+        capacity_gib,
+        minimum_free_bytes,
+        interval_complete,
+        dependency_scope_complete,
+        protected,
+        replica_present,
+        unexpired_snapshots_present,
+        performance_floor_required,
+    } = input;
     if kind != FSX_KIND {
         return Outcome::NotMatched;
     }
@@ -885,11 +904,11 @@ fn consumer_history_complete(days: &ConsumerDays) -> bool {
     days.observed.iter().all(|seen| *seen)
 }
 
-#[allow(clippy::too_many_arguments)]
 #[cfg_attr(inventory_verus, verus_verify)]
-fn classify_kinesis(
-    kind: &str,
-    source: &[u8],
+#[derive(Clone, Copy)]
+struct KinesisClassificationInput<'a> {
+    kind: &'a str,
+    source: &'a [u8],
     incoming_bytes: Option<u64>,
     incoming_records: Option<u64>,
     shard_count: Option<u64>,
@@ -900,7 +919,28 @@ fn classify_kinesis(
     deletion_protected: Option<bool>,
     retention_hours: Option<u64>,
     producer_outage: Option<bool>,
-) -> Outcome {
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the classifier mirrors the complete Kinesis evidence contract; its inputs are grouped at call boundaries"
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+fn classify_kinesis(input: KinesisClassificationInput<'_>) -> Outcome {
+    let KinesisClassificationInput {
+        kind,
+        source,
+        incoming_bytes,
+        incoming_records,
+        shard_count,
+        mode,
+        interval_complete,
+        dependency_scope_complete,
+        consumer_days,
+        deletion_protected,
+        retention_hours,
+        producer_outage,
+    } = input;
     if kind != KINESIS_KIND {
         return Outcome::NotMatched;
     }
@@ -972,81 +1012,114 @@ verus! {
     }
 
     proof fn fsx_classifier_witnesses() {
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(80 * 1_073_741_824), true, true, Some(false), Some(false), Some(false), Some(false))
-            == Outcome::Observed {
-                id: CheckId::FsxStaleCapacity,
-                signal: Signal::FsxCapacityUnderused { free_bytes: 80 * 1_073_741_824, capacity_bytes: 100 * 1_073_741_824 },
-            });
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(79 * 1_073_741_824), true, true, Some(false), Some(false), Some(false), Some(false))
-            == Outcome::NotMatched);
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96 * 1_073_741_824), true, true, Some(false), Some(false), Some(false), Some(false))
-            == Outcome::Observed {
-                id: CheckId::FsxStaleCapacity,
-                signal: Signal::FsxCapacityUnderused { free_bytes: 96 * 1_073_741_824, capacity_bytes: 100 * 1_073_741_824 },
-            });
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, None, Some(96), true, true, Some(false), Some(false), Some(false), Some(false))
+        let input = FsxClassificationInput {
+            kind: FSX_KIND,
+            source: FSX_SOURCE,
+            capacity_gib: Some(100),
+            minimum_free_bytes: Some(96 * 1_073_741_824),
+            interval_complete: true,
+            dependency_scope_complete: true,
+            protected: Some(false),
+            replica_present: Some(false),
+            unexpired_snapshots_present: Some(false),
+            performance_floor_required: Some(false),
+        };
+        assert(classify_fsx(FsxClassificationInput {
+            minimum_free_bytes: Some(80 * 1_073_741_824),
+            ..input
+        }) == Outcome::Observed {
+            id: CheckId::FsxStaleCapacity,
+            signal: Signal::FsxCapacityUnderused { free_bytes: 80 * 1_073_741_824, capacity_bytes: 100 * 1_073_741_824 },
+        });
+        assert(classify_fsx(FsxClassificationInput {
+            minimum_free_bytes: Some(79 * 1_073_741_824),
+            ..input
+        }) == Outcome::NotMatched);
+        assert(classify_fsx(input) == Outcome::Observed {
+            id: CheckId::FsxStaleCapacity,
+            signal: Signal::FsxCapacityUnderused { free_bytes: 96 * 1_073_741_824, capacity_bytes: 100 * 1_073_741_824 },
+        });
+        assert(classify_fsx(FsxClassificationInput { capacity_gib: None, minimum_free_bytes: Some(96), ..input })
             == Outcome::Unknown(UnknownReason::MissingRequiredField));
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(0), Some(0), true, true, Some(false), Some(false), Some(false), Some(false))
+        assert(classify_fsx(FsxClassificationInput { capacity_gib: Some(0), minimum_free_bytes: Some(0), ..input })
             == Outcome::Unknown(UnknownReason::InvalidQuantity));
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(1), Some(1_073_741_825), true, true, Some(false), Some(false), Some(false), Some(false))
+        assert(classify_fsx(FsxClassificationInput { capacity_gib: Some(1), minimum_free_bytes: Some(1_073_741_825), ..input })
             == Outcome::Unknown(UnknownReason::InvalidQuantity));
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(u64::MAX), Some(0), true, true, Some(false), Some(false), Some(false), Some(false))
+        assert(classify_fsx(FsxClassificationInput { capacity_gib: Some(u64::MAX), minimum_free_bytes: Some(0), ..input })
             == Outcome::Unknown(UnknownReason::ArithmeticOverflow));
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), false, true, Some(false), Some(false), Some(false), Some(false))
+        assert(classify_fsx(FsxClassificationInput { minimum_free_bytes: Some(96), interval_complete: false, ..input })
             == Outcome::Unknown(UnknownReason::IncompleteObservationInterval));
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), true, false, Some(false), Some(false), Some(false), Some(false))
+        assert(classify_fsx(FsxClassificationInput { minimum_free_bytes: Some(96), dependency_scope_complete: false, ..input })
             == Outcome::Unknown(UnknownReason::IncompleteDependencyScope));
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), true, true, Some(true), Some(false), Some(false), Some(false))
+        assert(classify_fsx(FsxClassificationInput { minimum_free_bytes: Some(96), protected: Some(true), ..input })
             == Outcome::NotMatched);
-        assert(classify_fsx(KINESIS_KIND, FSX_SOURCE, Some(100), Some(96), true, true, Some(false), Some(false), Some(false), Some(false))
+        assert(classify_fsx(FsxClassificationInput { kind: KINESIS_KIND, minimum_free_bytes: Some(96), ..input })
             == Outcome::NotMatched);
-        assert(classify_fsx(FSX_KIND, KINESIS_SOURCE, Some(100), Some(96), true, true, Some(false), Some(false), Some(false), Some(false))
+        assert(classify_fsx(FsxClassificationInput { source: KINESIS_SOURCE, minimum_free_bytes: Some(96), ..input })
             == Outcome::Unknown(UnknownReason::WrongSource));
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), true, true, Some(false), Some(true), Some(false), Some(false))
+        assert(classify_fsx(FsxClassificationInput { minimum_free_bytes: Some(96), replica_present: Some(true), ..input })
             == Outcome::NotMatched);
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), true, true, Some(false), Some(false), Some(true), Some(false))
+        assert(classify_fsx(FsxClassificationInput { minimum_free_bytes: Some(96), unexpired_snapshots_present: Some(true), ..input })
             == Outcome::NotMatched);
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), true, true, Some(false), Some(false), Some(false), Some(true))
+        assert(classify_fsx(FsxClassificationInput { minimum_free_bytes: Some(96), performance_floor_required: Some(true), ..input })
             == Outcome::NotMatched);
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), true, true, Some(false), None, Some(false), Some(false))
+        assert(classify_fsx(FsxClassificationInput { minimum_free_bytes: Some(96), replica_present: None, ..input })
             == Outcome::Unknown(UnknownReason::MissingRequiredField));
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), true, true, Some(false), Some(false), None, Some(false))
+        assert(classify_fsx(FsxClassificationInput { minimum_free_bytes: Some(96), unexpired_snapshots_present: None, ..input })
             == Outcome::Unknown(UnknownReason::MissingRequiredField));
-        assert(classify_fsx(FSX_KIND, FSX_SOURCE, Some(100), Some(96), true, true, Some(false), Some(false), Some(false), None)
+        assert(classify_fsx(FsxClassificationInput { minimum_free_bytes: Some(96), performance_floor_required: None, ..input })
             == Outcome::Unknown(UnknownReason::MissingRequiredField));
     }
 
     proof fn kinesis_happy_witness() {
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24), Some(false))
-            == Outcome::Observed {
-                id: CheckId::KinesisEmptyStream,
-                signal: Signal::KinesisEmpty { shard_count: 3, mode: StreamMode::Provisioned },
-            });
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, None, Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24), Some(false))
+        let input = KinesisClassificationInput {
+            kind: KINESIS_KIND,
+            source: KINESIS_SOURCE,
+            incoming_bytes: Some(0),
+            incoming_records: Some(0),
+            shard_count: Some(3),
+            mode: Some(StreamMode::Provisioned),
+            interval_complete: true,
+            dependency_scope_complete: true,
+            consumer_days: ConsumerDays {
+                observed: [true; CONSUMER_HISTORY_DAYS],
+                window_max: 0,
+            },
+            deletion_protected: Some(false),
+            retention_hours: Some(24),
+            producer_outage: Some(false),
+        };
+        assert(classify_kinesis(input) == Outcome::Observed {
+            id: CheckId::KinesisEmptyStream,
+            signal: Signal::KinesisEmpty { shard_count: 3, mode: StreamMode::Provisioned },
+        });
+        assert(classify_kinesis(KinesisClassificationInput { incoming_bytes: None, ..input })
             == Outcome::Unknown(UnknownReason::MissingRequiredField));
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), false, true, Some(0), Some(false), Some(24), Some(false))
+        assert(classify_kinesis(KinesisClassificationInput { interval_complete: false, ..input })
             == Outcome::Unknown(UnknownReason::IncompleteObservationInterval));
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, false, Some(0), Some(false), Some(24), Some(false))
+        assert(classify_kinesis(KinesisClassificationInput { dependency_scope_complete: false, ..input })
             == Outcome::Unknown(UnknownReason::IncompleteDependencyScope));
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(true), Some(24), Some(false))
+        assert(classify_kinesis(KinesisClassificationInput { deletion_protected: Some(true), ..input })
             == Outcome::NotMatched);
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(1), Some(false), Some(24), Some(false))
+        assert(classify_kinesis(KinesisClassificationInput {
+            consumer_days: ConsumerDays { window_max: 1, ..input.consumer_days },
+            ..input
+        }) == Outcome::NotMatched);
+        assert(classify_kinesis(KinesisClassificationInput { retention_hours: Some(25), ..input })
             == Outcome::NotMatched);
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(25), Some(false))
+        assert(classify_kinesis(KinesisClassificationInput { incoming_bytes: Some(1), ..input })
             == Outcome::NotMatched);
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(1), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24), Some(false))
+        assert(classify_kinesis(KinesisClassificationInput { incoming_records: Some(1), ..input })
             == Outcome::NotMatched);
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(1), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24), Some(false))
+        assert(classify_kinesis(KinesisClassificationInput { shard_count: Some(0), ..input })
             == Outcome::NotMatched);
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(0), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24), Some(false))
+        assert(classify_kinesis(KinesisClassificationInput { kind: FSX_KIND, ..input })
             == Outcome::NotMatched);
-        assert(classify_kinesis(FSX_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24), Some(false))
-            == Outcome::NotMatched);
-        assert(classify_kinesis(KINESIS_KIND, FSX_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24), Some(false))
+        assert(classify_kinesis(KinesisClassificationInput { source: FSX_SOURCE, ..input })
             == Outcome::Unknown(UnknownReason::WrongSource));
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24), Some(true))
+        assert(classify_kinesis(KinesisClassificationInput { producer_outage: Some(true), ..input })
             == Outcome::NotMatched);
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), Some(3), Some(StreamMode::Provisioned), true, true, Some(0), Some(false), Some(24), None)
+        assert(classify_kinesis(KinesisClassificationInput { producer_outage: None, ..input })
             == Outcome::Unknown(UnknownReason::MissingRequiredField));
     }
 
@@ -1059,11 +1132,26 @@ verus! {
 
     proof fn kinesis_ondemand_witness() {
         assert(kinesis_empty_signal(0, 0, 0, StreamMode::OnDemand, 0, false, 24));
-        assert(classify_kinesis(KINESIS_KIND, KINESIS_SOURCE, Some(0), Some(0), None, Some(StreamMode::OnDemand), true, true, Some(0), Some(false), Some(24), Some(false))
-            == Outcome::Observed {
-                id: CheckId::KinesisEmptyStream,
-                signal: Signal::KinesisEmpty { shard_count: 0, mode: StreamMode::OnDemand },
-            });
+        assert(classify_kinesis(KinesisClassificationInput {
+            kind: KINESIS_KIND,
+            source: KINESIS_SOURCE,
+            incoming_bytes: Some(0),
+            incoming_records: Some(0),
+            shard_count: None,
+            mode: Some(StreamMode::OnDemand),
+            interval_complete: true,
+            dependency_scope_complete: true,
+            consumer_days: ConsumerDays {
+                observed: [true; CONSUMER_HISTORY_DAYS],
+                window_max: 0,
+            },
+            deletion_protected: Some(false),
+            retention_hours: Some(24),
+            producer_outage: Some(false),
+        }) == Outcome::Observed {
+            id: CheckId::KinesisEmptyStream,
+            signal: Signal::KinesisEmpty { shard_count: 0, mode: StreamMode::OnDemand },
+        });
         assert(Assessment { outcome: Outcome::Observed {
             id: CheckId::KinesisEmptyStream,
             signal: Signal::KinesisEmpty { shard_count: 0, mode: StreamMode::OnDemand },

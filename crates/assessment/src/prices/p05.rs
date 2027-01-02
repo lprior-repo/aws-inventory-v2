@@ -548,14 +548,14 @@ fn price_dimension<'a>(
         if !tier_matches_anchor(anchor.offer(), position, rate, first, &metadata) {
             continue;
         }
-        if let Some(resolved) = ResolvedRate::sibling_at(*anchor, position) {
-            if rates.len() >= MAX_RATES {
-                return Err(StoragePricingError::Pricing(TieredPriceError::TooManyTiers));
-            }
-            let begin =
-                decimal_units(rate.begin_range()).map_err(StoragePricingError::Arithmetic)?;
-            rates.push((begin, resolved));
+        let Some(resolved) = ResolvedRate::sibling_at(*anchor, position) else {
+            continue;
+        };
+        if rates.len() >= MAX_RATES {
+            return Err(StoragePricingError::Pricing(TieredPriceError::TooManyTiers));
         }
+        let begin = decimal_units(rate.begin_range()).map_err(StoragePricingError::Arithmetic)?;
+        rates.push((begin, resolved));
     }
     rates.sort_unstable_by_key(|(begin, _)| *begin);
     let mut resolved = crate::try_vec_exact(rates.len(), StoragePricingError::AllocationFailed)?;

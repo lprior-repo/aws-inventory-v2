@@ -20,7 +20,7 @@ pub(in crate::catalog::runtime::decode::plans) fn read(
             let review = bounded_text(fields, 4, 1024)?;
             Ok(IdentityPlan::Choice(IdentityChoicePlan::PreferArn {
                 path: metadata::selected_path(metadata::list(fields, 2)?)?,
-                fallback: leaf(map(metadata::field(fields, 3)?)?)?,
+                fallback: leaf(map(&metadata::field(fields, 3)?)?)?,
                 review,
             }))
         }
@@ -44,7 +44,7 @@ pub(in crate::catalog::runtime::decode::plans) fn read(
             let request_url = fields
                 .get_field(crate::record::FieldId::new(5)?)?
                 .map(|value| {
-                    super::super::super::list_value(value).and_then(metadata::selected_path)
+                    super::super::super::list_value(&value).and_then(metadata::selected_path)
                 })
                 .transpose()?;
             if matches!(
@@ -99,11 +99,11 @@ fn leaf(fields: MapRef<'_>) -> Result<IdentityLeafPlan, RuntimeCatalogError> {
 }
 
 fn branch(value: &ValueRef<'_>) -> Result<IdentityBranchPlan, RuntimeCatalogError> {
-    let fields = map(*value)?;
+    let fields = map(value)?;
     metadata::only_fields(fields, &[1, 2])?;
     Ok(IdentityBranchPlan {
-        predicate: predicate(map(metadata::field(fields, 1)?)?)?,
-        identity: leaf(map(metadata::field(fields, 2)?)?)?,
+        predicate: predicate(map(&metadata::field(fields, 1)?)?)?,
+        identity: leaf(map(&metadata::field(fields, 2)?)?)?,
     })
 }
 
@@ -134,7 +134,7 @@ fn fields_list(fields: MapRef<'_>) -> Result<Box<[IdentityFieldPlan]>, RuntimeCa
 }
 
 fn field(value: &ValueRef<'_>) -> Result<IdentityFieldPlan, RuntimeCatalogError> {
-    let fields = map(*value)?;
+    let fields = map(value)?;
     let tag = metadata::integer(fields, 1)?;
     match tag {
         0 | 1 => {

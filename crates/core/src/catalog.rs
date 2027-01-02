@@ -75,7 +75,7 @@ impl<'a> Catalog<'a> {
         validate_field_registry(field_names, field_offsets)?;
         let services = list(root, CatalogKey::Services)?;
         services
-            .iter()?
+            .try_iter()?
             .try_for_each(|value| bytes_value(&value?).map(|_| ()))?;
         Ok(Self {
             root,
@@ -101,12 +101,12 @@ impl<'a> Catalog<'a> {
     ) -> Result<impl Iterator<Item = Result<T, CatalogError>>, CatalogError> {
         Ok(self
             .services
-            .iter()?
+            .try_iter()?
             .map(move |value| visit(bytes_value(&value?)?, self.field_names, self.field_offsets)))
     }
 
     pub fn service(self, name: &str) -> Result<Option<Service<'a>>, CatalogError> {
-        let found = self.services.iter()?.try_fold(None, |found, value| {
+        let found = self.services.try_iter()?.try_fold(None, |found, value| {
             let bytes = bytes_value(&value?)?;
             if text(MapRef::from_bytes_bounded(bytes)?, CatalogKey::Name)? != name {
                 return Ok(found);

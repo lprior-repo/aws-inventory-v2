@@ -92,28 +92,39 @@ fn exclusion_of(
     selected: bool,
 ) -> Option<&'static str> {
     if !(read && listing) {
-        Some("missing_read_or_list_handler")
-    } else if MODEL_REQUIRED.contains(&name) {
-        Some("documented_parent_model_required")
-    } else if !empty {
-        Some("schema_parent_model_required")
-    } else if !selected {
-        Some("scope_unreviewed")
-    } else {
-        None
+        return Some("missing_read_or_list_handler");
     }
+    selected_exclusion(name, empty, selected)
+}
+
+fn selected_exclusion(name: &str, empty: bool, selected: bool) -> Option<&'static str> {
+    if MODEL_REQUIRED.contains(&name) {
+        return Some("documented_parent_model_required");
+    }
+    if !empty {
+        return Some("schema_parent_model_required");
+    }
+    if !selected {
+        return Some("scope_unreviewed");
+    }
+    None
 }
 
 const fn validation_of(listing: bool, empty: bool, handler: bool) -> &'static str {
     if !listing {
-        "no_list_handler"
-    } else if !empty {
-        "empty_object_rejected"
-    } else if handler {
-        "empty_object_accepted"
-    } else {
-        "no_handler_schema"
+        return "no_list_handler";
     }
+    model_validation_of(empty, handler)
+}
+
+const fn model_validation_of(empty: bool, handler: bool) -> &'static str {
+    if !empty {
+        return "empty_object_rejected";
+    }
+    if handler {
+        return "empty_object_accepted";
+    }
+    "no_handler_schema"
 }
 
 fn row(facts: &Facts, descriptor: Option<&Json>) -> Json {

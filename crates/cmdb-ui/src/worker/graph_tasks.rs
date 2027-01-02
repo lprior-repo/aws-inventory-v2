@@ -162,7 +162,7 @@ impl GraphAccess {
                 };
                 let result = tokio::time::timeout(
                     Duration::from_secs(8),
-                    postgres_neighborhood(present_database, &node, self.limits, wiring),
+                    postgres_neighborhood(present_database, &node, &self.limits, wiring),
                 )
                 .await;
                 match result {
@@ -243,7 +243,7 @@ pub(super) const POSTGRES_MAX_EDGES: usize = 2_000;
 async fn postgres_neighborhood(
     database: &Database,
     root: &GraphNode,
-    limits: GraphLimits,
+    limits: &GraphLimits,
     wiring: bool,
 ) -> Result<Graph, String> {
     if limits.depth == 0
@@ -363,33 +363,40 @@ fn wired_edges(
             )
         })
         .collect();
+    let cut = pages.iter().fold(false, |cut, (_, more)| cut | *more);
     let mut edges = Vec::new();
-    let mut cut = false;
-    for (page, more) in pages {
-        cut |= *more;
-        for edge in page {
-            let from = projection::graph_node_key(&edge.from)?;
-            let to = projection::graph_node_key(&edge.to)?;
-            if !keys.contains(&from) || !keys.contains(&to) {
-                continue;
-            }
-            if !seen.insert((
-                from.clone(),
-                to.clone(),
-                edge.relation.clone(),
-                edge.provenance.clone(),
-            )) {
-                continue;
-            }
-            edges.push(crate::data::Edge {
-                from,
-                to,
-                label: edge.relation.clone(),
-                provenance: edge.provenance.clone(),
-            });
+    for edge in pages.iter().flat_map(|(page, _)| page.iter()) {
+        if let Some(converted) = wire_edge(edge, keys, &mut seen)? {
+            edges.push(converted);
         }
     }
     Ok((edges, cut))
+}
+
+fn wire_edge(
+    edge: &GraphEdge,
+    keys: &HashSet<String>,
+    seen: &mut HashSet<(String, String, String, String)>,
+) -> Result<Option<crate::data::Edge>, String> {
+    let from = projection::graph_node_key(&edge.from)?;
+    let to = projection::graph_node_key(&edge.to)?;
+    if !keys.contains(&from) || !keys.contains(&to) {
+        return Ok(None);
+    }
+    if !seen.insert((
+        from.clone(),
+        to.clone(),
+        edge.relation.clone(),
+        edge.provenance.clone(),
+    )) {
+        return Ok(None);
+    }
+    Ok(Some(crate::data::Edge {
+        from,
+        to,
+        label: edge.relation.clone(),
+        provenance: edge.provenance.clone(),
+    }))
 }
 
 const GROUP_LIMIT: usize = 200;
@@ -414,20 +421,9 @@ fn select_grouped(
     let root_key = projection::graph_node_key(root)?;
     let mut groups: BTreeMap<GroupKey, BTreeMap<String, GraphEdge>> = BTreeMap::new();
     for edge in candidates {
-        let (outgoing, kind, neighbor_key) = {
-            let (neighbor, outgoing) = if &edge.from == root {
-                (&edge.to, true)
-            } else if &edge.to == root {
-                (&edge.from, false)
-            } else {
-                return Err("PostgreSQL returned a non-incident graph edge".to_owned());
-            };
-            (
-                outgoing,
-                neighbor.kind.clone(),
-                projection::graph_node_key(neighbor)?,
-            )
-        };
+        let (neighbor, outgoing) = incident_neighbor(&edge, root)?;
+        let kind = neighbor.kind.clone();
+        let neighbor_key = projection::graph_node_key(neighbor)?;
         if neighbor_key == root_key {
             continue;
         }
@@ -455,28 +451,82 @@ fn select_grouped(
         .map(|(_, members)| members.into_iter().take(GROUP_SAMPLE).collect())
         .collect();
 
-    let mut known: HashSet<String> = HashSet::from([root_key]);
-    let mut edges = Vec::new();
-    'ranks: for rank in 0..GROUP_SAMPLE {
-        for sample in &samples {
+    let (edges, truncated) = sample_by_rank(&samples, root_key, node_limit, edge_limit, truncated);
+    Ok((edges, totals, truncated))
+}
+
+fn incident_neighbor<'a>(
+    edge: &'a GraphEdge,
+    root: &GraphNode,
+) -> Result<(&'a GraphNode, bool), String> {
+    if &edge.from == root {
+        return Ok((&edge.to, true));
+    }
+    if &edge.to == root {
+        return Ok((&edge.from, false));
+    }
+    Err("PostgreSQL returned a non-incident graph edge".to_owned())
+}
+
+struct RankSampling {
+    known: HashSet<String>,
+    edges: Vec<GraphEdge>,
+    node_limit: usize,
+    edge_limit: usize,
+}
+
+impl RankSampling {
+    fn new(root_key: String, node_limit: usize, edge_limit: usize) -> Self {
+        Self {
+            known: HashSet::from([root_key]),
+            edges: Vec::new(),
+            node_limit,
+            edge_limit,
+        }
+    }
+
+    fn take_rank(&mut self, samples: &[Vec<Sampled>], rank: usize) -> bool {
+        for sample in samples {
             let Some((neighbor_key, edge)) = sample.get(rank) else {
                 continue;
             };
-            if !known.contains(neighbor_key) {
-                if known.len() >= node_limit {
-                    truncated = true;
-                    break 'ranks;
-                }
-                known.insert(neighbor_key.clone());
+            if !self.accept(neighbor_key) {
+                return false;
             }
-            if edges.len() >= edge_limit {
-                truncated = true;
-                break 'ranks;
-            }
-            edges.push(edge.clone());
+            self.edges.push(edge.clone());
+        }
+        true
+    }
+
+    fn accept(&mut self, neighbor_key: &str) -> bool {
+        let fresh = !self.known.contains(neighbor_key);
+        if fresh && self.known.len() >= self.node_limit {
+            return false;
+        }
+        if self.edges.len() >= self.edge_limit {
+            return false;
+        }
+        if fresh {
+            self.known.insert(neighbor_key.to_owned());
+        }
+        true
+    }
+}
+
+fn sample_by_rank(
+    samples: &[Vec<Sampled>],
+    root_key: String,
+    node_limit: usize,
+    edge_limit: usize,
+    truncated: bool,
+) -> (Vec<GraphEdge>, bool) {
+    let mut sampling = RankSampling::new(root_key, node_limit, edge_limit);
+    for rank in 0..GROUP_SAMPLE {
+        if !sampling.take_rank(samples, rank) {
+            return (sampling.edges, true);
         }
     }
-    Ok((edges, totals, truncated))
+    (sampling.edges, truncated)
 }
 
 pub(super) async fn postgres_group_page(

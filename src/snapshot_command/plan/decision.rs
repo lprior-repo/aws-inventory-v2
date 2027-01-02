@@ -45,19 +45,21 @@ pub(crate) struct Checks {
 
 pub(crate) fn first_refusal(checks: Checks) -> Option<Refusal> {
     if !checks.catalog_matches {
-        Some(Refusal::Catalog)
-    } else if checks.started_ms < 0 || checks.started_ms > checks.finished_ms {
-        Some(Refusal::Clock)
-    } else if checks.over_bounds {
-        Some(Refusal::Bounds)
-    } else if checks
+        return Some(Refusal::Catalog);
+    }
+    if checks.started_ms < 0 || checks.started_ms > checks.finished_ms {
+        return Some(Refusal::Clock);
+    }
+    if checks.over_bounds {
+        return Some(Refusal::Bounds);
+    }
+    if checks
         .latest_stored_ms
         .is_some_and(|stored| stored > checks.finished_ms)
     {
-        Some(Refusal::Future)
-    } else {
-        None
+        return Some(Refusal::Future);
     }
+    None
 }
 
 pub(crate) fn fold<T: Copy + PartialEq>(left: T, right: T, mixed: T) -> T {
@@ -117,25 +119,27 @@ pub(crate) fn admission(
         return Decision::Refuse(Refusal::HistoryInvalid);
     };
     if restates_latest && present_listing.latest_finished_ms.is_some() {
-        Decision::Unchanged
-    } else if present_listing
+        return Decision::Unchanged;
+    }
+    if present_listing
         .latest_finished_ms
         .is_some_and(|latest| latest >= finished_ms)
     {
-        Decision::Refuse(Refusal::Stale)
-    } else if present_listing
+        return Decision::Refuse(Refusal::Stale);
+    }
+    if present_listing
         .files
         .checked_add(1)
         .is_none_or(|files| files > limits.files)
     {
-        Decision::Refuse(Refusal::Count)
-    } else if present_listing
+        return Decision::Refuse(Refusal::Count);
+    }
+    if present_listing
         .bytes
         .checked_add(length)
         .is_none_or(|bytes| bytes > limits.bytes)
     {
-        Decision::Refuse(Refusal::Budget)
-    } else {
-        Decision::Publish
+        return Decision::Refuse(Refusal::Budget);
     }
+    Decision::Publish
 }

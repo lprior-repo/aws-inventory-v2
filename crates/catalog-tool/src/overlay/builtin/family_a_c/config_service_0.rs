@@ -8,7 +8,7 @@ service_policy! { "config-service";
         ("DescribeConfigurationRecorders", arn_query("ConfigurationRecorders", "arn", &None, &["arn"])?),
         arn_listing("DescribeConformancePackStatus", "ConformancePackStatusDetails", "ConformancePackArn", "NextToken")?,
         arn_listing("DescribeConformancePacks", "ConformancePackDetails", "ConformancePackArn", "NextToken")?,
-        ("DescribeDeliveryChannels", key_query_cursor("DeliveryChannels", &["name"], Paginator::None, &["name"], None, &None)?),
+        ("DescribeDeliveryChannels", key_query_cursor("DeliveryChannels", &["name"], Paginator::None, &["name"], key_query_options(None, &None))?),
         arn_listing("DescribeOrganizationConfigRules", "OrganizationConfigRules", "OrganizationConfigRuleArn", "NextToken")?,
         arn_listing("DescribeOrganizationConformancePacks", "OrganizationConformancePacks", "OrganizationConformancePackArn", "NextToken")?,
         key_listing("DescribeRetentionConfigurations", "RetentionConfigurations", "Name", "NextToken")?,

@@ -177,23 +177,106 @@ impl Json {
         })
     }
 
+    #[must_use]
     pub fn from_serde(value: &serde_json::Value) -> Self {
-        match value {
-            serde_json::Value::Null => Self::Null,
-            serde_json::Value::Bool(bool_value) => Self::Bool(*bool_value),
-            serde_json::Value::Number(raw) => Self::Number(raw.to_string()),
-            serde_json::Value::String(string_value) => Self::String(string_value.clone()),
-            serde_json::Value::Array(items) => {
-                Self::Array(items.iter().map(Self::from_serde).collect())
-            }
-            serde_json::Value::Object(entries) => Self::Object(
-                entries
-                    .iter()
-                    .map(|(key, item_value)| (key.clone(), Self::from_serde(item_value)))
-                    .collect(),
-            ),
+        let mut frames = vec![Frame::Visit(value)];
+        let mut child = None;
+        while let Some(frame) = frames.pop() {
+            advance(frame, &mut child, &mut frames);
+        }
+        match child {
+            Some(converted) => converted,
+            None => Self::Null,
         }
     }
+}
+
+enum Frame<'a> {
+    Visit(&'a serde_json::Value),
+    Array(std::slice::Iter<'a, serde_json::Value>, Vec<Json>),
+    Object(
+        serde_json::map::Iter<'a>,
+        Vec<(String, Json)>,
+        Option<String>,
+    ),
+}
+
+enum Start<'a> {
+    Done(Json),
+    Container(Frame<'a>),
+}
+
+fn start_frame(node: &serde_json::Value) -> Start<'_> {
+    match node {
+        serde_json::Value::Null => Start::Done(Json::Null),
+        serde_json::Value::Bool(bool_value) => Start::Done(Json::Bool(*bool_value)),
+        serde_json::Value::Number(raw) => Start::Done(Json::Number(raw.to_string())),
+        serde_json::Value::String(text) => Start::Done(Json::String(text.clone())),
+        serde_json::Value::Array(items) => {
+            Start::Container(Frame::Array(items.iter(), Vec::with_capacity(items.len())))
+        }
+        serde_json::Value::Object(entries) => Start::Container(Frame::Object(
+            entries.iter(),
+            Vec::with_capacity(entries.len()),
+            None,
+        )),
+    }
+}
+
+impl<'a> Frame<'a> {
+    fn absorb(&mut self, value: Json) {
+        if let Self::Array(_, values) = self {
+            values.push(value);
+            return;
+        }
+        if let Self::Object(_, entries, pending) = self
+            && let Some(key) = pending.take()
+        {
+            entries.push((key, value));
+        }
+    }
+
+    fn next_child(&mut self) -> Option<&'a serde_json::Value> {
+        match self {
+            Self::Array(items, _) => items.next(),
+            Self::Object(entries, _, pending) => {
+                let (key, item) = entries.next()?;
+                *pending = Some(key.clone());
+                Some(item)
+            }
+            Self::Visit(_) => None,
+        }
+    }
+
+    fn finish(self) -> Json {
+        match self {
+            Self::Array(_, values) => Json::Array(values),
+            Self::Object(_, entries, _) => Json::Object(entries),
+            Self::Visit(_) => Json::Null,
+        }
+    }
+}
+
+fn advance<'a>(frame: Frame<'a>, child: &mut Option<Json>, frames: &mut Vec<Frame<'a>>) {
+    let mut frame = match frame {
+        Frame::Visit(node) => match start_frame(node) {
+            Start::Done(done) => {
+                *child = Some(done);
+                return;
+            }
+            Start::Container(container) => container,
+        },
+        container => container,
+    };
+    if let Some(done) = child.take() {
+        frame.absorb(done);
+    }
+    if let Some(node) = frame.next_child() {
+        frames.push(frame);
+        frames.push(Frame::Visit(node));
+        return;
+    }
+    *child = Some(frame.finish());
 }
 
 fn write_value(out: &mut String, value: &Json, depth: usize) {

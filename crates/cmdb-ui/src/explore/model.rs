@@ -124,7 +124,10 @@ pub(super) fn remaining(stack: &Stack, visible: usize) -> usize {
 pub(super) fn short_kind(kind: &str) -> String {
     let mut friendly = String::new();
     crate::naming::write_friendly_kind(kind, &mut friendly);
-    friendly.rsplit(" · ").next().unwrap_or_default().to_owned()
+    friendly
+        .rsplit(" · ")
+        .next()
+        .map_or_else(String::new, str::to_owned)
 }
 
 pub(super) fn visible_counts(nodes: &BTreeMap<String, Node>) -> BTreeMap<&str, usize> {

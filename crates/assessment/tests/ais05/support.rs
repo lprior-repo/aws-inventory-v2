@@ -6,7 +6,7 @@
 use inventory_assessment::snapshot::s01::{SectionDirectory, SectionKind};
 use inventory_assessment::snapshot::s05::{
     BoundContext, CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference,
-    ReferenceGrants, ReferenceOutcome, ReferenceSection,
+    ReferenceGrants, ReferenceOutcome, ReferenceRelation, ReferenceScope, ReferenceSection,
 };
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -37,9 +37,7 @@ pub(crate) fn endpoint<'a>(id: &'a str) -> Result<Endpoint<'a>, CodecError> {
 
 pub(crate) fn reference<'a>() -> Result<Reference<'a>, CodecError> {
     Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedFields,
         &[101],
         "i-field-value",
@@ -78,9 +76,7 @@ pub(crate) fn observation_with_fields(
 
 pub(crate) fn reference_with_value(value: &str) -> Result<Reference<'_>, CodecError> {
     Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedFields,
         &[101],
         value,
@@ -251,12 +247,10 @@ pub(crate) fn resolved_outcome_for<'a>(
     let records = committed(entries, &grants)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         from,
-        relation,
-        provenance,
+        &ReferenceRelation::new(relation, provenance),
         target,
         to,
-        &records.evidence(entries)?,
-        evidence_keys,
+        &(&records.evidence(entries)?, evidence_keys),
     )?)
 }
 

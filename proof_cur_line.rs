@@ -416,32 +416,47 @@ pub fn sum_cur_amounts(rows: &[RawCurLine<'_>]) -> Result<Option<Money>, CurPars
     let mut total = parse_cur_line(first)?.amount();
     for row in rest {
         let amount = parse_cur_line(row)?.amount();
-        for (expected, actual, field) in [
-            (first.period, row.period, CurField::Period),
-            (
-                first.payer_account,
-                row.payer_account,
-                CurField::PayerAccount,
-            ),
-            (
-                first.usage_account.unwrap_or(""),
-                row.usage_account.unwrap_or(""),
-                CurField::UsageAccount,
-            ),
-            (first.region, row.region, CurField::Region),
-            (first.service, row.service, CurField::Service),
-            (first.usage, row.usage, CurField::Usage),
-        ] {
-            if actual != expected {
-                return Err(CurParseError::DimensionMismatch(field));
-            }
-        }
-        if first.resource_id != row.resource_id {
-            return Err(CurParseError::DimensionMismatch(CurField::ResourceId));
-        }
+        validate_dimensions(first, row)?;
         total = add_money(total, amount)?;
     }
     Ok(Some(total))
+}
+
+fn validate_dimensions(first: &RawCurLine<'_>, row: &RawCurLine<'_>) -> Result<(), CurParseError> {
+    for (expected, actual, field) in [
+        (first.period, row.period, CurField::Period),
+        (
+            first.payer_account,
+            row.payer_account,
+            CurField::PayerAccount,
+        ),
+    ] {
+        if actual != expected {
+            return Err(CurParseError::DimensionMismatch(field));
+        }
+    }
+    let usage_accounts_match = match (first.usage_account, row.usage_account) {
+        (Some(expected), Some(actual)) => expected == actual,
+        (None, None) => true,
+        (None, Some(actual)) => actual.is_empty(),
+        (Some(expected), None) => expected.is_empty(),
+    };
+    if !usage_accounts_match {
+        return Err(CurParseError::DimensionMismatch(CurField::UsageAccount));
+    }
+    for (expected, actual, field) in [
+        (first.region, row.region, CurField::Region),
+        (first.service, row.service, CurField::Service),
+        (first.usage, row.usage, CurField::Usage),
+    ] {
+        if actual != expected {
+            return Err(CurParseError::DimensionMismatch(field));
+        }
+    }
+    if first.resource_id != row.resource_id {
+        return Err(CurParseError::DimensionMismatch(CurField::ResourceId));
+    }
+    Ok(())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -651,16 +666,17 @@ mod kani_proofs {
             currency: or_empty(kani::any(), "USD"),
             ..valid_raw(None)
         };
-        let expected = if missing_payer {
-            Some(CurField::PayerAccount)
-        } else if missing_usage_account {
-            Some(CurField::UsageAccount)
-        } else if missing_service {
-            Some(CurField::Service)
-        } else if missing_usage {
-            Some(CurField::Usage)
-        } else {
-            None
+        let expected = match (
+            missing_payer,
+            missing_usage_account,
+            missing_service,
+            missing_usage,
+        ) {
+            (true, _, _, _) => Some(CurField::PayerAccount),
+            (false, true, _, _) => Some(CurField::UsageAccount),
+            (false, false, true, _) => Some(CurField::Service),
+            (false, false, false, true) => Some(CurField::Usage),
+            (false, false, false, false) => None,
         };
         let result = parse_cur_line(&raw);
         match expected {

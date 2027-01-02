@@ -42,14 +42,14 @@ macro_rules! holds {
     };
 }
 
-static CATALOG: std::sync::LazyLock<Result<Vec<u8>, String>> = std::sync::LazyLock::new(|| {
+static CATALOG: std::sync::LazyLock<std::io::Result<Vec<u8>>> = std::sync::LazyLock::new(|| {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
-    std::fs::read(path).map_err(|error| error.to_string())
+    std::fs::read(path)
 });
 
 fn services() -> TestResult<Services<'static>> {
-    let bytes = CATALOG.as_ref().map_err(String::as_str)?;
+    let bytes = CATALOG.as_ref().map_err(std::io::Error::to_string)?;
     Ok(Services::new(Catalog::open(bytes)?)?)
 }
 
@@ -85,20 +85,22 @@ fn render(service: &ServiceIr, shape: Option<&ShapeIr>, value: &Value) -> TestRe
             time_value.seconds(),
             time_value.nanoseconds()
         )),
-        Value::List(items) => {
-            let element = match shape.map(|inner_shape| &inner_shape.kind) {
-                Some(ShapeKind::List(list)) => Some(service.shape(list.element.target)?),
-                _ => None,
-            };
-            Json::Array(
-                items
-                    .iter()
-                    .map(|item| render(service, element, item))
-                    .collect::<TestResult<_>>()?,
-            )
-        }
+        Value::List(items) => render_list(service, shape, items)?,
         Value::Map(entries) => render_map(service, shape, entries)?,
     })
+}
+
+fn render_list(service: &ServiceIr, shape: Option<&ShapeIr>, items: &[Value]) -> TestResult<Json> {
+    let element = match shape.map(|inner_shape| &inner_shape.kind) {
+        Some(ShapeKind::List(list)) => Some(service.shape(list.element.target)?),
+        _ => None,
+    };
+    Ok(Json::Array(
+        items
+            .iter()
+            .map(|item| render(service, element, item))
+            .collect::<TestResult<_>>()?,
+    ))
 }
 
 fn render_map(
@@ -108,23 +110,39 @@ fn render_map(
 ) -> TestResult<Json> {
     let mut object = serde_json::Map::new();
     for (key, value) in entries {
-        let (name, target) = match (key, shape) {
-            (Key::Field(field), Some(present_shape)) => {
-                let (_, member) = present_shape
-                    .member_by_field(*field)
-                    .ok_or("unknown field")?;
-                (member.name.to_string(), Some(service.shape(member.target)?))
-            }
-            (Key::Name(name), Some(present_shape)) => match &present_shape.kind {
-                ShapeKind::Map(map) => (name.clone(), Some(service.shape(map.value.target)?)),
-                _ => (name.clone(), None),
-            },
-            (Key::Name(name), None) => (name.clone(), None),
-            (Key::Field(_), None) => return Err("field key outside a modeled shape".into()),
-        };
+        let (name, target) = rendered_target(service, shape, key)?;
         object.insert(name, render(service, target, value)?);
     }
     Ok(Json::Object(object))
+}
+
+fn rendered_target<'a>(
+    service: &'a ServiceIr,
+    shape: Option<&'a ShapeIr>,
+    key: &Key,
+) -> TestResult<(String, Option<&'a ShapeIr>)> {
+    match (key, shape) {
+        (Key::Field(field), Some(present_shape)) => {
+            let (_, member) = present_shape
+                .member_by_field(*field)
+                .ok_or("unknown field")?;
+            Ok((member.name.to_string(), Some(service.shape(member.target)?)))
+        }
+        (Key::Name(name), Some(present_shape)) => named_target(service, present_shape, name),
+        (Key::Name(name), None) => Ok((name.clone(), None)),
+        (Key::Field(_), None) => Err("field key outside a modeled shape".into()),
+    }
+}
+
+fn named_target<'a>(
+    service: &'a ServiceIr,
+    shape: &ShapeIr,
+    name: &str,
+) -> TestResult<(String, Option<&'a ShapeIr>)> {
+    match &shape.kind {
+        ShapeKind::Map(map) => Ok((name.to_owned(), Some(service.shape(map.value.target)?))),
+        _ => Ok((name.to_owned(), None)),
+    }
 }
 
 fn root_with(

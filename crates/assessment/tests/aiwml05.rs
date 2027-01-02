@@ -115,14 +115,14 @@ fn vector_ev(
 }
 
 fn view_envelope() -> Result<Envelope, FactError> {
-    Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, SCOPE)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::KnownZero,
-    )
+    Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, SCOPE)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::KnownZero,
+    })
 }
 
 fn finding(
@@ -132,15 +132,15 @@ fn finding(
     evidence_reference: EvidenceReference,
     period: u64,
 ) -> Result<Finding, FactError> {
-    Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        subject.as_bytes(),
-        source.as_bytes(),
+    Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: subject.as_bytes(),
+        evidence_source: source.as_bytes(),
         evidence_reference,
         period,
-        view_envelope()?,
-    )
+        envelope: view_envelope()?,
+    })
 }
 
 struct Fixture {

@@ -96,7 +96,10 @@ fn operation_input<'a>(
     id: &'a str,
     target: Option<&str>,
 ) -> Result<(&'a str, bool), crate::model_source::InputError> {
-    let (service, operation) = id.split_once('#').unwrap_or(("", id));
+    let (service, operation) = match id.split_once('#') {
+        Some((service, operation)) => (service, operation),
+        None => ("", id),
+    };
     crate::model_source::resolve_input(
         model,
         crate::model_source::InputSpec {

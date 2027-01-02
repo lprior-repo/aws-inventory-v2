@@ -27,7 +27,7 @@ pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
         FleetCommand::Run(options) => {
             #[cfg(feature = "fleet")]
             {
-                enabled::run(options).await
+                Box::pin(enabled::run(options)).await
             }
             #[cfg(not(feature = "fleet"))]
             {

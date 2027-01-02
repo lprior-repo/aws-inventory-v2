@@ -98,7 +98,10 @@ fn main() {
         deployed_hosted_zone.subject,
         network06_decision::SubjectId(7),
         deployed_hosted_zone.provenance,
-        deployed_hosted_zone.amount_minor.unwrap_or(0),
+        match deployed_hosted_zone.amount_minor {
+            Some(amount) => amount,
+            None => 0,
+        },
     );
     assert(!deployed_unpriced_admitted);
     assert(hosted_zone.policy_id == network06_decision::PolicyId::UnusedPrivateHostedZone);
@@ -113,7 +116,10 @@ fn main() {
         hosted_zone.subject,
         network06_decision::SubjectId(7),
         hosted_zone.provenance,
-        hosted_zone.amount_minor.unwrap_or(0),
+        match hosted_zone.amount_minor {
+            Some(amount) => amount,
+            None => 0,
+        },
     );
     assert(!hosted_unpriced_admitted);
 

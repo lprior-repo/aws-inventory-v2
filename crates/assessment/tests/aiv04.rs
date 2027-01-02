@@ -19,7 +19,8 @@ use inventory_assessment::maps::account::{
 };
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::snapshot::s05::{
-    Endpoint, Reference, ReferenceOutcome, Resolution, ResolutionStatus,
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope, Resolution,
+    ResolutionStatus,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{
@@ -98,8 +99,7 @@ fn resolved_edge<'a>(
             "aws::ec2::instance",
             source_id,
         )?,
-        "attaches",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attaches", EdgeSource::ReviewedRule),
         reference(target_account, target_region, "aws::ec2::volume", target_id)?,
         endpoint(target_account, target_region, "aws::ec2::volume", target_id)?,
         evidence,
@@ -118,9 +118,7 @@ fn ambiguous_edge<'a>(
         endpoint(account, region, "aws::ec2::volume", candidate_ids[1])?,
     ];
     let target = Reference::new(
-        account,
-        region,
-        "aws::ec2::volume",
+        &ReferenceScope::new(account, region, "aws::ec2::volume"),
         RelationTargetMode::SelectedFields,
         &[101],
         "candidate-a",
@@ -128,8 +126,7 @@ fn ambiguous_edge<'a>(
     )?;
     ReferenceOutcome::ambiguous(
         endpoint(account, region, "aws::ec2::instance", source_id)?,
-        "references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("references", EdgeSource::Model),
         target,
         &candidates,
         evidence,
@@ -145,8 +142,7 @@ fn unresolved_edge<'a>(
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     ReferenceOutcome::unresolved(
         endpoint(account, region, "aws::ec2::instance", source_id)?,
-        "references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("references", EdgeSource::Model),
         reference(account, region, "aws::ec2::volume", target_id)?,
         evidence,
     )

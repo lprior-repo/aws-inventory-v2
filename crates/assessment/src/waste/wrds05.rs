@@ -100,9 +100,16 @@ pub open spec fn threshold_classification(delta: int, threshold: int) -> Classif
     }
 }
 
+pub open spec fn option_or_zero(value: Option<i128>) -> int {
+    match value {
+        Some(v) => v as int,
+        None => 0,
+    }
+}
+
 pub open spec fn excess_throughput_delta(db: DbEvidence, rate: int) -> int {
-    let provisioned = db.provisioned_throughput_mbps.unwrap_or(0) as int;
-    let observed = db.observed_peak_throughput_mbps.unwrap_or(0) as int;
+    let provisioned = option_or_zero(db.provisioned_throughput_mbps);
+    let observed = option_or_zero(db.observed_peak_throughput_mbps);
     (provisioned - observed) * rate
 }
 
@@ -432,7 +439,7 @@ pub exec fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i1
 }
 
 pub open spec fn underused_target_gib(db: DbEvidence) -> int {
-    let max_used = db.observed_max_used_gib.unwrap_or(0) as int;
+    let max_used = option_or_zero(db.observed_max_used_gib);
     let candidate = max_used + DOWNSIZE_HEADROOM_GIB as int;
     if candidate < MINIMUM_DOWNSIZE_GIB as int {
         MINIMUM_DOWNSIZE_GIB as int
@@ -683,7 +690,7 @@ pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentRow> {
 #[cfg(not(inventory_verus))]
 #[must_use]
 pub fn classify(check: CheckId, db: DbEvidence, rates: Rates, threshold: i128) -> Classification {
-    flux_core::classify_with_rate(check, db, rates.rate(check), threshold)
+    flux_core::classify_with_rate(check, &db, &rates.rate(check), threshold)
 }
 #[cfg(not(inventory_verus))]
 pub mod consumer;

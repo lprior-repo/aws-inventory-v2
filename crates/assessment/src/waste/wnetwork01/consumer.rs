@@ -3,7 +3,7 @@ use super::decision::{
     Unit, UnknownReason, UnpricedReason, classify, price_instant_error,
 };
 use crate::evidence::view::{AssessmentView, FindingView};
-use crate::maps::vpc::{RouteCollection, RouteFactStatus, RouteTableFields};
+use crate::maps::vpc::{RouteCollection, RouteFactStatus, RouteTableFields, VpcRoute};
 use crate::ops::networking_cost::{
     NetworkingCostError, NetworkingEvidence, resolve_networking_price,
 };
@@ -166,7 +166,7 @@ pub fn assess_deployed(
     index: &PriceIndex,
     input: DeployedNetwork<'_>,
 ) -> Result<Decision, NetworkConsumerError> {
-    assess_deployed_inner(index, input, false)
+    assess_deployed_inner(index, &input, false)
 }
 
 pub fn assess_deployed_with_inventory(
@@ -176,7 +176,7 @@ pub fn assess_deployed_with_inventory(
     input: DeployedNetwork<'_>,
 ) -> Result<Decision, NetworkConsumerError> {
     if input.check != CheckId::NatWithoutRouteReferences {
-        return assess_deployed_inner(index, input, false);
+        return assess_deployed_inner(index, &input, false);
     }
     let Some(route_references) =
         complete_nat_route_references(catalog, inventory, input.networking.resource)
@@ -195,7 +195,7 @@ pub fn assess_deployed_with_inventory(
         },
         ..input
     };
-    assess_deployed_inner(index, inner_input, true)
+    assess_deployed_inner(index, &inner_input, true)
 }
 
 fn complete_nat_route_references(
@@ -230,10 +230,19 @@ fn complete_nat_route_references(
         else {
             return None;
         };
-        for route in next_routes.iter() {
-            if route.target_kind == "nat-gateway" && route.target_id == nat.id.as_str() {
-                references = references.checked_add(1)?;
-            }
+        references = count_nat_references(next_routes.iter(), nat, references)?;
+    }
+    Some(references)
+}
+
+fn count_nat_references<'route, 'data: 'route>(
+    routes: impl Iterator<Item = &'route VpcRoute<'data>>,
+    nat: &ResourceKey,
+    mut references: u64,
+) -> Option<u64> {
+    for route in routes {
+        if route.target_kind == "nat-gateway" && route.target_id == nat.id.as_str() {
+            references = references.checked_add(1)?;
         }
     }
     Some(references)
@@ -241,7 +250,7 @@ fn complete_nat_route_references(
 
 fn assess_deployed_inner(
     index: &PriceIndex,
-    input: DeployedNetwork<'_>,
+    input: &DeployedNetwork<'_>,
     inventory_bound: bool,
 ) -> Result<Decision, NetworkConsumerError> {
     if input.evidence.subject.is_none() {
@@ -516,15 +525,15 @@ fn assess_batch_inner(
     for input in inputs {
         let decision = assess(*input)?;
         let key = (input.subject_id, check_rank(input.check));
-        if let Some(position) = index.prior(key, keyed.len()) {
-            if keyed.get(position).is_some_and(|entry| entry.2 != decision) {
-                return Err(NetworkConsumerError::ConflictingEvidence {
-                    subject: input.subject_id,
-                    check: input.check,
-                });
-            }
-        } else {
+        let Some(position) = index.prior(key, keyed.len()) else {
             keyed.push((input.subject_id, input.check, decision));
+            continue;
+        };
+        if keyed.get(position).is_some_and(|entry| entry.2 != decision) {
+            return Err(NetworkConsumerError::ConflictingEvidence {
+                subject: input.subject_id,
+                check: input.check,
+            });
         }
     }
     keyed.sort_unstable_by_key(|(subject, check, _)| (*subject, check_rank(*check)));

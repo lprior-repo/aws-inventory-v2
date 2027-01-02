@@ -53,7 +53,9 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
         match plan.operation_name() {
             "ListDeliveryStreams" => {}
             "ListTargets" => {
-                let token = next_wire.uri().query().unwrap_or_default().split('&').find_map(|pair| pair.strip_prefix("nextToken="));
+                let token = next_wire.uri().query().and_then(|query| {
+                    query.split('&').find_map(|pair| pair.strip_prefix("nextToken="))
+                });
                 assert_eq!(token, resumed.then_some("page-two"));
             }
             _ => assert_token(next_wire, "nextToken", resumed)?,
@@ -81,7 +83,7 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
                 let resource = text(next_request,"resourceIdentifier")?;
                 assert!(["service/svc-one","service/svc-two","servicenetwork/sn-one","servicenetwork/sn-two"].iter().any(|suffix| resource.ends_with(suffix)));
                 assert_eq!(next_wire.uri().path(),"/accesslogsubscriptions");
-                assert!(next_wire.uri().query().unwrap_or_default().contains("resourceIdentifier=arn%3Aaws%3Avpc-lattice"));
+                assert!(matches!(next_wire.uri().query(), Some(query) if query.contains("resourceIdentifier=arn%3Aaws%3Avpc-lattice")));
                 let id = resource.rsplit('/').next().ok_or("resource ID absent")?;
                 let destination = match id {
                     "svc-two" => "arn:aws:firehose:us-east-1:123456789012:deliverystream/aws-waf-logs-inventory",
@@ -156,49 +158,7 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
             "arn:aws:lambda:us-east-1:123456789012:function:target-2",
         ]),
     ];
-    let mut resources = Vec::new();
-    let mut destinations = Vec::new();
-    for (prefix, kind) in [
-        ("svc", "AWS::VpcLattice::Service"),
-        ("sn", "AWS::VpcLattice::ServiceNetwork"),
-    ] {
-        for suffix in ["one", "two"] {
-            for p in ["1", "2"] {
-                let resource_type = if prefix == "svc" {
-                    "service"
-                } else {
-                    "servicenetwork"
-                };
-                let id = format!("{prefix}-{suffix}");
-                let from = format!(
-                    "arn:aws:vpc-lattice:us-east-1:123456789012:accesslogsubscription/als-{id}-{p}"
-                );
-                resources.push((
-                    from.clone(),
-                    kind.to_owned(),
-                    format!("arn:aws:vpc-lattice:us-east-1:123456789012:{resource_type}/{id}"),
-                ));
-                let (region, next_kind, to) = match id.as_str() {
-                    "svc-two" => (
-                        "us-east-1",
-                        "AWS::KinesisFirehose::DeliveryStream",
-                        "arn:aws:firehose:us-east-1:123456789012:deliverystream/aws-waf-logs-inventory",
-                    ),
-                    "sn-one" => (
-                        "global",
-                        "AWS::S3::Bucket",
-                        "arn:aws:s3:::inventory-access-logs",
-                    ),
-                    _ => (
-                        "us-east-1",
-                        "AWS::Logs::LogGroup",
-                        "arn:aws:logs:us-east-1:123456789012:log-group:inventory",
-                    ),
-                };
-                destinations.push((from, region.to_owned(), next_kind.to_owned(), to.to_owned()));
-            }
-        }
-    }
+    let (resources, destinations) = access_log_edges();
     inner_scenario
         .assert_edges(
             "AWS::VpcLattice::AccessLogSubscription",
@@ -214,21 +174,7 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
             destinations,
         )
         .await?;
-    let mut listeners = Vec::new();
-    let mut services = Vec::new();
-    for service in ["svc-one", "svc-two"] {
-        for p in ["1", "2"] {
-            let from = format!(
-                "arn:aws:vpc-lattice:us-east-1:123456789012:service/{service}/listener/listener-shared/rule/rule-{p}"
-            );
-            listeners.push((from.clone(),"AWS::VpcLattice::Listener".to_owned(),format!("arn:aws:vpc-lattice:us-east-1:123456789012:service/{service}/listener/listener-shared")));
-            services.push((
-                from,
-                "AWS::VpcLattice::Service".to_owned(),
-                format!("arn:aws:vpc-lattice:us-east-1:123456789012:service/{service}"),
-            ));
-        }
-    }
+    let (listeners, services) = listener_edges();
     inner_scenario
         .assert_edges("AWS::VpcLattice::Rule", "IN_LISTENER", listeners)
         .await?;
@@ -260,4 +206,80 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
         .assert_ids("AWS::ApiOnly::VpcLatticeTargetRegistration", targets)
         .await?;
     Ok(())
+}
+
+fn access_log_edges() -> (
+    Vec<(String, String, String)>,
+    Vec<(String, String, String, String)>,
+) {
+    let cases = [
+        ("svc", "AWS::VpcLattice::Service", "one"),
+        ("svc", "AWS::VpcLattice::Service", "two"),
+        ("sn", "AWS::VpcLattice::ServiceNetwork", "one"),
+        ("sn", "AWS::VpcLattice::ServiceNetwork", "two"),
+    ];
+    let mut resources = Vec::new();
+    let mut destinations = Vec::new();
+    for (prefix, kind, suffix, p) in cases
+        .into_iter()
+        .flat_map(|entry| ["1", "2"].map(move |p| (entry.0, entry.1, entry.2, p)))
+    {
+        let resource_type = if prefix == "svc" {
+            "service"
+        } else {
+            "servicenetwork"
+        };
+        let id = format!("{prefix}-{suffix}");
+        let from = format!(
+            "arn:aws:vpc-lattice:us-east-1:123456789012:accesslogsubscription/als-{id}-{p}"
+        );
+        resources.push((
+            from.clone(),
+            kind.to_owned(),
+            format!("arn:aws:vpc-lattice:us-east-1:123456789012:{resource_type}/{id}"),
+        ));
+        let (region, next_kind, to) = match id.as_str() {
+            "svc-two" => (
+                "us-east-1",
+                "AWS::KinesisFirehose::DeliveryStream",
+                "arn:aws:firehose:us-east-1:123456789012:deliverystream/aws-waf-logs-inventory",
+            ),
+            "sn-one" => (
+                "global",
+                "AWS::S3::Bucket",
+                "arn:aws:s3:::inventory-access-logs",
+            ),
+            _ => (
+                "us-east-1",
+                "AWS::Logs::LogGroup",
+                "arn:aws:logs:us-east-1:123456789012:log-group:inventory",
+            ),
+        };
+        destinations.push((from, region.to_owned(), next_kind.to_owned(), to.to_owned()));
+    }
+    (resources, destinations)
+}
+
+fn listener_edges() -> (Vec<(String, String, String)>, Vec<(String, String, String)>) {
+    let mut listeners = Vec::new();
+    let mut services = Vec::new();
+    for (service, p) in ["svc-one", "svc-two"]
+        .into_iter()
+        .flat_map(|service| ["1", "2"].map(move |p| (service, p)))
+    {
+        let from = format!(
+            "arn:aws:vpc-lattice:us-east-1:123456789012:service/{service}/listener/listener-shared/rule/rule-{p}"
+        );
+        listeners.push((
+            from.clone(),
+            "AWS::VpcLattice::Listener".to_owned(),
+            format!("arn:aws:vpc-lattice:us-east-1:123456789012:service/{service}/listener/listener-shared"),
+        ));
+        services.push((
+            from,
+            "AWS::VpcLattice::Service".to_owned(),
+            format!("arn:aws:vpc-lattice:us-east-1:123456789012:service/{service}"),
+        ));
+    }
+    (listeners, services)
 }

@@ -29,6 +29,7 @@ pub mod freshness;
 pub mod investigate;
 pub mod naming;
 pub mod operations;
+pub mod output;
 pub mod portable;
 
 #[path = "table/age.rs"]

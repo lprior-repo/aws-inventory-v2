@@ -128,34 +128,69 @@ pub(super) fn expected() -> (BTreeSet<Resource>, BTreeSet<Edge>) {
         let org = key("us-east-1", ORGANIZATION, organization);
         resources.insert(org.clone());
         for (_, _, entity, kind) in ENTITIES {
-            let owner = key("us-east-1", kind, &composite(&[organization, entity]));
-            resources.insert(owner.clone());
-            edges.insert((owner.clone(), "IN_ORGANIZATION".to_owned(), org.clone()));
-            for (operation, _, selected, current_kind) in CHILDREN {
-                if !allowed(operation, entity) {
-                    continue;
-                }
-                let child = key(
-                    "us-east-1",
-                    current_kind,
-                    &composite(&[organization, entity, selected]),
-                );
-                resources.insert(child.clone());
-                edges.insert((child.clone(), "IN_ORGANIZATION".to_owned(), org.clone()));
-                edges.insert((child.clone(), "FOR_ENTITY".to_owned(), owner.clone()));
-                if operation == "ListGroupsForEntity" {
-                    edges.insert((
-                        child,
-                        "IN_GROUP".to_owned(),
-                        key(
-                            "us-east-1",
-                            "AWS::ApiOnly::WorkMailGroup",
-                            &composite(&[organization, "group"]),
-                        ),
-                    ));
-                }
-            }
+            insert_entity_expected(&mut resources, &mut edges, organization, entity, kind, &org);
         }
     }
     (resources, edges)
+}
+
+fn insert_entity_expected(
+    resources: &mut BTreeSet<Resource>,
+    edges: &mut BTreeSet<Edge>,
+    organization: &str,
+    entity: &str,
+    kind: &str,
+    org: &Resource,
+) {
+    let owner = key("us-east-1", kind, &composite(&[organization, entity]));
+    resources.insert(owner.clone());
+    edges.insert((owner.clone(), "IN_ORGANIZATION".to_owned(), org.clone()));
+    for (operation, _, selected, current_kind) in CHILDREN {
+        insert_child_expected(
+            resources,
+            edges,
+            organization,
+            entity,
+            operation,
+            selected,
+            current_kind,
+            org,
+            &owner,
+        );
+    }
+}
+
+fn insert_child_expected(
+    resources: &mut BTreeSet<Resource>,
+    edges: &mut BTreeSet<Edge>,
+    organization: &str,
+    entity: &str,
+    operation: &str,
+    selected: &str,
+    current_kind: &str,
+    org: &Resource,
+    owner: &Resource,
+) {
+    if !allowed(operation, entity) {
+        return;
+    }
+    let child = key(
+        "us-east-1",
+        current_kind,
+        &composite(&[organization, entity, selected]),
+    );
+    resources.insert(child.clone());
+    edges.insert((child.clone(), "IN_ORGANIZATION".to_owned(), org.clone()));
+    edges.insert((child.clone(), "FOR_ENTITY".to_owned(), owner.clone()));
+    if operation == "ListGroupsForEntity" {
+        edges.insert((
+            child,
+            "IN_GROUP".to_owned(),
+            key(
+                "us-east-1",
+                "AWS::ApiOnly::WorkMailGroup",
+                &composite(&[organization, "group"]),
+            ),
+        ));
+    }
 }

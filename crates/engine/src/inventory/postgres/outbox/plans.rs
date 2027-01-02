@@ -14,6 +14,21 @@ async fn healthy_accounting_skips_backlog_scans_for_publication_and_ack() -> Tes
     result
 }
 
+fn is_outbox_scan(node: &Value) -> bool {
+    node["Relation Name"] == "projection_outbox"
+        && node["Actual Loops"].as_f64().is_some_and(|n| n > 0.0)
+        && node["Node Type"]
+            .as_str()
+            .is_some_and(|name| name.ends_with("Scan"))
+}
+
+fn check_outbox_probe(node: &Value) -> TestResult<usize> {
+    if node["Node Type"] == "Seq Scan" || node["Actual Rows"].as_f64().is_some_and(|n| n > 1.0) {
+        return Err(format!("unexpected outbox scan {node}").into());
+    }
+    Ok(1)
+}
+
 async fn verify(url: &str) -> TestResult {
     let mut conn = PgConnection::connect(url).await?;
     let mut tx = conn.begin().await?;
@@ -47,18 +62,8 @@ async fn verify(url: &str) -> TestResult {
         let mut nodes = vec![plan.pointer("/0/Plan").ok_or("missing root plan")?];
         let mut probes = 0;
         while let Some(node) = nodes.pop() {
-            if node["Relation Name"] == "projection_outbox"
-                && node["Actual Loops"].as_f64().is_some_and(|n| n > 0.0)
-                && node["Node Type"]
-                    .as_str()
-                    .is_some_and(|name| name.ends_with("Scan"))
-            {
-                if node["Node Type"] == "Seq Scan"
-                    || node["Actual Rows"].as_f64().is_some_and(|n| n > 1.0)
-                {
-                    return Err(format!("unexpected outbox scan {node}").into());
-                }
-                probes += 1;
+            if is_outbox_scan(node) {
+                probes += check_outbox_probe(node)?;
             }
             if let Some(children) = node["Plans"].as_array() {
                 nodes.extend(children);

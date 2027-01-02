@@ -1,4 +1,4 @@
-use inventory_assessment::snapshot::s05::ReferenceSection;
+use inventory_assessment::snapshot::s05::{ReferenceRelation, ReferenceSection};
 
 use super::*;
 
@@ -71,8 +71,7 @@ fn global_node_relationship_keeps_typed_source_target_and_edge_facts()
     let evidence_keys = ["cross-account-attachment"];
     let edge = ReferenceOutcome::resolved(
         source,
-        "attaches",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attaches", EdgeSource::ReviewedRule),
         target_reference,
         target,
         &evidence_keys,
@@ -117,8 +116,7 @@ fn ambiguous_resolution_is_retained_without_snapshot_target_membership()
     )?;
     let edge = ReferenceOutcome::ambiguous(
         endpoint("r1")?,
-        "references",
-        EdgeSource::InferredExact,
+        &ReferenceRelation::new("references", EdgeSource::InferredExact),
         target.clone(),
         &candidates,
         &evidence_keys,

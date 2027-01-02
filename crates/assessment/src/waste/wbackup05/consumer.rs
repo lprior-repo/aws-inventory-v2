@@ -13,7 +13,8 @@ use crate::report::redaction::ShareSafeReport;
 
 use super::{
     Assessment, BackupEvidence, CheckId, Classification, EvidenceUnavailable, PriceUnit,
-    ScopedMonthlyRate, assess, policy, priced_classification, priced_recommendation_for_amount,
+    PricedRecommendationRequest, ScopedMonthlyRate, assess, policy, priced_classification,
+    priced_recommendation_for_amount,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -239,20 +240,27 @@ fn references_match(
 pub(super) fn evidence_source_matches(
     check: CheckId,
     evidence: &BackupEvidence<'_>,
-    account: &str,
-    region: &str,
-    kind: &str,
-    id: &str,
+    resource: &inventory_core::inventory::ResourceKey,
     source: &[u8],
 ) -> bool {
     let Some(scope) = evidence.dependency_scope else {
         return false;
     };
-    let expected_scope = format!("aws/{account}/{region}");
+    let expected_scope = format!(
+        "aws/{}/{}",
+        resource.account.as_str(),
+        resource.region.as_str()
+    );
     if scope != expected_scope || source != expected_scope.as_bytes() {
         return false;
     }
-    references_match(check, evidence, scope, kind, id)
+    references_match(
+        check,
+        evidence,
+        scope,
+        resource.kind.as_str(),
+        resource.id.as_str(),
+    )
 }
 
 fn finding_matches(
@@ -302,10 +310,7 @@ fn finding_matches(
                 Some(_) => evidence_source_matches(
                     check,
                     evidence,
-                    resource.account.as_str(),
-                    resource.region.as_str(),
-                    resource.kind.as_str(),
-                    resource.id.as_str(),
+                    resource,
                     finding.finding().evidence_source(),
                 ),
             },
@@ -364,20 +369,40 @@ fn record_scoped_findings(rows: &[BackupBatchRow<'_, '_>]) -> Result<(), BackupC
         &inventory_core::inventory::Region,
     )> = None;
     for (check, finding, _, _, _, _) in rows {
-        let resource = finding.resource();
-        if *check == CheckId::OrphanedClusterSnapshot {
-            let scope = (&resource.account, &resource.region);
-            if orphan_scope.is_some_and(|previous| previous != scope) {
-                return Err(BackupConsumerError::MixedScope);
-            }
-            orphan_scope = Some(scope);
-        }
-        match findings.record(finding.finding())? {
-            DedupOutcome::Added | DedupOutcome::Replaced { .. } => {}
-            DedupOutcome::Duplicate { .. } => return Err(BackupConsumerError::DuplicateBinding),
-        }
+        track_orphan_scope(*check, finding, &mut orphan_scope)?;
+        record_finding(&mut findings, finding)?;
     }
     Ok(())
+}
+
+fn track_orphan_scope<'a>(
+    check: CheckId,
+    finding: &FindingView<'a>,
+    orphan_scope: &mut Option<(
+        &'a inventory_core::inventory::AccountId,
+        &'a inventory_core::inventory::Region,
+    )>,
+) -> Result<(), BackupConsumerError> {
+    if check != CheckId::OrphanedClusterSnapshot {
+        return Ok(());
+    }
+    let resource = finding.resource();
+    let scope = (&resource.account, &resource.region);
+    if orphan_scope.is_some_and(|previous| previous != scope) {
+        return Err(BackupConsumerError::MixedScope);
+    }
+    *orphan_scope = Some(scope);
+    Ok(())
+}
+
+fn record_finding(
+    findings: &mut FindingLog,
+    finding: &FindingView<'_>,
+) -> Result<(), BackupConsumerError> {
+    match findings.record(finding.finding())? {
+        DedupOutcome::Added | DedupOutcome::Replaced { .. } => Ok(()),
+        DedupOutcome::Duplicate { .. } => Err(BackupConsumerError::DuplicateBinding),
+    }
 }
 
 type BackupBatchRow<'data, 'price> = (
@@ -413,17 +438,14 @@ fn assess_batch_row<'data>(
             || !evidence_source_matches(
                 *check,
                 evidence,
-                resource.account.as_str(),
-                resource.region.as_str(),
-                resource.kind.as_str(),
-                resource.id.as_str(),
+                resource,
                 finding.finding().evidence_source(),
             ))
     {
         finding_result.outcome =
             Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown);
         finding_result.recovery_point_id = None;
-        finding_result.unpriced_reason = super::unpriced_reason(*check, finding_result.outcome);
+        finding_result.unpriced_reason = super::unpriced_reason(*check, &finding_result.outcome);
     }
     let outcome = finding_result.outcome;
 
@@ -433,12 +455,14 @@ fn assess_batch_row<'data>(
             .ok_or(BackupConsumerError::BoundExceeded)?;
         let mut amount = String::new();
         let recommendation = priced_recommendation_for_amount(
-            *check,
-            current_evidence,
-            *finding,
-            rate.currency,
-            BillingPeriod::Monthly,
-            amount_to_publish,
+            PricedRecommendationRequest {
+                check: *check,
+                evidence: current_evidence,
+                finding_view: *finding,
+                currency: rate.currency,
+                period: BillingPeriod::Monthly,
+                amount: amount_to_publish,
+            },
             &mut amount,
         )?
         .ok_or(BackupConsumerError::ProjectionBinding)?;

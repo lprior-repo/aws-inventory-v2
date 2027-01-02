@@ -9,7 +9,13 @@ use vstd::prelude::*;
         && lookback_days > 0 && lookback_days <= 106_751_991_167
         && observed_at_ms - started_at_ms >= lookback_days * 86_400_000),
 ))]
-#[cfg_attr(not(inventory_verus), allow(dead_code))]
+#[cfg_attr(
+    not(inventory_verus),
+    allow(
+        dead_code,
+        reason = "the interval predicate is exercised by proof configurations"
+    )
+)]
 #[expect(
     clippy::arithmetic_side_effects,
     reason = "started_at_ms and lookback_days are range-checked before the subtraction and multiplication"
@@ -157,7 +163,10 @@ pub proof fn overflow_iff_quotient_exceeds(stored_gib: i128, scaled: i128)
                 * 8192int + 381_469_726_563int)
                 / 762_939_453_125int,
 ))]
-#[allow(clippy::question_mark)]
+#[allow(
+    clippy::question_mark,
+    reason = "explicit matches keep each checked arithmetic step visible to the proof tools"
+)]
 pub(crate) fn monthly_cost(stored_gib: i128, scaled_usd_per_gigabyte_month: i128) -> Option<i128> {
     if stored_gib < 0 || scaled_usd_per_gigabyte_month < 0 {
         return None;
@@ -270,12 +279,13 @@ pub(crate) fn orphan_snapshot_gate_code(
     retention_unexpired: bool,
 ) -> u8 {
     if !absence_trusted || !ownership_known || !lock_known {
-        0
-    } else if active_owner {
-        1
-    } else if !lock_disabled || !protection_none || !retention_none || retention_unexpired {
-        2
-    } else {
-        3
+        return 0;
     }
+    if active_owner {
+        return 1;
+    }
+    if !lock_disabled || !protection_none || !retention_none || retention_unexpired {
+        return 2;
+    }
+    3
 }

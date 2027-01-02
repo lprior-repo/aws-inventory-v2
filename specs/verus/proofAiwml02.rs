@@ -557,11 +557,17 @@ proof fn candidate_equals_supplied_spend(e: MlEvidence)
     requires
         classify_spec(CheckId::UnusedProvisionedBedrockThroughput, e) == (
         Classification::Candidate {
-            lookback_spend_usd_micros: e.committed_spend_usd_micros.unwrap_or(0),
+            lookback_spend_usd_micros: match e.committed_spend_usd_micros {
+                Some(spend) => spend,
+                None => 0,
+            },
         }),
     ensures
         e.committed_spend_usd_micros.is_some(),
-        e.committed_spend_usd_micros.unwrap_or(0) > 0,
+        match e.committed_spend_usd_micros {
+            Some(spend) => spend > 0,
+            None => false,
+        },
         e.observed_usage_events == Some(0i128),
 {
     reveal_with_fuel(classify_spec, 1);

@@ -15,7 +15,7 @@ pub(super) fn binding<'a>(
     value_input: impl std::borrow::Borrow<ValueRef<'a>>,
 ) -> Result<BindingPlan, RuntimeCatalogError> {
     let value = value_input.borrow();
-    let fields = map(*value)?;
+    let fields = map(value)?;
     let path = metadata::id_path(metadata::list(fields, 1)?)?;
     let source_type = metadata::integer(fields, 2)?;
     let source = match source_type {

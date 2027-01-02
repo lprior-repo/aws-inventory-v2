@@ -79,7 +79,10 @@ impl TaskDefinitionFamily {
     }
 
     pub(crate) fn as_bytes(&self) -> &[u8] {
-        self.bytes.get(..usize::from(self.length)).unwrap_or(&[])
+        match self.bytes.get(..usize::from(self.length)) {
+            Some(bytes) => bytes,
+            None => &[],
+        }
     }
 }
 

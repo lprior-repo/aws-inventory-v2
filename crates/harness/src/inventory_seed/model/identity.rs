@@ -10,7 +10,7 @@ pub(in crate::inventory_seed) struct PreparedResource {
 }
 
 pub(super) fn resource(
-    operation: SeedOperation<'_>,
+    operation: &SeedOperation<'_>,
     step: &SeedStep,
 ) -> Result<Option<PreparedResource>, SeedError> {
     step.identity
@@ -18,7 +18,7 @@ pub(super) fn resource(
         .map(|source| {
             Ok(PreparedResource {
                 kind: Kind::parse(&step.kind)?,
-                identity: prepare(operation, source)?,
+                identity: prepare(*operation, source)?,
                 scope: step.scope,
                 expected_identity: step.expected_identity.clone(),
             })
@@ -59,7 +59,7 @@ pub(super) fn prepare(
             count,
         } => {
             let target = operation.operation.output()?;
-            let (resolved_list, element) = output::list_path(operation.service, target, list)?;
+            let (resolved_list, element) = output::list_path(&operation.service, target, list)?;
             Ok(PreparedIdentity::ResponseList {
                 list: resolved_list,
                 member: output::text_path(operation.service, element, member)?,
@@ -70,7 +70,7 @@ pub(super) fn prepare(
         super::super::SeedIdentity::Request {
             input_field,
             template,
-        } => request(operation, input_field, template.clone()),
+        } => request(&operation, input_field, template.clone()),
     }
 }
 
@@ -121,7 +121,7 @@ fn reject_unmodeled_token(service: &Service<'_>, target: Target) -> Result<(), S
 }
 
 fn request(
-    operation: SeedOperation<'_>,
+    operation: &SeedOperation<'_>,
     field: &FieldPath,
     template: Option<String>,
 ) -> Result<PreparedIdentity, SeedError> {

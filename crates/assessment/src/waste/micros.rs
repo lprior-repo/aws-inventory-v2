@@ -24,7 +24,10 @@ pub open spec fn truncated_micros_spec(raw: int) -> int {
 #[cfg_attr(flux, flux::sig(fn(raw: i128) -> i128[if raw >= 0 { raw / 10_000 } else { 0 - ((0 - (raw + 1)) / 10_000) - if ((0 - (raw + 1)) % 10_000 == 9_999) { 1 } else { 0 } }]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == truncated_micros_spec(raw as int)))]
-#[allow(clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "the negative-input transformation keeps every intermediate within i128 and the Flux and Verus specifications define the same truncation"
+)]
 pub(crate) fn truncated_micros(raw: i128) -> i128 {
     if raw < 0 {
         let magnitude_minus_one = 0 - (raw + 1);

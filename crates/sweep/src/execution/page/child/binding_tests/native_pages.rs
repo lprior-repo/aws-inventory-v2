@@ -18,11 +18,13 @@ async fn seed(
     let mut roots = Vec::new();
     for plan in catalog.plans() {
         draining::append_plan_work(
-            &account,
-            &home,
-            sweep,
+            &draining::RootScopeInput {
+                account: &account,
+                home: &home,
+                sweep,
+                regions: &[Region::Regional(home.clone())],
+            },
             plan,
-            &[Region::Regional(home.clone())],
             &mut roots,
         )?;
     }

@@ -1,8 +1,3 @@
-#![allow(
-    dead_code,
-    reason = "Integration targets import different subsets of this fixture"
-)]
-
 use inventory_assessment::snapshot::s01::{
     MAX_SECTION_BYTES, SectionCodec, SectionDirectory, SectionFrame, SectionKind,
 };
@@ -103,7 +98,10 @@ pub(crate) fn authority_with_blank_baseline(
 }
 
 fn census_baseline_sweep(generation: Option<u64>, sequence: u64) -> s06::SweepOutcome<'static> {
-    let inner_generation = generation.unwrap_or(7);
+    let inner_generation = match generation {
+        Some(generation) => generation,
+        None => 7,
+    };
     s06::SweepOutcome {
         sweep_id: BASELINE_SWEEP_ID,
         sequence,
@@ -117,13 +115,16 @@ fn census_baseline_sweep(generation: Option<u64>, sequence: u64) -> s06::SweepOu
 
 pub(crate) fn ensure_decode_survivable(authority: &mut AuthoritySnapshot<'_>) -> TestResult<()> {
     for scope in &mut authority.scopes {
-        let highest_other = scope
+        let highest_other = match scope
             .sweeps
             .iter()
             .filter(|sweep| sweep.sweep_id != BASELINE_SWEEP_ID)
             .map(|sweep| sweep.sequence)
             .max()
-            .unwrap_or(0);
+        {
+            Some(highest) => highest,
+            None => 0,
+        };
         let baseline = scope
             .sweeps
             .iter_mut()
@@ -136,20 +137,21 @@ pub(crate) fn ensure_decode_survivable(authority: &mut AuthoritySnapshot<'_>) ->
             }
             continue;
         }
-        let generation = scope
+        let generation = match scope
             .sweeps
             .iter()
             .map(|sweep| sweep.generation)
             .find(|generation| *generation != 0)
-            .unwrap_or(7);
-        let next_sequence = scope
-            .sweeps
-            .iter()
-            .map(|sweep| sweep.sequence)
-            .max()
-            .unwrap_or(0)
-            .checked_add(1)
-            .ok_or("authority sweep sequence overflow")?;
+        {
+            Some(generation) => generation,
+            None => 7,
+        };
+        let next_sequence = match scope.sweeps.iter().map(|sweep| sweep.sequence).max() {
+            Some(highest) => highest,
+            None => 0,
+        }
+        .checked_add(1)
+        .ok_or("authority sweep sequence overflow")?;
         if scope.sweeps.len() >= MAX_SCOPE_SWEEPS {
             return Err("authority sweep capacity exhausted".into());
         }

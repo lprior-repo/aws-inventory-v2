@@ -9,7 +9,8 @@ use crate::finance::bill::{
     BillCalculationStatus, BillError, BillEvidenceQualification, BillFile, reconcile_bill,
 };
 use crate::finance::cur_attribution::{
-    Attribution, AttributionError, AttributionReport, attribute_reconciliation,
+    AttributedContribution, Attribution, AttributionError, AttributionReport,
+    attribute_reconciliation,
 };
 use crate::finance::cur_line::CurParseError;
 use crate::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow, FieldState, RequiredField};
@@ -177,6 +178,42 @@ impl<'data> FinancialView<'data> {
         })
     }
 
+    fn add_contribution<'rows>(
+        buckets: &mut HashMap<FinancialTarget<'data>, AmountBucket>,
+        graph: &CanonicalGraph<'data>,
+        contribution: &AttributedContribution<'_, '_, 'data>,
+    ) -> Result<(), FinancialProjectionError<'rows>> {
+        let (target, attribution) = match contribution.attribution() {
+            Attribution::Matched(resource) => {
+                if !graph.nodes().contains(resource) {
+                    return Err(FinancialProjectionError::ResourceOutsideGraph(
+                        (*resource).clone(),
+                    ));
+                }
+                (
+                    FinancialTarget::Resource(resource),
+                    CurLineAttribution::Matched,
+                )
+            }
+            Attribution::Unresolved(_) => (
+                FinancialTarget::Unattributed,
+                CurLineAttribution::Unresolved,
+            ),
+        };
+        if !buckets.contains_key(&target) {
+            buckets
+                .try_reserve(1)
+                .map_err(|_| FinancialProjectionError::Allocation)?;
+        }
+        let bucket = buckets.entry(target).or_default();
+        bucket.add(
+            contribution.source_row_number(),
+            contribution.amount(),
+            attribution,
+        )?;
+        Ok(())
+    }
+
     fn from_report<'rows>(
         report: &AttributionReport<'_, '_, 'data>,
         graph: &CanonicalGraph<'data>,
@@ -184,34 +221,7 @@ impl<'data> FinancialView<'data> {
     ) -> Result<Self, FinancialProjectionError<'rows>> {
         let mut buckets: HashMap<FinancialTarget<'data>, AmountBucket> = HashMap::new();
         for contribution in report.contributions() {
-            let (target, attribution) = match contribution.attribution() {
-                Attribution::Matched(resource) => {
-                    if !graph.nodes().contains(resource) {
-                        return Err(FinancialProjectionError::ResourceOutsideGraph(
-                            (*resource).clone(),
-                        ));
-                    }
-                    (
-                        FinancialTarget::Resource(resource),
-                        CurLineAttribution::Matched,
-                    )
-                }
-                Attribution::Unresolved(_) => (
-                    FinancialTarget::Unattributed,
-                    CurLineAttribution::Unresolved,
-                ),
-            };
-            if !buckets.contains_key(&target) {
-                buckets
-                    .try_reserve(1)
-                    .map_err(|_| FinancialProjectionError::Allocation)?;
-            }
-            let bucket = buckets.entry(target).or_default();
-            bucket.add(
-                contribution.source_row_number(),
-                contribution.amount(),
-                attribution,
-            )?;
+            Self::add_contribution(&mut buckets, graph, contribution)?;
         }
 
         let mut nodes = crate::try_vec(buckets.len(), FinancialProjectionError::Allocation)?;
@@ -308,24 +318,27 @@ impl AmountBucket {
     }
 }
 
+pub struct ProjectionInput<'input, 'rows, 'data, 'scope, 'catalog, 'index> {
+    pub source_id: &'rows str,
+    pub rows: &'input [Cur2ExportRow<'data>],
+    pub catalog: &'input RuntimeCatalog<'catalog>,
+    pub graph: &'input CanonicalGraph<'data>,
+    pub index: &'input NeighborhoodAssessmentIndex<'index, 'data, 'scope>,
+    pub ownership: &'input OwnershipView<'data>,
+}
+
 #[derive(Debug, Default)]
 pub struct FinancialPublication<'data> {
     view: Option<FinancialView<'data>>,
 }
 
 impl<'data> FinancialPublication<'data> {
-    pub fn replace<'rows, 'scope>(
+    pub fn replace<'input, 'rows, 'scope, 'catalog, 'index>(
         &mut self,
-        source_id: &'rows str,
-        rows: &[Cur2ExportRow<'data>],
-        catalog: &RuntimeCatalog<'_>,
-        graph: &CanonicalGraph<'data>,
-        index: &NeighborhoodAssessmentIndex<'_, 'data, 'scope>,
-        ownership: &OwnershipView<'data>,
+        input: &ProjectionInput<'input, 'rows, 'data, 'scope, 'catalog, 'index>,
     ) -> Result<(), FinancialProjectionError<'rows>> {
         self.view = None;
-        let replacement = project_financial(source_id, rows, catalog, graph, index, ownership)?;
-        self.view = Some(replacement);
+        self.view = Some(project_financial(input)?);
         Ok(())
     }
 
@@ -335,24 +348,20 @@ impl<'data> FinancialPublication<'data> {
     }
 }
 
-pub fn project_financial<'rows, 'data, 'scope>(
-    source_id: &'rows str,
-    rows: &[Cur2ExportRow<'data>],
-    catalog: &RuntimeCatalog<'_>,
-    graph: &CanonicalGraph<'data>,
-    index: &NeighborhoodAssessmentIndex<'_, 'data, 'scope>,
-    ownership: &OwnershipView<'data>,
+pub fn project_financial<'input, 'rows, 'data, 'scope, 'catalog, 'index>(
+    input: &ProjectionInput<'input, 'rows, 'data, 'scope, 'catalog, 'index>,
 ) -> Result<FinancialView<'data>, FinancialProjectionError<'rows>> {
-    validate_ownership_binding(graph, ownership)?;
-    if rows.is_empty() {
-        return FinancialView::unavailable(graph, ownership);
+    validate_ownership_binding(input.graph, input.ownership)?;
+    if input.rows.is_empty() {
+        return FinancialView::unavailable(input.graph, input.ownership);
     }
-    let file = BillFile::ingest(source_id, rows).map_err(|error| map_bill_error(&error))?;
+    let file =
+        BillFile::ingest(input.source_id, input.rows).map_err(|error| map_bill_error(&error))?;
     let bill =
         reconcile_bill(std::slice::from_ref(&file)).map_err(|error| map_bill_error(&error))?;
-    let report = attribute_reconciliation(&bill, catalog, graph, index)
+    let report = attribute_reconciliation(&bill, input.catalog, input.graph, input.index)
         .map_err(FinancialProjectionError::Attribution)?;
-    FinancialView::from_report(&report, graph, ownership)
+    FinancialView::from_report(&report, input.graph, input.ownership)
 }
 
 fn validate_ownership_binding<'rows>(

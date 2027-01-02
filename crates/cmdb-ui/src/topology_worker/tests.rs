@@ -17,6 +17,67 @@ fn result<T>(pending: &Pending<T>) -> TestResult<Result<T, String>> {
     Ok(pending.receiver.recv_timeout(Duration::from_secs(10))?)
 }
 
+async fn wait_for_block(writer: &sqlx::PgPool) -> TestResult<bool> {
+    let waiting = "SELECT EXISTS(SELECT FROM pg_locks WHERE relation='inventory.resources'::regclass AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))";
+    for _ in 0..250 {
+        if sqlx::query_scalar::<_, bool>(waiting)
+            .fetch_one(writer)
+            .await?
+        {
+            return Ok(true);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Ok(false)
+}
+
+fn finish_cancel_cycle<T>(worker: &mut Worker, pending: &mut Pending<T>, stop: bool) -> TestResult {
+    if stop {
+        worker.stop();
+        assert!(matches!(
+            pending.receiver.recv_timeout(Duration::from_secs(2)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
+        return Ok(());
+    }
+    pending.invalidate();
+    assert!(matches!(result(pending)?, Err(message) if message.contains("cancelled")));
+    Ok(())
+}
+
+async fn cancel_cycle(
+    worker: &mut Worker,
+    writer: &sqlx::PgPool,
+    fixture: &Fixture,
+    stop: bool,
+) -> TestResult {
+    let mut tx = writer.begin().await?;
+    sqlx::query("LOCK TABLE inventory.resources IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    let mut pending = worker.impact(fixture.url(), root(), SignalToUI::default())?;
+    let blocked = wait_for_block(writer).await?;
+    assert!(blocked, "trace never reached the locked relation");
+    finish_cancel_cycle(worker, &mut pending, stop)?;
+    tx.rollback().await?;
+    let next = worker.path(fixture.url(), root(), root(), SignalToUI::default())?;
+    result(&next)??;
+    Ok(())
+}
+
+fn accept_pending(listener: &std::net::TcpListener) -> TestResult<std::net::TcpStream> {
+    for _ in 0..500 {
+        match listener.accept() {
+            Ok((socket, _)) => return Ok(socket),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err("no pending connection".into())
+}
+
 #[test]
 fn deployed_traces_require_a_complete_snapshot_and_keep_their_own_scope() -> TestResult {
     let mut worker = Worker::default();
@@ -115,7 +176,9 @@ fn topology_session_reuses_one_thread_and_refreshes_data_and_credentials() -> Te
             repeated.push(next_started.elapsed());
             assert_eq!(id, thread_id(&worker)?);
         }
-        eprintln!("one topology thread, first path {cold:?}, repeated paths {repeated:?}");
+        cmdb_ui::output::stderr(format_args!(
+            "one topology thread, first path {cold:?}, repeated paths {repeated:?}\n"
+        ));
         let writer = sqlx::PgPool::connect(fixture.url()).await?;
         sqlx::query("UPDATE inventory.metadata SET value='0' WHERE key='schema_version'")
             .execute(&writer)
@@ -161,37 +224,7 @@ fn topology_cancels_blocked_reads_and_shuts_down_without_waiting_for_sql() -> Te
         let mut worker = Worker::default();
         let writer = sqlx::PgPool::connect(fixture.url()).await?;
         for stop in [false, true] {
-            let mut tx = writer.begin().await?;
-            sqlx::query("LOCK TABLE inventory.resources IN ACCESS EXCLUSIVE MODE")
-                .execute(&mut *tx)
-                .await?;
-            let mut pending = worker.impact(fixture.url(), root(), SignalToUI::default())?;
-            let waiting = "SELECT EXISTS(SELECT FROM pg_locks WHERE relation='inventory.resources'::regclass AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))";
-            let mut blocked = false;
-            for _ in 0..250 {
-                if sqlx::query_scalar::<_, bool>(waiting)
-                    .fetch_one(&writer)
-                    .await?
-                {
-                    blocked = true;
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            assert!(blocked, "trace never reached the locked relation");
-            if stop {
-                worker.stop();
-                assert!(matches!(
-                    pending.receiver.recv_timeout(Duration::from_secs(2)),
-                    Err(mpsc::RecvTimeoutError::Disconnected)
-                ));
-            } else {
-                pending.invalidate();
-                assert!(matches!(result(&pending)?, Err(message) if message.contains("cancelled")));
-            }
-            tx.rollback().await?;
-            let next = worker.path(fixture.url(), root(), root(), SignalToUI::default())?;
-            result(&next)??;
+            cancel_cycle(&mut worker, &writer, &fixture, stop).await?;
         }
         worker.stop();
         writer.close().await;
@@ -238,20 +271,8 @@ fn changing_database_or_stopping_interrupts_a_blocked_connect() -> TestResult {
         let started = Instant::now();
         let request = worker.impact(&target, root(), SignalToUI::default())?;
         assert!(started.elapsed() < Duration::from_secs(2));
-        let mut connection = None;
-        for _ in 0..500 {
-            match listener.accept() {
-                Ok((socket, _)) => {
-                    connection = Some(socket);
-                    break;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(5));
-                }
-                Err(error) => return Err(error.into()),
-            }
-        }
-        blocked.push((request, connection.ok_or("no pending connection")?));
+        let connection = accept_pending(&listener)?;
+        blocked.push((request, connection));
     }
     let started = Instant::now();
     worker.stop();

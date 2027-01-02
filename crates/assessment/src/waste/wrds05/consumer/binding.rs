@@ -71,10 +71,10 @@ use vstd::prelude::*;
     ),
 ))]
 pub fn evidence_binding_matches(
-    expected_resource_digest: [u8; 32],
-    supplied_resource_digest: [u8; 32],
-    expected_evidence_reference: [u8; 32],
-    supplied_evidence_reference: [u8; 32],
+    expected_resource_digest: &[u8; 32],
+    supplied_resource_digest: &[u8; 32],
+    expected_evidence_reference: &[u8; 32],
+    supplied_evidence_reference: &[u8; 32],
 ) -> bool {
     expected_resource_digest[0] == supplied_resource_digest[0]
         && expected_resource_digest[1] == supplied_resource_digest[1]

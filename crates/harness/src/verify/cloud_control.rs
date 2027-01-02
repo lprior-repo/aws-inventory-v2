@@ -88,7 +88,17 @@ async fn check(
             |(item_reader, mut report), target| async move {
                 let seeded = inputs.seeded.contains(&target.kind)
                     || inputs.seeded.contains(&target.type_name);
-                let row = check_type(client, item_reader, target, rules, args, seeded).await?;
+                let row = check_type(
+                    item_reader,
+                    &CheckContext {
+                        client,
+                        target,
+                        rules,
+                        args,
+                        seeded,
+                    },
+                )
+                .await?;
                 if seeded {
                     report.unexplained_seeded = report
                         .unexplained_seeded
@@ -118,28 +128,43 @@ fn unmapped(kinds: &std::collections::BTreeSet<String>) -> Result<String, Harnes
     Ok(text)
 }
 
-async fn check_type(
-    client: &aws_sdk_cloudcontrol::Client,
-    reader: &mut Reader,
-    target: &Target,
-    rules: &[Rule<'_>],
-    args: &Args,
+struct CheckContext<'a, 'rules> {
+    client: &'a aws_sdk_cloudcontrol::Client,
+    target: &'a Target,
+    rules: &'a [Rule<'rules>],
+    args: &'a Args,
     seeded: bool,
+}
+
+async fn check_type(
+    reader: &mut Reader,
+    context: &CheckContext<'_, '_>,
 ) -> Result<Report, HarnessError> {
+    let target = context.target;
     let listed = if target.listable {
-        client::list(client, &target.type_name).await?
+        client::list(context.client, &target.type_name).await?
     } else {
         Listed::NotListable
     };
     let inner_listed = match listed {
         Listed::Identities(identities) => identities,
-        Listed::NotListable => return Ok(not_listable(&target.type_name, seeded)),
+        Listed::NotListable => {
+            return Ok(not_listable(&target.type_name, context.seeded));
+        }
     };
     let stored = reader
-        .identities(&target.kind, &args.region, args.account.as_deref())
+        .identities(
+            &target.kind,
+            &context.args.region,
+            context.args.account.as_deref(),
+        )
         .await?;
     if inner_listed.is_empty() && !stored.is_empty() {
-        return Ok(not_comparable(&target.type_name, stored.len(), seeded));
+        return Ok(not_comparable(
+            &target.type_name,
+            stored.len(),
+            context.seeded,
+        ));
     }
     let comparison = identities::compare(&inner_listed, &stored).map_err(|source| {
         CloudControlError::AmbiguousIdentity {
@@ -147,7 +172,7 @@ async fn check_type(
             source,
         }
     })?;
-    render(&target.type_name, &comparison, rules)
+    render(&target.type_name, &comparison, context.rules)
 }
 
 fn not_listable(type_name: &str, seeded: bool) -> Report {

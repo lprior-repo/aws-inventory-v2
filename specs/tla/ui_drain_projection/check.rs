@@ -3,6 +3,7 @@ use std::{
     env,
     error::Error,
     fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Output},
 };
@@ -50,7 +51,10 @@ struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("temporary proof cleanup failed: {error}");
+            let _diagnostic = writeln!(
+                io::stderr().lock(),
+                "temporary proof cleanup failed: {error}"
+            );
         }
     }
 }
@@ -164,7 +168,7 @@ fn tlc(work: &Path, dir: &Path, jar: &Path) -> Result<Rows> {
                 log.contains(&format!("Error: Invariant {failure} is violated.")),
                 &log,
             )?;
-            println!("TLC {label}: {failure}");
+            writeln!(io::stdout().lock(), "TLC {label}: {failure}")?;
         } else {
             check(
                 log.contains(
@@ -173,7 +177,10 @@ fn tlc(work: &Path, dir: &Path, jar: &Path) -> Result<Rows> {
                 &log,
             )?;
             good = Some(tlc_rows(&log)?);
-            println!("TLC: 18,525 generated, 12,350 distinct");
+            writeln!(
+                io::stdout().lock(),
+                "TLC: 18,525 generated, 12,350 distinct"
+            )?;
         }
     }
     good.ok_or_else(|| "missing good TLC control".into())
@@ -230,8 +237,16 @@ fn gate(work: &Path, root: &Path) -> Result<()> {
     }
     let file = work.join("receipt.csv");
     fs::write(&file, serialized)?;
-    println!("6,175 exact native/TLC receipts: {}", digest(work, &file)?);
-    println!("Native verified two exact production 64/65 boundary cases");
+    let mut output = io::stdout().lock();
+    writeln!(
+        output,
+        "6,175 exact native/TLC receipts: {}",
+        digest(work, &file)?
+    )?;
+    writeln!(
+        output,
+        "Native verified two exact production 64/65 boundary cases"
+    )?;
     for (label, before, after) in MUTANTS {
         let (stdout, stderr) = native(work, &replace_once(&source, before, after)?, 101)?;
         check(
@@ -244,7 +259,7 @@ fn gate(work: &Path, root: &Path) -> Result<()> {
                 "budget mutant did not reach the 64/65 boundary",
             )?;
         }
-        println!("Native {label}: expected receipt mismatch");
+        writeln!(output, "Native {label}: expected receipt mismatch")?;
     }
     Ok(())
 }

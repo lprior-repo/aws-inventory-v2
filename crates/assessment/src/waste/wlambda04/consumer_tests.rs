@@ -63,24 +63,24 @@ fn finding() -> Finding {
 pub(super) fn finding_for(check: CheckId) -> Finding {
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
         .expect("evidence context");
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1_000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1_000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })
     .expect("envelope");
-    Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        b"retry-fn",
-        b"lambda:telemetry",
-        EvidenceReference::from_bytes([2; 32]),
-        1,
+    Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: b"retry-fn",
+        evidence_source: b"lambda:telemetry",
+        evidence_reference: EvidenceReference::from_bytes([2; 32]),
+        period: 1,
         envelope,
-    )
+    })
     .expect("finding")
 }
 
@@ -946,110 +946,111 @@ fn duplicate_evidence_is_one_subject_check_publication() {
         );
 
         if check == CheckId::HighRetrySpend {
-            let mut conflicting = assessment.items()[0].input.clone();
-            conflicting.evidence.retry_gb_seconds = Some(100_000);
-            let conflict_orders = [
-                assess_lambda_bound(
-                    &view,
-                    &[assessment.items()[0].input.clone(), conflicting.clone()],
-                    LambdaPolicy::default_policy(),
-                    LambdaRates::resolved(1_000 * 10_000),
-                ),
-                assess_lambda_bound(
-                    &view,
-                    &[conflicting, assessment.items()[0].input.clone()],
-                    LambdaPolicy::default_policy(),
-                    LambdaRates::resolved(1_000 * 10_000),
-                ),
-            ];
-            assert_eq!(conflict_orders[0], conflict_orders[1]);
-            for conflict in &conflict_orders {
-                assert_eq!(conflict.priced_total_window_savings(), 0);
-                assert!(conflict.publication().is_empty());
-                assert_eq!(conflict.items().len(), 1);
-                assert_eq!(conflict.items()[0].input.resource, key);
-                assert_eq!(
-                    conflict.items()[0].classification,
-                    super::Classification::NotAssessed(
-                        super::NotAssessedReason::ConflictingDuplicate
-                    )
-                );
-            }
-
-            let mut lower_priced_duplicate = assessment.items()[0].input.clone();
-            lower_priced_duplicate.evidence.retry_gb_seconds = Some(9_999);
-            let mut zero_duplicate = assessment.items()[0].input.clone();
-            zero_duplicate.evidence.retry_gb_seconds = Some(0);
-            let zero_standalone = assess_lambda_bound(
-                &view,
-                &[zero_duplicate.clone()],
-                LambdaPolicy::default_policy(),
-                LambdaRates::resolved(1_000 * 10_000),
-            );
-            assert_eq!(zero_standalone.priced_total_window_savings(), 0);
-            assert!(zero_standalone.publication().is_empty());
-            assert_eq!(
-                zero_standalone.items()[0].classification,
-                super::Classification::BelowThreshold { window_cost: 0 }
-            );
-            let priced_conflict_orders = [
-                assess_lambda_bound(
-                    &view,
-                    &[
-                        assessment.items()[0].input.clone(),
-                        lower_priced_duplicate.clone(),
-                    ],
-                    LambdaPolicy::default_policy(),
-                    LambdaRates::resolved(1_000 * 10_000),
-                ),
-                assess_lambda_bound(
-                    &view,
-                    &[lower_priced_duplicate, assessment.items()[0].input.clone()],
-                    LambdaPolicy::default_policy(),
-                    LambdaRates::resolved(1_000 * 10_000),
-                ),
-            ];
-            assert_eq!(priced_conflict_orders[0], priced_conflict_orders[1]);
-            for conflict in &priced_conflict_orders {
-                assert_eq!(conflict.priced_total_window_savings(), 0);
-                assert!(conflict.publication().is_empty());
-                assert_eq!(conflict.items().len(), 1);
-                assert_eq!(conflict.items()[0].input.resource, key);
-                assert_eq!(
-                    conflict.items()[0].classification,
-                    super::Classification::NotAssessed(
-                        super::NotAssessedReason::ConflictingDuplicate
-                    )
-                );
-            }
-
-            let mut adverse_duplicate = assessment.items()[0].input.clone();
-            adverse_duplicate.evidence.retries_observed = None;
-            adverse_duplicate.evidence.retry_count = 0;
-            adverse_duplicate.evidence.retry_gb_seconds = None;
-            for other in [zero_duplicate, adverse_duplicate] {
-                let priced = assessment.items()[0].input.clone();
-                for rows in [[priced.clone(), other.clone()], [other, priced]] {
-                    let conflict = assess_lambda_bound(
-                        &view,
-                        &rows,
-                        LambdaPolicy::default_policy(),
-                        LambdaRates::resolved(1_000 * 10_000),
-                    );
-                    assert_eq!(conflict.priced_total_window_savings(), 0);
-                    assert!(conflict.publication().is_empty());
-                    assert_eq!(conflict.items().len(), 1);
-                    assert_eq!(conflict.items()[0].input.resource, key);
-                    assert_eq!(
-                        conflict.items()[0].classification,
-                        super::Classification::NotAssessed(
-                            super::NotAssessedReason::ConflictingDuplicate
-                        )
-                    );
-                }
-            }
+            assert_retry_duplicate_conflicts(&view, &key, &assessment);
         }
     }
+}
+
+fn assert_retry_duplicate_conflicts(
+    view: &AssessmentView<'_>,
+    key: &ResourceKey,
+    assessment: &LambdaAssessment,
+) {
+    let mut conflicting = assessment.items()[0].input.clone();
+    conflicting.evidence.retry_gb_seconds = Some(100_000);
+    let conflict_orders = [
+        assess_lambda_bound(
+            view,
+            &[assessment.items()[0].input.clone(), conflicting.clone()],
+            LambdaPolicy::default_policy(),
+            LambdaRates::resolved(1_000 * 10_000),
+        ),
+        assess_lambda_bound(
+            view,
+            &[conflicting, assessment.items()[0].input.clone()],
+            LambdaPolicy::default_policy(),
+            LambdaRates::resolved(1_000 * 10_000),
+        ),
+    ];
+    assert_eq!(conflict_orders[0], conflict_orders[1]);
+    for conflict in &conflict_orders {
+        assert_conflicting_duplicate(conflict, key);
+    }
+
+    let mut lower_priced_duplicate = assessment.items()[0].input.clone();
+    lower_priced_duplicate.evidence.retry_gb_seconds = Some(9_999);
+    let mut zero_duplicate = assessment.items()[0].input.clone();
+    zero_duplicate.evidence.retry_gb_seconds = Some(0);
+    let zero_standalone = assess_lambda_bound(
+        view,
+        &[zero_duplicate.clone()],
+        LambdaPolicy::default_policy(),
+        LambdaRates::resolved(1_000 * 10_000),
+    );
+    assert_eq!(zero_standalone.priced_total_window_savings(), 0);
+    assert!(zero_standalone.publication().is_empty());
+    assert_eq!(
+        zero_standalone.items()[0].classification,
+        super::Classification::BelowThreshold { window_cost: 0 }
+    );
+    let priced_conflict_orders = [
+        assess_lambda_bound(
+            view,
+            &[
+                assessment.items()[0].input.clone(),
+                lower_priced_duplicate.clone(),
+            ],
+            LambdaPolicy::default_policy(),
+            LambdaRates::resolved(1_000 * 10_000),
+        ),
+        assess_lambda_bound(
+            view,
+            &[lower_priced_duplicate, assessment.items()[0].input.clone()],
+            LambdaPolicy::default_policy(),
+            LambdaRates::resolved(1_000 * 10_000),
+        ),
+    ];
+    assert_eq!(priced_conflict_orders[0], priced_conflict_orders[1]);
+    for conflict in &priced_conflict_orders {
+        assert_conflicting_duplicate(conflict, key);
+    }
+
+    let mut adverse_duplicate = assessment.items()[0].input.clone();
+    adverse_duplicate.evidence.retries_observed = None;
+    adverse_duplicate.evidence.retry_count = 0;
+    adverse_duplicate.evidence.retry_gb_seconds = None;
+    for other in [zero_duplicate, adverse_duplicate] {
+        assert_adverse_duplicate_conflicts(view, key, assessment, other);
+    }
+}
+
+fn assert_adverse_duplicate_conflicts(
+    view: &AssessmentView<'_>,
+    key: &ResourceKey,
+    assessment: &LambdaAssessment,
+    other: LambdaInput,
+) {
+    let priced = assessment.items()[0].input.clone();
+    for rows in [[priced.clone(), other.clone()], [other, priced]] {
+        let conflict = assess_lambda_bound(
+            view,
+            &rows,
+            LambdaPolicy::default_policy(),
+            LambdaRates::resolved(1_000 * 10_000),
+        );
+        assert_conflicting_duplicate(&conflict, key);
+    }
+}
+
+fn assert_conflicting_duplicate(conflict: &LambdaAssessment, key: &ResourceKey) {
+    assert_eq!(conflict.priced_total_window_savings(), 0);
+    assert!(conflict.publication().is_empty());
+    assert_eq!(conflict.items().len(), 1);
+    assert_eq!(conflict.items()[0].input.resource, *key);
+    assert_eq!(
+        conflict.items()[0].classification,
+        super::Classification::NotAssessed(super::NotAssessedReason::ConflictingDuplicate)
+    );
 }
 
 #[test]

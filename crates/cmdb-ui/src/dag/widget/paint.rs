@@ -1,7 +1,9 @@
 use super::DagView;
 use super::edge_hit;
 use super::paint_style::{
-    ACCENT, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, edge_style, mix_rgb, rgb,
+    ACCENT, EdgeStyleContext, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, centered_opacity,
+    edge_style, edge_style_weights, halo_strength_for, mix_rgb, overview_threshold, rgb,
+    title_limit_for,
 };
 use super::{segment, text_fit};
 use crate::dag::graph::DagNode;
@@ -27,19 +29,11 @@ const FALLBACK_ACCENT: u32 = 0x8f98a8;
 const CANVAS: u32 = 0x071522;
 
 const MAX_LABELS: usize = 200;
-const MAX_OVERVIEW_NODES: usize = 320;
-const MAX_OVERVIEW_EDGES: usize = 400;
-const MEDIUM_OVERVIEW_NODES: usize = 150;
-const MEDIUM_OVERVIEW_EDGES: usize = 190;
-const SMALL_OVERVIEW_NODES: usize = 80;
-const SMALL_OVERVIEW_EDGES: usize = 100;
 pub(super) const SAME_TIER_BEND: f32 = 44.0;
 pub(super) const RELATIONSHIP_SAME_TIER_BEND: f32 = 180.0;
 const ARROW_GAP: f64 = 2.5;
 const LABEL_PAD_X: f64 = 8.0;
 const HALO_REACH: f32 = 18.0;
-const HALO_SELECTED: f32 = 0.9;
-const HALO_HOVER: f32 = 0.55;
 
 #[derive(Clone, Copy)]
 struct NodeGeometry {
@@ -71,8 +65,6 @@ fn grown_rect(geometry: &NodeGeometry, by: f64) -> Rect {
         ),
     }
 }
-
-const QUIET_EDGE_ALPHA: f32 = 0.25;
 
 const fn label_color(selected: bool, alpha: f32) -> Vec4f {
     if selected {
@@ -499,7 +491,10 @@ impl DagView {
         halo_strength_for(
             self.selection == Some(index),
             self.hover == Some(index),
-            self.marked.get(index).copied().unwrap_or(false),
+            match self.marked.get(index) {
+                Some(mark) => *mark,
+                None => false,
+            },
             as_f32(self.hover_fade.value),
         )
     }
@@ -858,7 +853,8 @@ impl DagView {
             self.draw_text.text_style.font_size = font;
             return false;
         }
-        let title_height = f64::from(u8::try_from(count).unwrap_or(1)) * title_line_height;
+        let title_count = u8::try_from(count).unwrap_or(1);
+        let title_height = f64::from(title_count) * title_line_height;
         let mut y = top_left.y + (room - title_height) * 0.5;
         let text_x = top_left.x + pad;
         for (line, fit) in lines.into_iter().flatten() {
@@ -940,85 +936,6 @@ mod tests {
         assert!(!viewport.contains(0.0, 100.0));
         assert!(viewport.contains(135.0, 50.0));
         assert!(curve.intersects(viewport));
-    }
-}
-
-fn overview_threshold(nodes: usize, edges: usize) -> Option<f32> {
-    match () {
-        _ if nodes >= MAX_OVERVIEW_NODES || edges >= MAX_OVERVIEW_EDGES => Some(1.15),
-        _ if nodes >= MEDIUM_OVERVIEW_NODES || edges >= MEDIUM_OVERVIEW_EDGES => Some(0.98),
-        _ if nodes >= SMALL_OVERVIEW_NODES && edges >= SMALL_OVERVIEW_EDGES => Some(0.84),
-        _ => None,
-    }
-}
-
-struct EdgeStyleContext {
-    alpha: f32,
-    style_width: f32,
-    glow: f32,
-    grid: bool,
-    quiet: bool,
-    emphasized: bool,
-    overview: bool,
-    chosen: bool,
-    centered: bool,
-}
-
-fn edge_style_weights(
-    ctx: EdgeStyleContext,
-    centered_style: impl FnOnce() -> (f32, f32),
-) -> (f32, f32) {
-    let EdgeStyleContext {
-        alpha,
-        style_width,
-        glow,
-        grid,
-        quiet,
-        emphasized,
-        overview,
-        chosen,
-        centered,
-    } = ctx;
-    match () {
-        _ if centered => centered_style(),
-        _ if grid && quiet => (alpha * 0.60, 1.3),
-        _ if grid && emphasized => (alpha, style_width + 1.0 + glow * 0.9),
-        _ if quiet => (alpha * QUIET_EDGE_ALPHA, 0.8),
-        _ if overview && !emphasized => (alpha * 0.42, 0.8),
-        _ if chosen => (alpha, style_width + 1.6 + glow * 0.9),
-        _ => (alpha, style_width + glow * 0.9),
-    }
-}
-
-fn centered_opacity(alpha: f32, active: bool, selected_edge: bool, accent_neighbor: bool) -> f32 {
-    match () {
-        _ if active => alpha,
-        _ if selected_edge => alpha * 0.35,
-        _ if accent_neighbor => alpha * 1.0,
-        _ => alpha * 0.82,
-    }
-}
-
-fn halo_strength_for(selected: bool, hovered: bool, marked: bool, fade: f32) -> f32 {
-    match () {
-        _ if selected => HALO_SELECTED,
-        _ if hovered => HALO_HOVER * fade,
-        _ if marked => HALO_HOVER,
-        _ => 0.0,
-    }
-}
-
-fn title_limit_for(
-    focused_kinds: bool,
-    detailed: bool,
-    room: f64,
-    title_line_height: f64,
-) -> usize {
-    match () {
-        _ if focused_kinds && room >= title_line_height * 2.0 => 2,
-        _ if detailed && room >= title_line_height * 3.0 => 3,
-        _ if detailed && room >= title_line_height * 2.0 => 2,
-        _ => 1,
     }
 }
 

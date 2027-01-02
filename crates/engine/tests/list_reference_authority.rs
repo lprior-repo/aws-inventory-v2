@@ -161,7 +161,8 @@ mod snapshot;
 use inventory_core::{
     catalog::runtime::{RelationTargetMode, RuntimeCatalog},
     inventory::{
-        Edge, EdgeSource, Observation, ReferenceTarget, Relation, ResourceId, UnresolvedReference,
+        Edge, EdgeSource, Observation, ReferenceTarget, ReferenceTargetInput, Relation, ResourceId,
+        UnresolvedReference,
     },
     record::{Exclusions, FieldId, Key, Record, Value},
 };
@@ -202,14 +203,14 @@ fn reference(value: &str, mode: RelationTargetMode) -> TestResult<UnresolvedRefe
         from: resource("source")?,
         relation: Relation::parse("references")?,
         source: EdgeSource::ReviewedRule,
-        target: ReferenceTarget::typed(
-            key.account,
-            key.region,
-            key.kind,
+        target: ReferenceTarget::typed(ReferenceTargetInput {
+            account: key.account,
+            region: key.region,
+            kind: key.kind,
             path,
-            ResourceId::parse(value)?,
+            value: ResourceId::parse(value)?,
             mode,
-        )?,
+        })?,
     })
 }
 

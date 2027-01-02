@@ -223,7 +223,10 @@ impl BinaryDecimal {
 
     fn from_integer(mut coefficient: u64, mut power: u32) -> Option<Self> {
         let mut scale = 0_i64;
-        while power > 0 && coefficient.is_multiple_of(5) {
+        while power > 0 {
+            if !coefficient.is_multiple_of(5) {
+                break;
+            }
             coefficient = coefficient.checked_div(5)?;
             power = power.checked_sub(1)?;
             scale = scale.checked_add(1)?;

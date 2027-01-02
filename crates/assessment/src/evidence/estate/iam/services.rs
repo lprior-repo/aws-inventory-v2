@@ -8,6 +8,15 @@ const SNAPSHOT: &str = "AWS::RDS::DBSnapshot";
 const KMS_KEY: &str = "AWS::KMS::Key";
 const KMS_ALIAS: &str = "AWS::KMS::Alias";
 
+type Records<'a, 'c> = BTreeMap<Key<'a>, Option<Fields<'a, 'c>>>;
+type Names<'a> = BTreeMap<(&'a str, &'a str, &'a str), Option<Key<'a>>>;
+
+struct Context<'r, 'a, 'c> {
+    records: &'r Records<'a, 'c>,
+    groups: Names<'a>,
+    keys: Names<'a>,
+}
+
 pub(super) fn relevant(kind: &str) -> bool {
     matches!(kind, ALARM | TOPIC | GROUP | SNAPSHOT | KMS_KEY | KMS_ALIAS)
 }
@@ -102,7 +111,10 @@ fn actions<'a>(key: &Key<'a>, fields: &Fields<'a, '_>, name: &str) -> Option<BTr
         return None;
     }
     let mut topics = BTreeSet::new();
-    for value in values.iter().ok()? {
+    let Ok(value_iter) = values.try_iter() else {
+        return None;
+    };
+    for value in value_iter {
         let ValueRef::Text(target) = value.ok()? else {
             return None;
         };
@@ -111,111 +123,167 @@ fn actions<'a>(key: &Key<'a>, fields: &Fields<'a, '_>, name: &str) -> Option<BTr
     Some(topics)
 }
 
-pub(super) fn append<'a>(
-    records: &BTreeMap<Key<'a>, Option<Fields<'a, '_>>>,
-    edges: &mut Vec<GraphEdge>,
-) {
-    let mut groups = BTreeMap::new();
-    let mut keys = BTreeMap::new();
-    for (key, value) in records {
-        let Some(fields) = value else {
-            continue;
-        };
-        let [account, region, kind, _] = *key;
-        let (index, name) = match kind {
-            GROUP => (&mut groups, log_group(key, fields)),
-            KMS_KEY => (&mut keys, kms_key(key, fields)),
-            _ => continue,
-        };
-        if let Some(present_name) = name {
-            index
-                .entry((account, region, present_name))
-                .and_modify(|k| *k = None)
-                .or_insert(Some(*key));
-        }
+fn insert_name<'a>(index: &mut Names<'a>, key: &Key<'a>, name: Option<&'a str>) {
+    let [account, region, _, _] = *key;
+    if let Some(present_name) = name {
+        index
+            .entry((account, region, present_name))
+            .and_modify(|k| *k = None)
+            .or_insert(Some(*key));
     }
+}
+
+fn index_names<'a>(records: &Records<'a, '_>, groups: &mut Names<'a>, keys: &mut Names<'a>) {
     for (key, value) in records {
         let Some(fields) = value else {
             continue;
         };
-        let [account, region, kind, id] = *key;
-        match kind {
-            ALARM => {
-                for (field, label, source) in [
-                    ("AlarmActions", "ALARM_ACTION", "record:AlarmActions[]"),
-                    ("OKActions", "OK_ACTION", "record:OKActions[]"),
-                    (
-                        "InsufficientDataActions",
-                        "INSUFFICIENT_DATA_ACTION",
-                        "record:InsufficientDataActions[]",
-                    ),
-                ] {
-                    let Some(targets) = actions(key, fields, field) else {
-                        continue;
-                    };
-                    for target in targets {
-                        let topic = [account, region, TOPIC, target];
-                        if let Some(Some(row)) = records.get(&topic)
-                            && valid_topic(&topic, row).is_some()
-                        {
-                            edges.push(edge(key, &topic, label, source));
-                        }
-                    }
-                }
-            }
-            FUNCTION => {
-                if let Some(group) = fields
-                    .child("LoggingConfig")
-                    .and_then(|f| f.text("LogGroup"))
-                    && let Some(&Some(target)) = groups.get(&(account, region, group))
-                    && fields.text("FunctionArn") == Some(id)
-                    && let Some(name) =
-                        resource(*key, "lambda").and_then(|r| r.strip_prefix("function:"))
-                    && !name.is_empty()
-                    && !name.contains(':')
-                    && fields.matches_optional_text("FunctionName", name)
-                {
-                    edges.push(edge(
-                        key,
-                        &target,
-                        "LOGS_TO",
-                        "record:LoggingConfig.LogGroup",
-                    ));
-                }
-            }
-            FLOW_LOG => {
-                if fields.text("FlowLogId") == Some(id)
-                    && fields.text("LogDestinationType") == Some("cloud-watch-logs")
-                    && let Some(destination) = fields.text("LogDestination")
-                    && let Some(group) = fields.text("LogGroupName")
-                    && let Some(&Some(target)) = groups.get(&(account, region, group))
-                    && target[3] == destination
-                {
-                    edges.push(edge(key, &target, "LOGS_TO", "record:LogDestination"));
-                }
-            }
-            KMS_ALIAS => {
-                if let Some(alias) = resource(*key, "kms")
-                    && alias.starts_with("alias/")
-                    && fields.text("AliasArn") == Some(id)
-                    && fields.text("AliasName") == Some(alias)
-                    && let Some(target_id) = fields.text("TargetKeyId")
-                    && let Some(&Some(target)) = keys.get(&(account, region, target_id))
-                {
-                    edges.push(edge(key, &target, "ALIAS_OF", "record:TargetKeyId"));
-                }
-            }
-            GROUP | TOPIC | SNAPSHOT => {
-                if let Some((target_id, source)) = encrypted_by(key, fields)
-                    && let Some(Some(row)) = records.get(&[account, region, KMS_KEY, target_id])
-                {
-                    let target = [account, region, KMS_KEY, target_id];
-                    if kms_key(&target, row).is_some() {
-                        edges.push(edge(key, &target, "ENCRYPTED_BY", source));
-                    }
-                }
-            }
+        match key[2] {
+            GROUP => insert_name(groups, key, log_group(key, fields)),
+            KMS_KEY => insert_name(keys, key, kms_key(key, fields)),
             _ => {}
         }
+    }
+}
+
+fn alarm_edges<'a>(
+    records: &Records<'a, '_>,
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, region, _, _] = *key;
+    for (field, label, source) in [
+        ("AlarmActions", "ALARM_ACTION", "record:AlarmActions[]"),
+        ("OKActions", "OK_ACTION", "record:OKActions[]"),
+        (
+            "InsufficientDataActions",
+            "INSUFFICIENT_DATA_ACTION",
+            "record:InsufficientDataActions[]",
+        ),
+    ] {
+        let Some(targets) = actions(key, fields, field) else {
+            continue;
+        };
+        for target in targets {
+            let topic = [account, region, TOPIC, target];
+            if let Some(Some(row)) = records.get(&topic)
+                && valid_topic(&topic, row).is_some()
+            {
+                edges.push(edge(key, &topic, label, source));
+            }
+        }
+    }
+}
+
+fn function_edges<'a>(
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    groups: &Names<'a>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, region, _, id] = *key;
+    if let Some(group) = fields
+        .child("LoggingConfig")
+        .and_then(|f| f.text("LogGroup"))
+        && let Some(&Some(target)) = groups.get(&(account, region, group))
+        && fields.text("FunctionArn") == Some(id)
+        && let Some(name) = resource(*key, "lambda").and_then(|r| r.strip_prefix("function:"))
+        && !name.is_empty()
+        && !name.contains(':')
+        && fields.matches_optional_text("FunctionName", name)
+    {
+        edges.push(edge(
+            key,
+            &target,
+            "LOGS_TO",
+            "record:LoggingConfig.LogGroup",
+        ));
+    }
+}
+
+fn flow_log_edges<'a>(
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    groups: &Names<'a>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, region, _, id] = *key;
+    if fields.text("FlowLogId") == Some(id)
+        && fields.text("LogDestinationType") == Some("cloud-watch-logs")
+        && let Some(destination) = fields.text("LogDestination")
+        && let Some(group) = fields.text("LogGroupName")
+        && let Some(&Some(target)) = groups.get(&(account, region, group))
+        && target[3] == destination
+    {
+        edges.push(edge(key, &target, "LOGS_TO", "record:LogDestination"));
+    }
+}
+
+fn alias_edges<'a>(
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    keys: &Names<'a>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, region, _, id] = *key;
+    if let Some(alias) = resource(*key, "kms")
+        && alias.starts_with("alias/")
+        && fields.text("AliasArn") == Some(id)
+        && fields.text("AliasName") == Some(alias)
+        && let Some(target_id) = fields.text("TargetKeyId")
+        && let Some(&Some(target)) = keys.get(&(account, region, target_id))
+    {
+        edges.push(edge(key, &target, "ALIAS_OF", "record:TargetKeyId"));
+    }
+}
+
+fn encryption_edges<'a>(
+    records: &Records<'a, '_>,
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, region, _, _] = *key;
+    if let Some((target_id, source)) = encrypted_by(key, fields)
+        && let Some(Some(row)) = records.get(&[account, region, KMS_KEY, target_id])
+    {
+        let target = [account, region, KMS_KEY, target_id];
+        if kms_key(&target, row).is_some() {
+            edges.push(edge(key, &target, "ENCRYPTED_BY", source));
+        }
+    }
+}
+
+fn append_record_edges<'a>(
+    context: &Context<'_, 'a, '_>,
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    match key[2] {
+        ALARM => alarm_edges(context.records, key, fields, edges),
+        FUNCTION => function_edges(key, fields, &context.groups, edges),
+        FLOW_LOG => flow_log_edges(key, fields, &context.groups, edges),
+        KMS_ALIAS => alias_edges(key, fields, &context.keys, edges),
+        GROUP | TOPIC | SNAPSHOT => encryption_edges(context.records, key, fields, edges),
+        _ => {}
+    }
+}
+
+pub(super) fn append<'a>(records: &Records<'a, '_>, edges: &mut Vec<GraphEdge>) {
+    let mut groups = BTreeMap::new();
+    let mut keys = BTreeMap::new();
+    index_names(records, &mut groups, &mut keys);
+    let context = Context {
+        records,
+        groups,
+        keys,
+    };
+    for (key, value) in records {
+        let Some(fields) = value else {
+            continue;
+        };
+        append_record_edges(&context, key, fields, edges);
     }
 }

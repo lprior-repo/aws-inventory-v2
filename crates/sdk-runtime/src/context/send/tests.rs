@@ -6,7 +6,7 @@ use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 use aws_types::region::Region;
 use bytes::Bytes;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{SdkErrorKind, SdkServiceError};
@@ -51,22 +51,7 @@ async fn server() -> TestResult<SocketAddr> {
             tokio::spawn(async move {
                 let mut pending = Vec::new();
                 let mut chunk = [0_u8; 4096];
-                loop {
-                    let end = loop {
-                        if let Some(start) = pending
-                            .windows(HEAD_END.len())
-                            .position(|window| window == HEAD_END)
-                        {
-                            break start.saturating_add(HEAD_END.len());
-                        }
-                        match socket.read(&mut chunk).await {
-                            Ok(0) | Err(_) => return,
-                            Ok(read) => match chunk.get(..read) {
-                                Some(bytes) => pending.extend_from_slice(bytes),
-                                None => return,
-                            },
-                        }
-                    };
+                while let Some(end) = read_head(&mut socket, &mut chunk, &mut pending).await {
                     let head: Vec<u8> = pending.drain(..end).collect();
                     let Some(body) = reply(&head) else {
                         tokio::time::sleep(Duration::from_secs(30)).await;
@@ -80,6 +65,43 @@ async fn server() -> TestResult<SocketAddr> {
         }
     });
     Ok(address)
+}
+
+fn head_end(pending: &[u8]) -> Option<usize> {
+    pending
+        .windows(HEAD_END.len())
+        .position(|window| window == HEAD_END)
+        .map(|start| start.saturating_add(HEAD_END.len()))
+}
+
+async fn read_head(
+    socket: &mut TcpStream,
+    chunk: &mut [u8; 4096],
+    pending: &mut Vec<u8>,
+) -> Option<usize> {
+    let mut end = head_end(pending);
+    while let None = end {
+        read_more(socket, chunk, pending).await.ok()?;
+        end = head_end(pending);
+    }
+    end
+}
+
+async fn read_more(
+    socket: &mut TcpStream,
+    chunk: &mut [u8; 4096],
+    pending: &mut Vec<u8>,
+) -> TestResult<()> {
+    match socket.read(chunk).await {
+        Ok(0) | Err(_) => Err("connection closed".into()),
+        Ok(read) => match chunk.get(..read) {
+            Some(bytes) => {
+                pending.extend_from_slice(bytes);
+                Ok(())
+            }
+            None => Err("read beyond buffer".into()),
+        },
+    }
 }
 
 async fn context(

@@ -23,7 +23,9 @@ use inventory_assessment::maps::graph::{
 use inventory_assessment::maps::pdf::{
     MAX_MAP_PDF_BYTES, MAX_MAP_PDF_LINES, PdfError, PdfLimits, PdfPublication, render_pdf,
 };
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
 use sha2::Digest;
@@ -52,23 +54,25 @@ fn key(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
 
 fn finding(source: &[u8], period: u64) -> Result<Finding, Box<dyn Error>> {
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        period.saturating_add(1),
-        1000,
-        AmountBasis::KnownZero,
-    )?;
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: period.saturating_add(1),
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::KnownZero,
+    })?;
     let reference = EvidenceReference::from_bytes(sha2::Sha256::digest(b"snapshot").into());
     Ok(Finding::new(
-        b"map.graph",
-        b"v1",
-        b"i-12345678",
-        source,
-        reference,
-        period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"map.graph",
+            rule_version: b"v1",
+            subject_key: b"i-12345678",
+            evidence_source: source,
+            evidence_reference: reference,
+            period,
+            envelope,
+        },
     )?)
 }
 
@@ -534,9 +538,7 @@ fn evidence_rows_remain_distinct_from_topology_across_periods() -> Result<(), Bo
         "i-87654321",
     )?;
     let target = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::Instance",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::Instance"),
         RelationTargetMode::CanonicalId,
         &[],
         "i-87654321",
@@ -544,8 +546,7 @@ fn evidence_rows_remain_distinct_from_topology_across_periods() -> Result<(), Bo
     )?;
     let edges = [ReferenceOutcome::resolved(
         from,
-        "attaches",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attaches", EdgeSource::Model),
         target,
         to,
         &["edge-evidence"],

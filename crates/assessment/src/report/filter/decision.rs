@@ -138,14 +138,11 @@ pub(crate) fn invalid_selector_dimension(
     region_valid: bool,
     service_valid: bool,
 ) -> u8 {
-    if !account_valid {
-        0u8
-    } else if !region_valid {
-        1u8
-    } else if !service_valid {
-        2u8
-    } else {
-        3u8
+    match (account_valid, region_valid, service_valid) {
+        (false, ..) => 0u8,
+        (_, false, ..) => 1u8,
+        (_, _, false) => 2u8,
+        _ => 3u8,
     }
 }
 

@@ -5,8 +5,8 @@ use crate::support::{
 };
 use inventory_assessment::snapshot::s01::{DirectoryError, SectionDirectory, SectionKind};
 use inventory_assessment::snapshot::s05::{
-    CodecError, EndpointEvidence, Reference, ReferenceOutcome, ReferenceSection, Resolution,
-    ResolutionStatus,
+    CodecError, EndpointEvidence, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+    ReferenceSection, Resolution, ResolutionStatus,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::EdgeSource;
@@ -35,9 +35,7 @@ fn corrupt_endpoint_decoding_rejects_after_valid_success() -> Result<(), Box<dyn
     assert_eq!(ReferenceOutcome::decode(&bytes)?, valid);
 
     let canonical_target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::CanonicalId,
         &[],
         "i-target",
@@ -60,12 +58,10 @@ fn corrupt_endpoint_decoding_rejects_after_valid_success() -> Result<(), Box<dyn
     let evidence = records.evidence(&entries)?;
     let canonical = ReferenceOutcome::resolved_with_evidence(
         from,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         canonical_target,
         endpoint("i-target")?,
-        &evidence,
-        &["evidence-a", "evidence-b"],
+        &(&evidence, &["evidence-a", "evidence-b"]),
     )?;
     let canonical_bytes = canonical.encode_to_vec()?;
     let canonical_unverified = ReferenceOutcome::decode(&canonical_bytes)?;
@@ -155,12 +151,10 @@ fn corrupt_ambiguous_candidates_and_evidence_fail_closed() -> Result<(), Box<dyn
     let evidence = records.evidence(&entries)?;
     let ambiguous = ReferenceOutcome::ambiguous_with_evidence(
         from,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         selector,
         &[endpoint("i-a")?, endpoint("i-b")?],
-        &evidence,
-        &["evidence-a", "evidence-b"],
+        &(&evidence, &["evidence-a", "evidence-b"]),
     )?;
     let ambiguous_bytes = ambiguous.encode_to_vec()?;
     let decoded_ambiguous = ReferenceOutcome::decode(&ambiguous_bytes)?;
@@ -197,8 +191,7 @@ fn corrupt_ambiguous_candidates_and_evidence_fail_closed() -> Result<(), Box<dyn
     assert_eq!(consume(&unobserved_candidate), Err(CodecError::Resolution));
     let false_unique = ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         reference()?,
         endpoint("i-a")?,
         &["evidence-a", "evidence-b"],
@@ -272,8 +265,7 @@ fn corrupt_unresolved_and_section_entries_fail_after_success()
 -> Result<(), Box<dyn std::error::Error>> {
     let unresolved = ReferenceOutcome::unresolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::InferredExact,
+        &ReferenceRelation::new("attached-to", EdgeSource::InferredExact),
         reference()?,
         &["evidence-a"],
     )?;
@@ -324,12 +316,10 @@ fn corrupt_unresolved_and_section_entries_fail_after_success()
     let evidence = records.evidence(&entries)?;
     let resolved = ReferenceOutcome::resolved_with_evidence(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference()?,
         endpoint("i-target")?,
-        &evidence,
-        &["evidence-a", "evidence-b"],
+        &(&evidence, &["evidence-a", "evidence-b"]),
     )?;
     let section = ReferenceSection::new(vec![resolved.clone(), resolved])?;
     let section_bytes = section.encode_to_vec()?;
@@ -408,12 +398,10 @@ fn stale_records_with_rebuilt_directory_fail_closed_then_reload_current_records(
     let evidence = records.evidence(&entries)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference()?,
         endpoint("i-target")?,
-        &evidence,
-        &["evidence-a", "evidence-b"],
+        &(&evidence, &["evidence-a", "evidence-b"]),
     )?;
     let section = ReferenceSection::new(vec![outcome.clone(), outcome])?;
     let edge_bytes = section.encode_to_vec()?;
@@ -522,12 +510,10 @@ fn incomplete_snapshot_coverage_is_denied_before_valid_reload()
     let evidence = records.evidence(&entries)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference()?,
         endpoint("i-target")?,
-        &evidence,
-        &["evidence-a", "evidence-b"],
+        &(&evidence, &["evidence-a", "evidence-b"]),
     )?;
     let section = ReferenceSection::new(vec![outcome.clone(), outcome])?;
     let edge_bytes = section.encode_to_vec()?;

@@ -198,15 +198,15 @@ mod ordering {
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(row => ensures row == (DatedTier { tier, starts_on, index, rank: 0 })))]
+    #[cfg_attr(inventory_verus, verus_spec(row => ensures row == (DatedTier { tier: *tier, starts_on: *starts_on, index, rank: 0 })))]
     pub(super) fn input_row(
-        tier: TierRange,
-        starts_on: PriceInstant,
+        tier: &TierRange,
+        starts_on: &PriceInstant,
         index: Option<usize>,
     ) -> DatedTier {
         DatedTier {
-            tier,
-            starts_on,
+            tier: *tier,
+            starts_on: *starts_on,
             index,
             rank: 0,
         }
@@ -222,8 +222,8 @@ mod ordering {
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == range_valid(tier)))]
-    fn valid_tier(tier: TierRange) -> bool {
+    #[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == range_valid(*tier)))]
+    fn valid_tier(tier: &TierRange) -> bool {
         match tier.end {
             Some(end) => tier.begin >= 0 && end >= 0 && end > tier.begin,
             None => tier.begin >= 0,
@@ -242,17 +242,24 @@ mod ordering {
         },
     ))]
     pub(super) fn admit_singleton(
-        row: DatedTier,
+        row: &DatedTier,
         rates: &[IndexedRate],
         claimed: &mut [bool],
         indexed: bool,
         base: usize,
     ) -> bool {
-        if !valid_tier(row.tier) {
+        if !valid_tier(&row.tier) {
             return false;
         }
         !indexed
             || claim_index(rebase_index(row.index, base), row.starts_on, rates, claimed).is_some()
+    }
+
+    #[derive(Clone, Copy)]
+    pub(super) struct AdmissionContext<'a> {
+        pub(super) begins: &'a [i128],
+        pub(super) indexed: bool,
+        pub(super) base: usize,
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
@@ -262,10 +269,10 @@ mod ordering {
             let original = *old(row);
             let row = *final(row);
             let k = row.index.unwrap();
-            &&& same_input_row(original, row, base)
-            &&& row.rank < begins.len() && begins@[row.rank as int] == row.tier.begin && range_valid(row.tier)
+            &&& same_input_row(original, row, admission.base)
+            &&& row.rank < admission.begins.len() && admission.begins@[row.rank as int] == row.tier.begin && range_valid(row.tier)
             &&& key.unwrap() == date(row) && key.unwrap() == date(original)
-            &&& indexed ==> (row.index.is_some() && k < rates.len() && k < old(claimed)@.len()
+            &&& admission.indexed ==> (row.index.is_some() && k < rates.len() && k < old(claimed)@.len()
                 && !old(claimed)@[k as int]
                 && final(claimed)@ == old(claimed)@.update(k as int, true)
                 && start_at(rates@, k) == row.starts_on && end_at(rates@, k).is_none())
@@ -273,18 +280,16 @@ mod ordering {
     ))]
     fn admit_row(
         row: &mut DatedTier,
-        begins: &[i128],
         rates: &[IndexedRate],
         claimed: &mut [bool],
-        indexed: bool,
-        base: usize,
+        admission: AdmissionContext<'_>,
     ) -> Option<i128> {
-        row.rank = tier_rank(begins, row.tier.begin)?;
-        row.index = rebase_index(row.index, base);
-        if !valid_tier(row.tier) {
+        row.rank = tier_rank(admission.begins, row.tier.begin)?;
+        row.index = rebase_index(row.index, admission.base);
+        if !valid_tier(&row.tier) {
             return None;
         }
-        if indexed {
+        if admission.indexed {
             row.starts_on = claim_index(row.index, row.starts_on, rates, claimed)?;
         }
         Some(i128::from(date_key(row.starts_on)))
@@ -357,20 +362,18 @@ mod ordering {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(valid => ensures
         final(group)@.len() == old(group)@.len(),
-        valid ==> preserves_input_rows(old(group)@, final(group)@, base),
-        valid ==> prepared_prefix(final(group)@, begins@, rates@, final(claimed)@, indexed, final(group)@.len() as int),
-        valid && indexed ==> claims_extend(old(claimed)@, final(claimed)@),
-        valid && indexed ==> new_claims_have_rows(old(claimed)@, final(claimed)@, final(group)@, final(group)@.len() as int),
-        valid && indexed ==> forall|i: int| 0 <= i < final(group)@.len()
+        valid ==> preserves_input_rows(old(group)@, final(group)@, admission.base),
+        valid ==> prepared_prefix(final(group)@, admission.begins@, rates@, final(claimed)@, admission.indexed, final(group)@.len() as int),
+        valid && admission.indexed ==> claims_extend(old(claimed)@, final(claimed)@),
+        valid && admission.indexed ==> new_claims_have_rows(old(claimed)@, final(claimed)@, final(group)@, final(group)@.len() as int),
+        valid && admission.indexed ==> forall|i: int| 0 <= i < final(group)@.len()
             ==> !old(claimed)@[(#[trigger] final(group)@[i]).index.unwrap() as int],
     ))]
     fn admit_rows(
         group: &mut [DatedTier],
-        begins: &[i128],
         rates: &[IndexedRate],
         claimed: &mut [bool],
-        indexed: bool,
-        base: usize,
+        admission: AdmissionContext<'_>,
     ) -> bool {
         let len = group.len();
         #[cfg(inventory_verus)]
@@ -386,19 +389,19 @@ mod ordering {
                 group@.len() == input_rows@.len(),
             invariant_except_break
                 next > 0 ==> prior == date(group@[next as int - 1]),
-                forall|i: int| 0 <= i < next ==> same_input_row(input_rows@[i], #[trigger] group@[i], base),
+                forall|i: int| 0 <= i < next ==> same_input_row(input_rows@[i], #[trigger] group@[i], admission.base),
                 forall|i: int| next <= i < len ==> (#[trigger] group@[i]) == input_rows@[i],
-                prepared_prefix(group@, begins@, rates@, claimed@, indexed, next as int),
-                indexed ==> claims_extend(input_claims@, claimed@),
-                indexed ==> new_claims_have_rows(input_claims@, claimed@, group@, next as int),
-                indexed ==> forall|i: int| 0 <= i < next
+                prepared_prefix(group@, admission.begins@, rates@, claimed@, admission.indexed, next as int),
+                admission.indexed ==> claims_extend(input_claims@, claimed@),
+                admission.indexed ==> new_claims_have_rows(input_claims@, claimed@, group@, next as int),
+                admission.indexed ==> forall|i: int| 0 <= i < next
                     ==> !input_claims@[(#[trigger] group@[i]).index.unwrap() as int],
             ensures
-                next == len ==> preserves_input_rows(input_rows@, group@, base),
-                next == len ==> prepared_prefix(group@, begins@, rates@, claimed@, indexed, next as int),
-                next == len && indexed ==> claims_extend(input_claims@, claimed@),
-                next == len && indexed ==> new_claims_have_rows(input_claims@, claimed@, group@, next as int),
-                next == len && indexed ==> forall|i: int| 0 <= i < next
+                next == len ==> preserves_input_rows(input_rows@, group@, admission.base),
+                next == len ==> prepared_prefix(group@, admission.begins@, rates@, claimed@, admission.indexed, next as int),
+                next == len && admission.indexed ==> claims_extend(input_claims@, claimed@),
+                next == len && admission.indexed ==> new_claims_have_rows(input_claims@, claimed@, group@, next as int),
+                next == len && admission.indexed ==> forall|i: int| 0 <= i < next
                     ==> !input_claims@[(#[trigger] group@[i]).index.unwrap() as int],
             decreases len - next,
         ))]
@@ -408,7 +411,7 @@ mod ordering {
             #[cfg(inventory_verus)]
             let before_claims: Ghost<Seq<bool>> = verus_exec_expr!(Ghost(claimed@));
             let key = match group.get_mut(next) {
-                Some(row) => admit_row(row, begins, rates, claimed, indexed, base),
+                Some(row) => admit_row(row, rates, claimed, admission),
                 None => break,
             };
             #[cfg(inventory_verus)]
@@ -430,12 +433,12 @@ mod ordering {
                     assert(i != next);
                 }
                 assert forall|i: int| 0 <= i <= next
-                    implies same_input_row(input_rows@[i], #[trigger] group@[i], base) by {
+                    implies same_input_row(input_rows@[i], #[trigger] group@[i], admission.base) by {
                     if i == next {
                         assert(before_rows@[i] == input_rows@[i]);
                     } else {
                         assert(group@[i] == before_rows@[i]);
-                        assert(same_input_row(input_rows@[i], before_rows@[i], base));
+                        assert(same_input_row(input_rows@[i], before_rows@[i], admission.base));
                     }
                 }
                 assert forall|i: int| next < i < len
@@ -444,9 +447,9 @@ mod ordering {
                     assert(before_rows@[i] == input_rows@[i]);
                 }
                 assert(key == date(group@[next as int]));
-                extend_admission(before_rows@, group@, begins@, rates@,
-                    before_claims@, claimed@, indexed, next as int);
-                if indexed {
+                extend_admission(before_rows@, group@, admission.begins@, rates@,
+                    before_claims@, claimed@, admission.indexed, next as int);
+                if admission.indexed {
                     let k = group@[next as int].index.unwrap() as int;
                     assert(!before_claims@[k]);
                     assert(!input_claims@[k]) by {
@@ -488,21 +491,21 @@ mod ordering {
         result != Cutover::InvalidDate,
         final(group)@.len() == old(group)@.len(),
         result == Cutover::Malformed ==> final(rates)@ == old(rates)@,
-        result != Cutover::Malformed ==> preserves_input_rows(old(group)@, final(group)@, base),
-        result != Cutover::Malformed ==> ordered_rows(final(group)@, begins.len() as int),
+        result != Cutover::Malformed ==> preserves_input_rows(old(group)@, final(group)@, admission.base),
+        result != Cutover::Malformed ==> ordered_rows(final(group)@, admission.begins.len() as int),
         result != Cutover::Malformed ==> forall|i: int| 0 <= i < final(group)@.len() ==> {
             let row = #[trigger] final(group)@[i];
-            row.rank < begins.len() && begins@[row.rank as int] == row.tier.begin
+            row.rank < admission.begins.len() && admission.begins@[row.rank as int] == row.tier.begin
         },
-        result != Cutover::Malformed ==> index_layout(final(group)@, final(rates)@, indexed),
-        result != Cutover::Malformed && indexed ==> claims_extend(old(claimed)@, final(claimed)@),
-        result != Cutover::Malformed && indexed
+        result != Cutover::Malformed ==> index_layout(final(group)@, final(rates)@, admission.indexed),
+        result != Cutover::Malformed && admission.indexed ==> claims_extend(old(claimed)@, final(claimed)@),
+        result != Cutover::Malformed && admission.indexed
             ==> new_claims_have_rows(old(claimed)@, final(claimed)@, final(group)@, final(group)@.len() as int),
-        result != Cutover::Malformed && indexed ==> forall|i: int| 0 <= i < final(group)@.len() ==> {
+        result != Cutover::Malformed && admission.indexed ==> forall|i: int| 0 <= i < final(group)@.len() ==> {
             let k = (#[trigger] final(group)@[i]).index.unwrap() as int;
             0 <= k < final(claimed)@.len() && !old(claimed)@[k] && final(claimed)@[k]
         },
-        frame(old(rates)@, final(rates)@, final(group)@, indexed),
+        frame(old(rates)@, final(rates)@, final(group)@, admission.indexed),
         final(rates)@.len() == old(rates)@.len(),
         forall|k: usize| k < old(rates)@.len() ==> start_at(final(rates)@, k) == start_at(old(rates)@, k),
         result == Cutover::Duplicate ==> exists|j: int| 0 <= j < final(group)@.len()
@@ -510,11 +513,11 @@ mod ordering {
         result == Cutover::Conflict ==> exists|j: int| 0 <= j < final(group)@.len()
             && #[trigger] same_date_conflict(final(group)@, j, false),
         result == Cutover::Done ==> disjoint_on_same_date(final(group)@, final(group)@.len() as int),
-        result == Cutover::Done && indexed
+        result == Cutover::Done && admission.indexed
             ==> dates_exact(final(group)@, final(rates)@, final(group)@.len() as int, 0),
-        result == Cutover::Done && indexed ==> forall|i: int| 0 <= i < old(group)@.len()
-            ==> #[trigger] source_interval(old(group)@, final(rates)@, base, i),
-        result == Cutover::Done && indexed && final(group)@.len() > 0 ==> {
+        result == Cutover::Done && admission.indexed ==> forall|i: int| 0 <= i < old(group)@.len()
+            ==> #[trigger] source_interval(old(group)@, final(rates)@, admission.base, i),
+        result == Cutover::Done && admission.indexed && final(group)@.len() > 0 ==> {
             let latest = date(final(group)@[final(group)@.len() - 1]);
             forall|i: int| 0 <= i < final(group)@.len() ==> {
                 let row = #[trigger] final(group)@[i];
@@ -525,23 +528,21 @@ mod ordering {
     ))]
     pub(super) fn admit_and_sweep(
         group: &mut [DatedTier],
-        begins: &[i128],
         slots: &mut [TierSlot],
         rates: &mut [IndexedRate],
         claimed: &mut [bool],
-        indexed: bool,
-        base: usize,
+        admission: AdmissionContext<'_>,
     ) -> Cutover {
         #[cfg(inventory_verus)]
         let input_group: Ghost<Seq<DatedTier>> = verus_exec_expr!(Ghost(group@));
         #[cfg(inventory_verus)]
         let input_rates: Ghost<Seq<IndexedRate>> = verus_exec_expr!(Ghost(rates@));
         if slots.len() > group.len()
-            || !admit_slots(begins, slots)
-            || !admit_rows(group, begins, rates, claimed, indexed, base)
+            || !admit_slots(admission.begins, slots)
+            || !admit_rows(group, rates, claimed, admission)
         {
             #[cfg(inventory_verus)]
-            proof! { assert(frame(input_rates@, rates@, group@, indexed)); }
+            proof! { assert(frame(input_rates@, rates@, group@, admission.indexed)); }
             return Cutover::Malformed;
         }
         #[cfg(inventory_verus)]
@@ -551,30 +552,30 @@ mod ordering {
                 implies group@[i].tier.begin <= group@[j].tier.begin by {
                 let a = group@[i].rank as int;
                 let b = group@[j].rank as int;
-                if a < b { assert(begins@[a] < begins@[b]); }
+                if a < b { assert(admission.begins@[a] < admission.begins@[b]); }
             }
             assert(ordered_rows(group@, slots.len() as int));
             assert(rates@ == input_rates@);
-            assert(index_layout(group@, input_rates@, indexed));
-            if indexed {
+            assert(index_layout(group@, input_rates@, admission.indexed));
+            if admission.indexed {
                 assert forall|i: int| 0 <= i < group.len() implies {
                     let row = #[trigger] group@[i];
                     end_at(rates@, row.index.unwrap()).is_none()
                 } by {
-                    assert(prepared_prefix(group@, begins@, rates@, claimed@, indexed, group.len() as int));
+                    assert(prepared_prefix(group@, admission.begins@, rates@, claimed@, admission.indexed, group.len() as int));
                 }
                 assert(dates_exact(group@, rates@, 0, 0));
             }
         }
-        let result = sweep(group, slots, rates, indexed);
+        let result = sweep(group, slots, rates, admission.indexed);
         #[cfg(inventory_verus)]
         proof! {
-            if indexed && result == Cutover::Done {
-                retain_source_intervals(input_group@, group@, rates@, base);
+            if admission.indexed && result == Cutover::Done {
+                retain_source_intervals(input_group@, group@, rates@, admission.base);
             }
             assert forall|k: usize| k < input_rates@.len()
                 implies #[trigger] start_at(rates@, k) == start_at(input_rates@, k) by {
-                if indexed && (exists|i: int| 0 <= i < group@.len()
+                if admission.indexed && (exists|i: int| 0 <= i < group@.len()
                     && (#[trigger] group@[i]).index == Some(k))
                 {
                     let i = choose|i: int| 0 <= i < group@.len()
@@ -925,13 +926,13 @@ fn append_family_member(
         let head = member.head;
         decision::append_exact(
             rows,
-            ordering::input_row(head.tier, head.starts_on, head.index),
+            ordering::input_row(&head.tier, &head.starts_on, head.index),
         );
     }
     let row = member.row;
     decision::append_exact(
         rows,
-        ordering::input_row(row.tier, row.starts_on, row.index),
+        ordering::input_row(&row.tier, &row.starts_on, row.index),
     );
 }
 
@@ -1217,6 +1218,31 @@ fn swap_family_rows(rows: &mut [RateKey<'_>], left: usize, right: usize) {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+fn larger_family_child(
+    rows: &[RateKey<'_>],
+    child: usize,
+    right: usize,
+    length: usize,
+    attributes: &[(&str, &str)],
+    applies_to: &[&str],
+) -> Option<usize> {
+    let left_row = rows.get(child)?;
+    if right >= length {
+        return Some(child);
+    }
+    let right_row = rows.get(right)?;
+    Some(
+        if compare_family_rows(left_row, right_row, attributes, applies_to)
+            == std::cmp::Ordering::Less
+        {
+            right
+        } else {
+            child
+        },
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(_ =>
     requires root < length && length <= rows.len(),
     ensures
@@ -1241,22 +1267,10 @@ fn sift_family_rows(
     while root < length / 2 {
         let child = root.saturating_mul(2).saturating_add(1);
         let right = child.saturating_add(1);
-        let Some(left_row) = rows.get(child) else {
+        let Some(larger_child) =
+            larger_family_child(rows, child, right, length, attributes, applies_to)
+        else {
             return;
-        };
-        let larger_child = if right < length {
-            let Some(right_row) = rows.get(right) else {
-                return;
-            };
-            if compare_family_rows(left_row, right_row, attributes, applies_to)
-                == std::cmp::Ordering::Less
-            {
-                right
-            } else {
-                child
-            }
-        } else {
-            child
         };
         let (Some(parent_row), Some(child_row)) = (rows.get(root), rows.get(larger_child)) else {
             return;
@@ -1312,7 +1326,7 @@ fn sort_family_rows(rows: &mut [RateKey<'_>], attributes: &[(&str, &str)], appli
 }
 
 fn assign_singleton(
-    row: DatedTier,
+    row: &DatedTier,
     rates: Option<&[IndexedRate]>,
     claimed: &mut [bool],
     base: usize,
@@ -1350,33 +1364,34 @@ fn all_claimed(claimed: &[bool]) -> bool {
     true
 }
 
+fn split_inner_rates(
+    rates: Option<&mut [IndexedRate]>,
+    rows_len: usize,
+) -> Result<(Option<&mut [IndexedRate]>, usize), OfferListError> {
+    let Some(present_rates) = rates else {
+        return Ok((None, 0));
+    };
+    let base = present_rates
+        .len()
+        .checked_sub(rows_len)
+        .ok_or(OfferListError::Malformed)?;
+    let inner = present_rates
+        .get_mut(base..)
+        .ok_or(OfferListError::Malformed)?;
+    Ok((Some(inner), base))
+}
+
 impl<'a> RateKeys<'a> {
     pub(super) fn assign_interval_ends(
         &mut self,
         rates: Option<&mut [IndexedRate]>,
     ) -> Result<(), OfferListError> {
-        let (mut inner_rates, base) = match rates {
-            Some(present_rates) => {
-                let base = present_rates
-                    .len()
-                    .checked_sub(self.rows.len())
-                    .ok_or(OfferListError::Malformed)?;
-                (
-                    Some(
-                        present_rates
-                            .get_mut(base..)
-                            .ok_or(OfferListError::Malformed)?,
-                    ),
-                    base,
-                )
-            }
-            None => (None, 0),
-        };
+        let (mut inner_rates, base) = split_inner_rates(rates, self.rows.len())?;
         match self.rows.as_slice() {
             [] => return Ok(()),
             [row] => {
-                let inner_row = ordering::input_row(row.tier, row.starts_on, row.index);
-                return assign_singleton(inner_row, inner_rates.as_deref(), &mut [false], base);
+                let inner_row = ordering::input_row(&row.tier, &row.starts_on, row.index);
+                return assign_singleton(&inner_row, inner_rates.as_deref(), &mut [false], base);
             }
             _ => {}
         }
@@ -1394,14 +1409,15 @@ impl<'a> RateKeys<'a> {
         }
         for row in rows {
             let inner_row = family_row(row);
-            if let Some(member) = family_member(&head, &inner_row, attributes, &self.applies_to) {
-                let count = if scratch.dated.is_empty() { 2 } else { 1 };
-                reserve(&mut scratch.dated, count)?;
-                append_family_member(&mut scratch.dated, member, attributes, &self.applies_to);
-            } else {
+            let Some(member) = family_member(&head, &inner_row, attributes, &self.applies_to)
+            else {
                 scratch.assign_group(&head, inner_rates.as_deref_mut(), base)?;
                 head = inner_row;
-            }
+                continue;
+            };
+            let count = if scratch.dated.is_empty() { 2 } else { 1 };
+            reserve(&mut scratch.dated, count)?;
+            append_family_member(&mut scratch.dated, member, attributes, &self.applies_to);
         }
         scratch.assign_group(&head, inner_rates, base)?;
         all_claimed(&scratch.claimed)
@@ -1426,8 +1442,8 @@ impl SweepScratch {
         base: usize,
     ) -> Result<(), OfferListError> {
         if self.dated.is_empty() {
-            let row = ordering::input_row(head.tier, head.starts_on, head.index);
-            return assign_singleton(row, rates.as_deref(), &mut self.claimed, base);
+            let row = ordering::input_row(&head.tier, &head.starts_on, head.index);
+            return assign_singleton(&row, rates.as_deref(), &mut self.claimed, base);
         }
         self.begins.clear();
         reserve(&mut self.begins, self.dated.len())?;
@@ -1450,12 +1466,14 @@ impl SweepScratch {
         };
         match ordering::admit_and_sweep(
             &mut self.dated,
-            &self.begins,
             &mut self.slots,
             inner_rates,
             &mut self.claimed,
-            indexed,
-            base,
+            ordering::AdmissionContext {
+                begins: &self.begins,
+                indexed,
+                base,
+            },
         ) {
             Cutover::Done => {
                 self.dated.clear();

@@ -803,18 +803,16 @@ pub fn assess_containers(request: &ContainersRequest) -> ContainersAssessment {
     let mut priced_total_monthly_savings: i128 = 0;
     let mut publication: Vec<ContainersResult> = Vec::new();
     for item in &items {
-        if let Classification::Priced { monthly_savings } = item.classification {
-            let total = match priced_total_monthly_savings.checked_add(monthly_savings) {
-                Some(total) => total,
-                None => {
-                    return ContainersAssessment {
-                        state: ContainersAssessmentState::Overflow { items },
-                    };
-                }
+        let Classification::Priced { monthly_savings } = item.classification else {
+            continue;
+        };
+        let Some(total) = priced_total_monthly_savings.checked_add(monthly_savings) else {
+            return ContainersAssessment {
+                state: ContainersAssessmentState::Overflow { items },
             };
-            priced_total_monthly_savings = total;
-            publication.push(item.clone());
-        }
+        };
+        priced_total_monthly_savings = total;
+        publication.push(item.clone());
     }
     ContainersAssessment {
         state: ContainersAssessmentState::Total {

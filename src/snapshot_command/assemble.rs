@@ -113,7 +113,7 @@ pub(super) fn key(account: &str, region: &str, kind: &str, id: &str) -> Key {
     }
 }
 
-pub(super) fn stored_record(record: RecordRef<'_>) -> StoredRecord {
+pub(super) fn stored_record(record: &RecordRef<'_>) -> StoredRecord {
     StoredRecord {
         key: key(record.account, record.region, record.kind, record.id),
         record: record.record.to_vec(),
@@ -519,7 +519,7 @@ mod tests {
                 }
         );
 
-        let record = stored_record(RecordRef {
+        let record = stored_record(&RecordRef {
             account: "111111111111",
             region: "us-east-1",
             kind: "AWS::EC2::Instance",

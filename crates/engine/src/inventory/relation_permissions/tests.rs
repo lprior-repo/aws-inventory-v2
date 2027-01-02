@@ -183,21 +183,21 @@ pub(super) fn declared_rule() -> TestResult<RelationshipPlan> {
 #[test]
 fn given_identical_relation_shapes_when_provenance_differs_then_authority_does_not_match()
 -> TestResult {
-    use inventory_core::inventory::{EdgeSource, ReferenceTarget};
+    use inventory_core::inventory::{EdgeSource, ReferenceTarget, ReferenceTargetInput};
     let mut rule = declared_rule()?;
     let source = source(Region::parse("us-east-1")?)?;
     let mut reference = UnresolvedReference {
         from: source.clone(),
         relation: rule.relation.clone(),
         source: EdgeSource::ReviewedRule,
-        target: ReferenceTarget::typed(
-            source.account,
-            source.region,
-            rule.target_kind.clone(),
-            rule.target_path.to_vec(),
-            ResourceId::parse("sink")?,
-            rule.target_mode,
-        )?,
+        target: ReferenceTarget::typed(ReferenceTargetInput {
+            account: source.account,
+            region: source.region,
+            kind: rule.target_kind.clone(),
+            path: rule.target_path.to_vec(),
+            value: ResourceId::parse("sink")?,
+            mode: rule.target_mode,
+        })?,
     };
     assert!(matches_reference(&rule, &reference));
     rule.edge_source = EdgeSource::Model;

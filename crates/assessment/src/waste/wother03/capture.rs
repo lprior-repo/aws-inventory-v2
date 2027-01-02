@@ -422,9 +422,9 @@ impl<'a> PreparedCapture<'a> {
         self.resource
     }
 
-    pub(crate) fn bind(&self, finding: FindingView<'a>) -> AssessedCapture<'a> {
+    pub(crate) fn bind(&self, finding: &FindingView<'a>) -> AssessedCapture<'a> {
         let observation = Observation {
-            finding,
+            finding: *finding,
             evidence_source: self.evidence_source,
             evidence_reference: self.evidence_reference,
             period: self.period,
@@ -488,7 +488,7 @@ fn prepare_capture<'a, 'metrics>(
     let evidence = capture_evidence(capture, policy, &metrics)?;
     let mut matches = view.findings().filter(|finding| {
         finding.resource() == &stored.key
-            && finding_binding_matches(Observation {
+            && finding_binding_matches(&Observation {
                 finding: *finding,
                 evidence_source: rule_source,
                 evidence_reference: capture.evidence_reference,
@@ -558,6 +558,24 @@ fn bound_metric_value(
     }
 }
 
+fn insert_metric_value(
+    slot: &mut Option<u64>,
+    value: u64,
+    role: MetricRole,
+) -> Result<(), CaptureError> {
+    if slot.replace(value).is_some() {
+        return Err(CaptureError::DuplicateMetric(role.name()));
+    }
+    Ok(())
+}
+
+fn required_role_name(policy: Policy) -> &'static str {
+    match policy {
+        Policy::Fsx => MetricRole::FsxFree.name(),
+        Policy::Kinesis => MetricRole::KinesisBytes.name(),
+    }
+}
+
 fn capture_metrics(
     capture: &CapturedAssessment<'_, '_>,
     policy: Policy,
@@ -590,19 +608,14 @@ fn capture_metrics(
             MetricRole::KinesisBytes => &mut incoming_bytes,
             MetricRole::KinesisRecords => &mut incoming_records,
         };
-        if slot.replace(value).is_some() {
-            return Err(CaptureError::DuplicateMetric(role.name()));
-        }
+        insert_metric_value(slot, value, role)?;
         if metric.provenance != MetricProvenance::Complete {
             metrics_complete = false;
         }
     }
     if !has_associated_metric {
         if capture.metrics.is_empty() {
-            return Err(CaptureError::MissingMetric(match policy {
-                Policy::Fsx => MetricRole::FsxFree.name(),
-                Policy::Kinesis => MetricRole::KinesisBytes.name(),
-            }));
+            return Err(CaptureError::MissingMetric(required_role_name(policy)));
         }
         let Some(present_unrelated_interval) = unrelated_interval else {
             return Ok(None);
@@ -721,7 +734,7 @@ fn resource_fields<'a>(
     for entry in stored
         .record
         .root()
-        .iter()
+        .try_iter()
         .map_err(|_| CaptureError::InvalidRecord)?
     {
         let (key, value) = entry.map_err(|_| CaptureError::InvalidRecord)?;

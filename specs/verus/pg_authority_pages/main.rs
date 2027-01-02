@@ -5,6 +5,7 @@ use inventory_core::inventory::{
 };
 use inventory_core::record::ContentHash;
 use sqlx::{Connection, PgConnection, Postgres, Row, Transaction};
+use std::io::Write as _;
 type Fallible<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const ACCOUNT: &str = "123456789012";
 const KIND: &str = "AWS::Example::Thing";
@@ -117,10 +118,19 @@ async fn target_sweep(
         ),
         "{label}"
     );
-    println!(
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
         "{label}|rank={ranks:?}|marker={},resource_misses={},member_misses={},roots={},roots_small={},complete={},prefix={}",
-        got.0, got.1, got.2, got.3, got.4, got.5, got.6
-    );
+        got.0,
+        got.1,
+        got.2,
+        got.3,
+        got.4,
+        got.5,
+        got.6
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
     tx.rollback().await?;
     Ok(())
 }
@@ -168,7 +178,16 @@ async fn main() -> Fallible {
     let mut conn = PgConnection::connect(&url).await?;
     let pg=sqlx::query_as::<_,(String,String,String,bool)>("SELECT current_setting('server_version_num'),current_setting('fsync'),current_setting('synchronous_commit'),ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()").fetch_one(&mut conn).await?;
     assert_eq!((&*pg.0, &*pg.1, &*pg.2, pg.3), ("180007", "on", "on", true));
-    println!("postgres|{}|{}|{}|{}", pg.0, pg.1, pg.2, pg.3);
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
+        "postgres|{}|{}|{}|{}",
+        pg.0,
+        pg.1,
+        pg.2,
+        pg.3
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
     sqlx::raw_sql(include_str!("ddl.sql"))
         .execute(&mut conn)
         .await?;

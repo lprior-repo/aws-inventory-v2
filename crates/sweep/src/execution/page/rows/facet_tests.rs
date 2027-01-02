@@ -86,20 +86,32 @@ async fn persist_scoped(
         .iter()
         .map(|row| {
             observation(
-                catalog,
-                record::IdentityContext {
-                    account: &parsed_account,
-                    region: &home,
+                IdentityScope {
+                    catalog,
+                    identity_context: record::IdentityContext {
+                        account: &parsed_account,
+                        region: &home,
+                    },
+                    plan,
+                    region: &Region::Regional(home.clone()),
+                    request: &request,
                 },
-                plan,
-                &Region::Regional(home.clone()),
                 row.clone(),
-                &request,
                 &DiscoveryContext::default(),
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let unresolved = references(catalog, plan, &home, &rows, &observations, &request, None)?;
+    let unresolved = references(
+        &ReferenceScope {
+            catalog,
+            plan,
+            home: &home,
+            request: &request,
+            parent: None,
+        },
+        &rows,
+        &observations,
+    )?;
     let sweep = SweepId::new(format!("facet-{at}"))?;
     let scope = ScopeKey::new(
         parsed_account,

@@ -474,7 +474,9 @@ fn matching_suppression<'a>(
             .is_some_and(|expiry| evaluated_at_ms >= expiry)
         {
             expired = true;
-        } else if active.is_none_or(|current| {
+            continue;
+        }
+        if active.is_none_or(|current| {
             (allowance.tag_key, allowance.tag_value) < (current.tag_key, current.tag_value)
         }) {
             active = Some(allowance);
@@ -530,10 +532,8 @@ fn collect_scope_findings<'a>(
         let conflicting = rest.iter().any(|next| next.outcome != outcome);
         let status = if conflicting {
             ScopeStatus::Conflicting
-        } else if outcome == ScopeOutcome::Complete {
-            ScopeStatus::Complete
         } else {
-            ScopeStatus::Unknown(outcome)
+            scope_outcome_status(outcome)
         };
         findings.push(ScopeFinding {
             scope: entry.scope,
@@ -541,6 +541,13 @@ fn collect_scope_findings<'a>(
         });
     }
     Ok(findings)
+}
+
+fn scope_outcome_status(outcome: ScopeOutcome) -> ScopeStatus {
+    if outcome == ScopeOutcome::Complete {
+        return ScopeStatus::Complete;
+    }
+    ScopeStatus::Unknown(outcome)
 }
 
 fn absence_reason_category(reason: AbsenceReason) -> ReasonCategory {
@@ -623,61 +630,70 @@ fn count_reasons<'a>(
         .ok_or(IntakeError::InputLimit)?
         .min(MAX_REASON_COUNTS);
     let mut counts = crate::try_vec_exact(capacity, IntakeError::Allocation)?;
+    append_finding_reasons(&mut counts, findings);
+    append_exclusion_reasons(&mut counts, exclusions);
+    append_scope_reasons(&mut counts, scopes);
+    Ok(merge_reason_counts(counts))
+}
+
+fn append_finding_reasons<'a>(counts: &mut Vec<ReasonCount<'a>>, findings: &[Finding<'a>]) {
     for finding in findings {
-        let (category, reason) = match finding.reason {
-            FindingReason::None => continue,
-            FindingReason::Age(HoldReason::MissingTimestamp) => {
-                (ReasonCategory::Age, "missing_timestamp")
-            }
-            FindingReason::Age(HoldReason::InvalidTimestamp) => {
-                (ReasonCategory::Age, "invalid_timestamp")
-            }
-            FindingReason::Age(HoldReason::ClockBeforeCreation) => {
-                (ReasonCategory::Age, "clock_before_creation")
-            }
-            FindingReason::Age(HoldReason::WithinGracePeriod) => {
-                (ReasonCategory::Age, "within_grace_period")
-            }
-            FindingReason::Suppression(reason) => (ReasonCategory::Suppression, reason),
-            FindingReason::SuppressionExpired => {
-                (ReasonCategory::SuppressionExpiry, "suppression_expired")
-            }
-            FindingReason::Scope(_) | FindingReason::ConflictingScope => continue,
-            FindingReason::MissingScope => (ReasonCategory::Scope, "scope_missing"),
-            FindingReason::PartialTags => (ReasonCategory::TagEvidence, "tag_evidence_incomplete"),
-            FindingReason::FailedTags => (ReasonCategory::TagEvidence, "tag_evidence_failed"),
-            FindingReason::UnobservedTags => {
-                (ReasonCategory::TagEvidence, "tag_evidence_unobserved")
-            }
-            FindingReason::ScopeMismatch => (ReasonCategory::Scope, "scope_mismatch"),
-            FindingReason::Deployment(reason) => (
-                absence_reason_category(reason),
-                absence_reason_label(reason),
-            ),
-        };
-        counts.push(ReasonCount {
-            category,
-            reason,
-            count: 1,
-        });
+        if let Some((category, reason)) = finding_reason_count(finding.reason) {
+            counts.push(ReasonCount {
+                category,
+                reason,
+                count: 1,
+            });
+        }
     }
+}
+
+fn finding_reason_count<'a>(reason: FindingReason<'a>) -> Option<(ReasonCategory, &'a str)> {
+    match reason {
+        FindingReason::None | FindingReason::Scope(_) | FindingReason::ConflictingScope => None,
+        FindingReason::Age(HoldReason::MissingTimestamp) => {
+            Some((ReasonCategory::Age, "missing_timestamp"))
+        }
+        FindingReason::Age(HoldReason::InvalidTimestamp) => {
+            Some((ReasonCategory::Age, "invalid_timestamp"))
+        }
+        FindingReason::Age(HoldReason::ClockBeforeCreation) => {
+            Some((ReasonCategory::Age, "clock_before_creation"))
+        }
+        FindingReason::Age(HoldReason::WithinGracePeriod) => {
+            Some((ReasonCategory::Age, "within_grace_period"))
+        }
+        FindingReason::Suppression(reason) => Some((ReasonCategory::Suppression, reason)),
+        FindingReason::SuppressionExpired => {
+            Some((ReasonCategory::SuppressionExpiry, "suppression_expired"))
+        }
+        FindingReason::MissingScope => Some((ReasonCategory::Scope, "scope_missing")),
+        FindingReason::PartialTags => {
+            Some((ReasonCategory::TagEvidence, "tag_evidence_incomplete"))
+        }
+        FindingReason::FailedTags => Some((ReasonCategory::TagEvidence, "tag_evidence_failed")),
+        FindingReason::UnobservedTags => {
+            Some((ReasonCategory::TagEvidence, "tag_evidence_unobserved"))
+        }
+        FindingReason::ScopeMismatch => Some((ReasonCategory::Scope, "scope_mismatch")),
+        FindingReason::Deployment(reason) => Some((
+            absence_reason_category(reason),
+            absence_reason_label(reason),
+        )),
+    }
+}
+
+fn append_exclusion_reasons<'a>(
+    counts: &mut Vec<ReasonCount<'a>>,
+    exclusions: &[ExclusionFinding<'a>],
+) {
     for exclusion in exclusions {
         counts.push(ReasonCount {
             category: ReasonCategory::Exclusion,
             reason: exclusion.reason,
             count: 1,
         });
-        if matches!(
-            exclusion.scope_status,
-            ScopeStatus::Missing | ScopeStatus::Mismatch
-        ) {
-            let reason = match exclusion.scope_status {
-                ScopeStatus::Missing => "scope_missing",
-                ScopeStatus::Mismatch => "scope_mismatch",
-                ScopeStatus::Complete | ScopeStatus::Unknown(_) | ScopeStatus::Conflicting => {
-                    continue;
-                }
-            };
+        if let Some(reason) = exclusion_scope_reason(exclusion.scope_status) {
             counts.push(ReasonCount {
                 category: ReasonCategory::Scope,
                 reason,
@@ -685,23 +701,36 @@ fn count_reasons<'a>(
             });
         }
     }
+}
+
+fn append_scope_reasons<'a>(counts: &mut Vec<ReasonCount<'a>>, scopes: &[ScopeFinding<'a>]) {
     for scope in scopes {
-        let reason = match scope.status {
-            ScopeStatus::Complete | ScopeStatus::Missing | ScopeStatus::Mismatch => continue,
-            ScopeStatus::Unknown(ScopeOutcome::Complete) => continue,
-            ScopeStatus::Unknown(ScopeOutcome::Partial) => "scope_partial",
-            ScopeStatus::Unknown(ScopeOutcome::Inaccessible) => "scope_inaccessible",
-            ScopeStatus::Unknown(ScopeOutcome::Unsupported) => "scope_unsupported",
-            ScopeStatus::Unknown(ScopeOutcome::Failed) => "scope_failed",
-            ScopeStatus::Unknown(ScopeOutcome::Unobserved) => "scope_unobserved",
-            ScopeStatus::Conflicting => "scope_conflicting",
-        };
-        counts.push(ReasonCount {
-            category: ReasonCategory::Scope,
-            reason,
-            count: 1,
-        });
+        if let Some(reason) = scope_reason(scope.status) {
+            counts.push(ReasonCount {
+                category: ReasonCategory::Scope,
+                reason,
+                count: 1,
+            });
+        }
     }
+}
+
+fn scope_reason(status: ScopeStatus) -> Option<&'static str> {
+    match status {
+        ScopeStatus::Complete
+        | ScopeStatus::Missing
+        | ScopeStatus::Mismatch
+        | ScopeStatus::Unknown(ScopeOutcome::Complete) => None,
+        ScopeStatus::Unknown(ScopeOutcome::Partial) => Some("scope_partial"),
+        ScopeStatus::Unknown(ScopeOutcome::Inaccessible) => Some("scope_inaccessible"),
+        ScopeStatus::Unknown(ScopeOutcome::Unsupported) => Some("scope_unsupported"),
+        ScopeStatus::Unknown(ScopeOutcome::Failed) => Some("scope_failed"),
+        ScopeStatus::Unknown(ScopeOutcome::Unobserved) => Some("scope_unobserved"),
+        ScopeStatus::Conflicting => Some("scope_conflicting"),
+    }
+}
+
+fn merge_reason_counts<'a>(mut counts: Vec<ReasonCount<'a>>) -> Vec<ReasonCount<'a>> {
     counts.sort_unstable_by(|left, right| {
         (left.category, left.reason).cmp(&(right.category, right.reason))
     });
@@ -712,7 +741,15 @@ fn count_reasons<'a>(
         previous.count = previous.count.saturating_add(next.count);
         true
     });
-    Ok(counts)
+    counts
+}
+
+fn exclusion_scope_reason(status: ScopeStatus) -> Option<&'static str> {
+    match status {
+        ScopeStatus::Missing => Some("scope_missing"),
+        ScopeStatus::Mismatch => Some("scope_mismatch"),
+        ScopeStatus::Complete | ScopeStatus::Unknown(_) | ScopeStatus::Conflicting => None,
+    }
 }
 
 type OrderedInputs<'s, 'a> = (
@@ -738,11 +775,24 @@ fn validate_inputs<'s, 'a>(
     if suppressions.len() > MAX_SUPPRESSION_ALLOWANCES {
         return Err(IntakeError::SuppressionLimit);
     }
-    let mut sorted_resources: Vec<&'s ResourceInput<'a>> =
+    let sorted_resources = validate_resources(resources)?;
+    let sorted_exclusions = validate_exclusions(exclusions, &sorted_resources)?;
+    validate_suppressions(suppressions)?;
+    let mut sorted_scopes: Vec<&ScopeEvidence<'_>> =
+        crate::try_vec_exact(scopes.len(), IntakeError::Allocation)?;
+    sorted_scopes.extend(scopes.iter());
+    sorted_scopes.sort_unstable_by(|left, right| left.scope.cmp(right.scope));
+    Ok((sorted_resources, sorted_exclusions, sorted_scopes))
+}
+
+fn validate_resources<'s, 'a>(
+    resources: &'s [ResourceInput<'a>],
+) -> Result<Vec<&'s ResourceInput<'a>>, IntakeError> {
+    let mut sorted: Vec<&'s ResourceInput<'a>> =
         crate::try_vec_exact(resources.len(), IntakeError::Allocation)?;
-    sorted_resources.extend(resources.iter());
-    sorted_resources.sort_unstable_by(|left, right| left.key.cmp(right.key));
-    if sorted_resources
+    sorted.extend(resources.iter());
+    sorted.sort_unstable_by(|left, right| left.key.cmp(right.key));
+    if sorted
         .array_windows::<2>()
         .any(|[left, right]| left.key == right.key)
     {
@@ -761,11 +811,18 @@ fn validate_inputs<'s, 'a>(
             return Err(IntakeError::InvalidTagEvidence);
         }
     }
-    let mut sorted_exclusions: Vec<&'s ExcludedResource<'a>> =
+    Ok(sorted)
+}
+
+fn validate_exclusions<'s, 'a>(
+    exclusions: &'s [ExcludedResource<'a>],
+    resources: &[&ResourceInput<'a>],
+) -> Result<Vec<&'s ExcludedResource<'a>>, IntakeError> {
+    let mut sorted: Vec<&'s ExcludedResource<'a>> =
         crate::try_vec_exact(exclusions.len(), IntakeError::Allocation)?;
-    sorted_exclusions.extend(exclusions.iter());
-    sorted_exclusions.sort_unstable_by(|left, right| left.key.cmp(right.key));
-    if sorted_exclusions
+    sorted.extend(exclusions.iter());
+    sorted.sort_unstable_by(|left, right| left.key.cmp(right.key));
+    if sorted
         .array_windows::<2>()
         .any(|[left, right]| left.key == right.key)
     {
@@ -775,33 +832,19 @@ fn validate_inputs<'s, 'a>(
         if excluded.reason.is_empty() || excluded.reason.len() > 256 {
             return Err(IntakeError::InvalidExclusionReason);
         }
-        if sorted_resources
+        if resources
             .binary_search_by(|resource| resource.key.cmp(excluded.key))
             .is_err()
         {
             return Err(IntakeError::UnknownExclusion);
         }
     }
+    Ok(sorted)
+}
+
+fn validate_suppressions(suppressions: &[SuppressionAllowance<'_>]) -> Result<(), IntakeError> {
     for (index, allowance) in suppressions.iter().enumerate() {
-        if allowance.tag_key.is_empty()
-            || allowance
-                .tag_key
-                .chars()
-                .take(MAX_TAG_KEY_CHARS + 1)
-                .count()
-                > MAX_TAG_KEY_CHARS
-            || allowance
-                .tag_value
-                .chars()
-                .take(MAX_TAG_VALUE_CHARS + 1)
-                .count()
-                > MAX_TAG_VALUE_CHARS
-            || allowance.reason.is_empty()
-            || allowance.reason.len() > 256
-            || allowance.tag_key.chars().any(char::is_control)
-            || allowance.tag_value.contains('\0')
-            || allowance.expires_at_ms.is_some_and(|expiry| expiry < 0)
-        {
+        if invalid_suppression(allowance) {
             return Err(IntakeError::InvalidSuppression);
         }
         if suppressions.iter().take(index).any(|previous| {
@@ -810,11 +853,28 @@ fn validate_inputs<'s, 'a>(
             return Err(IntakeError::DuplicateSuppression);
         }
     }
-    let mut sorted_scopes: Vec<&ScopeEvidence<'_>> =
-        crate::try_vec_exact(scopes.len(), IntakeError::Allocation)?;
-    sorted_scopes.extend(scopes.iter());
-    sorted_scopes.sort_unstable_by(|left, right| left.scope.cmp(right.scope));
-    Ok((sorted_resources, sorted_exclusions, sorted_scopes))
+    Ok(())
+}
+
+fn invalid_suppression(allowance: &SuppressionAllowance<'_>) -> bool {
+    allowance.tag_key.is_empty()
+        || allowance
+            .tag_key
+            .chars()
+            .take(MAX_TAG_KEY_CHARS + 1)
+            .count()
+            > MAX_TAG_KEY_CHARS
+        || allowance
+            .tag_value
+            .chars()
+            .take(MAX_TAG_VALUE_CHARS + 1)
+            .count()
+            > MAX_TAG_VALUE_CHARS
+        || allowance.reason.is_empty()
+        || allowance.reason.len() > 256
+        || allowance.tag_key.chars().any(char::is_control)
+        || allowance.tag_value.contains('\0')
+        || allowance.expires_at_ms.is_some_and(|expiry| expiry < 0)
 }
 
 pub fn read_creation_time(

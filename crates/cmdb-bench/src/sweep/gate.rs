@@ -1,12 +1,13 @@
 use super::summary::SweepLines;
+use crate::error::BenchResult;
 
-pub(super) fn check(cold: &SweepLines, wall_ms: u64, admitted: Option<u64>) -> Result<(), String> {
+pub(super) fn check(cold: &SweepLines, wall_ms: u64, admitted: Option<u64>) -> BenchResult {
     if wall_ms == 0 || wall_ms >= 12_000 {
-        return Err(format!("cold wall time {wall_ms} ms outside (0, 12000)"));
+        return Err(format!("cold wall time {wall_ms} ms outside (0, 12000)").into());
     }
     let scopes = cold.get("scopes")?;
     if scopes == 0 || cold.get("complete")? != scopes {
-        return Err(format!("incomplete coverage of {scopes} scopes"));
+        return Err(format!("incomplete coverage of {scopes} scopes").into());
     }
     for key in [
         "partial",
@@ -19,12 +20,12 @@ pub(super) fn check(cold: &SweepLines, wall_ms: u64, admitted: Option<u64>) -> R
     ] {
         let count = cold.get(key)?;
         if count != 0 {
-            return Err(format!("{key}={count}"));
+            return Err(format!("{key}={count}").into());
         }
     }
     let requests = admitted.ok_or("missing ten-second proxy observation")?;
     if requests < 24_510 {
-        return Err(format!("only {requests} admissions in ten seconds"));
+        return Err(format!("only {requests} admissions in ten seconds").into());
     }
     Ok(())
 }
@@ -51,7 +52,7 @@ mod tests {
     }
 
     #[test]
-    fn every_run_requires_complete_coverage_and_a_measured_window() -> Result<(), String> {
+    fn every_run_requires_complete_coverage_and_a_measured_window() -> BenchResult {
         let text = valid()
             .replace("=1 ", "=0 ")
             .replace(" scopes=0", " scopes=1")
@@ -93,8 +94,8 @@ mod tests {
             let missing = without_key(&text, key);
             let parsed = parse(&missing);
             assert_eq!(
-                parsed.as_ref().err().map(String::as_str),
-                Some(format!("missing key {key}").as_str()),
+                parsed.as_ref().err().map(|error| error.to_string()),
+                Some(format!("missing key {key}")),
                 "missing {key}"
             );
         }

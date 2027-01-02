@@ -102,38 +102,11 @@ impl RegionalEmulators {
         let mut home = None;
         for line in text.lines() {
             if let Some(region) = line.strip_prefix("home\t") {
-                if home.is_some() || inventory_core::inventory::RegionId::parse(region).is_err() {
-                    return Err("regional emulator config has an invalid or duplicate home region");
-                }
-                home = Some(region.to_owned());
+                home = Some(parse_home(home, region)?);
                 continue;
             }
-            if line.is_empty() {
-                return Err("regional emulator config contains an empty row");
-            }
-            let [region, endpoint, ca_bundle, credentials_file] = columns(line)?;
-            if inventory_core::inventory::RegionId::parse(region).is_err() {
-                return Err("regional emulator config contains an invalid region");
-            }
-            if routes.contains_key(region) {
-                return Err("regional emulator config contains a duplicate region");
-            }
-            if routes.len() == MAX_REGIONS {
-                return Err("regional emulator config exceeds 256 regions");
-            }
-            validate_loopback_endpoint(endpoint)?;
-            let resolved_ca_bundle = local_file(&inner_base, ca_bundle)?;
-            let resolved_credentials_file = local_file(&inner_base, credentials_file)?;
-            let credentials = read_credentials(&resolved_credentials_file)?;
-            routes.insert(
-                region.to_owned(),
-                RegionalEmulator {
-                    endpoint: endpoint.to_owned(),
-                    ca_bundle: resolved_ca_bundle,
-                    credentials_file: resolved_credentials_file,
-                    credentials,
-                },
-            );
+            let route = parse_route(line, &inner_base, &routes)?;
+            routes.insert(route.0, route.1);
         }
         if routes.is_empty() {
             return Err("regional emulator config contains no regions");
@@ -196,6 +169,46 @@ impl RegionalEmulators {
         }
         Ok(())
     }
+}
+
+fn parse_home(home: Option<String>, region: &str) -> Result<String, &'static str> {
+    if home.is_some() || inventory_core::inventory::RegionId::parse(region).is_err() {
+        return Err("regional emulator config has an invalid or duplicate home region");
+    }
+    Ok(region.to_owned())
+}
+
+fn parse_route(
+    line: &str,
+    base: &Path,
+    routes: &BTreeMap<String, RegionalEmulator>,
+) -> Result<(String, RegionalEmulator), &'static str> {
+    if line.is_empty() {
+        return Err("regional emulator config contains an empty row");
+    }
+    let [region, endpoint, ca_bundle, credentials_file] = columns(line)?;
+    if inventory_core::inventory::RegionId::parse(region).is_err() {
+        return Err("regional emulator config contains an invalid region");
+    }
+    if routes.contains_key(region) {
+        return Err("regional emulator config contains a duplicate region");
+    }
+    if routes.len() == MAX_REGIONS {
+        return Err("regional emulator config exceeds 256 regions");
+    }
+    validate_loopback_endpoint(endpoint)?;
+    let resolved_ca_bundle = local_file(base, ca_bundle)?;
+    let resolved_credentials_file = local_file(base, credentials_file)?;
+    let credentials = read_credentials(&resolved_credentials_file)?;
+    Ok((
+        region.to_owned(),
+        RegionalEmulator {
+            endpoint: endpoint.to_owned(),
+            ca_bundle: resolved_ca_bundle,
+            credentials_file: resolved_credentials_file,
+            credentials,
+        },
+    ))
 }
 
 impl crate::CredentialSource for RegionalEmulators {

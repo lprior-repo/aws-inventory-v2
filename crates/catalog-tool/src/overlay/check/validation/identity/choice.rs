@@ -1,7 +1,8 @@
 mod typed_fields;
 use crate::{
     overlay::{
-        ContextSource, Identity, IdentityChoice, IdentityField, IdentityLeaf, IdentityPredicate,
+        ContextSource, Identity, IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf,
+        IdentityPredicate,
     },
     plans::{
         Model,
@@ -38,38 +39,68 @@ pub(super) fn valid<'m>(
         }
         Identity::CorrelatedKey(fields) => valid_fields(operation, model, item, fields),
         Identity::Choice(choice) => {
-            choice.validate().is_ok()
-                && match choice {
-                    IdentityChoice::PreferArn { path, fallback, .. } => {
-                        text(&selected(model, item, path.as_str()))
-                            && leaf(operation, model, item, fallback)
-                    }
-                    IdentityChoice::Discriminated(branches) => branches.iter().all(|branch| {
-                        let predicate = match &branch.predicate {
-                            IdentityPredicate::Present(path) => {
-                                let shape = selected(model, item, path.as_str());
-                                scalar(&shape)
-                                    || (branch.digests_only(path)
-                                        && shape.is_some_and(|item_shape| {
-                                            shape_type(item_shape.value) == Some("structure")
-                                        }))
-                            }
-                            IdentityPredicate::TextEquals { path, .. } => {
-                                text(&selected(model, item, path.as_str()))
-                            }
-                            IdentityPredicate::RequestTextEquals { path, .. } => text(
-                                &model
-                                    .resolve_path(operation, "input", path.as_str())
-                                    .ok()
-                                    .flatten(),
-                            ),
-                        };
-                        predicate && leaf(operation, model, item, &branch.identity)
-                    }),
-                }
+            choice.validate().is_ok() && valid_choice(operation, model, item, choice)
         }
         Identity::Arn(_) | Identity::Template(_) | Identity::Key(_) => false,
     }
+}
+
+fn valid_choice<'m>(
+    operation: &str,
+    model: &Model<'m>,
+    item: &ShapeRef<'m>,
+    choice: &IdentityChoice,
+) -> bool {
+    match choice {
+        IdentityChoice::PreferArn { path, fallback, .. } => {
+            text(&selected(model, item, path.as_str())) && leaf(operation, model, item, fallback)
+        }
+        IdentityChoice::Discriminated(branches) => branches
+            .iter()
+            .all(|branch| valid_branch(operation, model, item, branch)),
+    }
+}
+
+fn valid_branch<'m>(
+    operation: &str,
+    model: &Model<'m>,
+    item: &ShapeRef<'m>,
+    branch: &IdentityBranch,
+) -> bool {
+    predicate_valid(operation, model, item, branch)
+        && leaf(operation, model, item, &branch.identity)
+}
+
+fn predicate_valid<'m>(
+    operation: &str,
+    model: &Model<'m>,
+    item: &ShapeRef<'m>,
+    branch: &IdentityBranch,
+) -> bool {
+    match &branch.predicate {
+        IdentityPredicate::Present(path) => present_valid(model, item, branch, path),
+        IdentityPredicate::TextEquals { path, .. } => text(&selected(model, item, path.as_str())),
+        IdentityPredicate::RequestTextEquals { path, .. } => text(
+            &model
+                .resolve_path(operation, "input", path.as_str())
+                .ok()
+                .flatten(),
+        ),
+    }
+}
+
+fn present_valid(
+    model: &Model<'_>,
+    item: &ShapeRef<'_>,
+    branch: &IdentityBranch,
+    path: &crate::overlay::MemberPath,
+) -> bool {
+    let shape = selected(model, item, path.as_str());
+    if scalar(&shape) {
+        return true;
+    }
+    branch.digests_only(path)
+        && shape.is_some_and(|item_shape| shape_type(item_shape.value) == Some("structure"))
 }
 fn leaf<'m>(operation: &str, model: &Model<'m>, item: &ShapeRef<'m>, leaf: &IdentityLeaf) -> bool {
     match leaf {

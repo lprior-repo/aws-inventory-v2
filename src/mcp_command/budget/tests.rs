@@ -118,10 +118,12 @@ fn fits_and_enforce_result_bytes_match_serialized_length_boundary() -> anyhow::R
     anyhow::ensure!(!fits_result_bytes(&value, len.saturating_sub(1))?);
     anyhow::ensure!(!fits_result_bytes(&value, 0)?);
 
-    anyhow::ensure!(enforce_result_bytes(value.clone(), len) == Ok(value.clone()));
+    anyhow::ensure!(enforce_result_bytes(value.clone(), len).ok() == Some(value.clone()));
     anyhow::ensure!(
         enforce_result_bytes(value, len.saturating_sub(1))
-            == Err("Tool result exceeds its byte budget".to_owned())
+            .unwrap_err()
+            .to_string()
+            == "Tool result exceeds its byte budget"
     );
     Ok(())
 }
@@ -182,10 +184,15 @@ proptest! {
                 fits_result_bytes(&value, len.saturating_sub(1)).ok(),
                 Some(false)
             );
-            prop_assert_eq!(enforce_result_bytes(value.clone(), len), Ok(value.clone()));
             prop_assert_eq!(
-                enforce_result_bytes(value, len.saturating_sub(1)),
-                Err("Tool result exceeds its byte budget".to_owned())
+                enforce_result_bytes(value.clone(), len).ok(),
+                Some(value.clone())
+            );
+            prop_assert_eq!(
+                enforce_result_bytes(value, len.saturating_sub(1))
+                    .err()
+                    .map(|error| error.to_string()),
+                Some("Tool result exceeds its byte budget".to_owned())
             );
         }
     }

@@ -1,7 +1,7 @@
 use inventory_core::inventory::{AccountId, EpochMillis, Kind, Region, ResourceId, ResourceKey};
 
 use super::decision::TimestampRejection;
-use super::timestamp::retain_typed_timestamps;
+use super::timestamp::{ChangeMetadata, retain_typed_timestamps};
 use super::{
     HealthBatchStage, HealthEventCategory, HealthEventRecord, HealthEventStatus,
     HealthEvidenceError, TimestampField, parse_health_batch_report, parse_health_change,
@@ -66,7 +66,18 @@ fn validated_instants_supply_the_exact_milliseconds_used_for_retention() {
 
     let start = EpochMillis::new(start_millis).expect("nonnegative start");
     let end = end_millis.map(|end| EpochMillis::new(end).expect("nonnegative end"));
-    let observed = retain_typed_timestamps((), (), (), (), None::<()>, start, end).map(|change| {
+    let observed = retain_typed_timestamps(
+        ChangeMetadata {
+            arn: (),
+            source: (),
+            status: (),
+            region: (),
+            targets: None::<()>,
+        },
+        start,
+        end,
+    )
+    .map(|change| {
         assert_eq!(change.targets, None);
         (change.start.value(), change.end.map(EpochMillis::value))
     });

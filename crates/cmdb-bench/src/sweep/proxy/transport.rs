@@ -1,3 +1,4 @@
+use crate::error::{BenchResult, text};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use std::{future::Future, io, net::SocketAddr, path::Path, sync::Arc, time::Duration};
 use tokio::{
@@ -34,7 +35,7 @@ impl Network for Kernel {
 pub(crate) struct Report {
     pub connection_failures: u64,
 }
-pub(super) async fn certificate(work: &Path) -> Result<TlsAcceptor, String> {
+pub(super) async fn certificate(work: &Path) -> BenchResult<TlsAcceptor> {
     let (config, pem) = tokio::task::spawn_blocking(identity)
         .await
         .map_err(text)??;
@@ -43,7 +44,7 @@ pub(super) async fn certificate(work: &Path) -> Result<TlsAcceptor, String> {
         .map_err(text)?;
     Ok(TlsAcceptor::from(Arc::new(config)))
 }
-pub(super) fn identity() -> Result<(ServerConfig, String), String> {
+pub(super) fn identity() -> BenchResult<(ServerConfig, String)> {
     let certificate = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).map_err(text)?;
     let key = rustls_pki_types::PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());
     let mut config = ServerConfig::builder_with_provider(Arc::new(
@@ -62,20 +63,25 @@ pub(super) async fn serve<N: Network>(
     acceptor: TlsAcceptor,
     upstream: SocketAddr,
     server_cancel: CancellationToken,
-) -> Result<Report, String> {
+) -> BenchResult<Report> {
     let incoming = stream::try_unfold(
         (server_listener, server_cancel.child_token()),
         |(listener, cancel)| async move {
-            loop {
+            let mut accepted = None;
+            while accepted.is_none() {
                 tokio::select! {
                     biased;
                     () = cancel.cancelled() => return Ok(None),
-                    accepted = N::accept(&listener) => match accepted {
-                        Err(error) if matches!(error.kind(),std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock) => tokio::time::sleep(Duration::from_millis(10)).await,
+                    attempt = N::accept(&listener) => match attempt {
+                        Err(error) if matches!(error.kind(), io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset | io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock) => tokio::time::sleep(Duration::from_millis(10)).await,
                         Err(error) => return Err(text(error)),
-                        Ok(socket) => return Ok(Some((socket,(listener,cancel)))),
+                        Ok(socket) => accepted = Some(socket),
                     }
                 }
+            }
+            match accepted {
+                Some(socket) => Ok(Some((socket, (listener, cancel)))),
+                None => std::future::pending().await,
             }
         },
     );
@@ -97,7 +103,7 @@ async fn pipe<N: Network>(
     acceptor: &TlsAcceptor,
     upstream: SocketAddr,
     cancel: &CancellationToken,
-) -> Result<bool, String> {
+) -> BenchResult<bool> {
     tokio::select! {
         biased;
         () = cancel.cancelled() => Ok(false),
@@ -144,13 +150,12 @@ where
     let (rr, rw) = tokio::io::split(right);
     let relay = async { tokio::try_join!(forward(lr, rw, &activity), forward(rr, lw, &activity)) };
     tokio::pin!(relay);
-    loop {
-        tokio::select! {
-            result = &mut relay => return result.map(|_| ()),
-            () = activity.notified() => {},
-            () = tokio::time::sleep(Duration::from_secs(60)) => return Err(io::ErrorKind::TimedOut.into()),
-        }
-    }
+    while let Some(()) = tokio::select! {
+        result = &mut relay => return result.map(|_| ()),
+        () = activity.notified() => Some(()),
+        () = tokio::time::sleep(Duration::from_secs(60)) => return Err(io::ErrorKind::TimedOut.into()),
+    } {}
+    Ok(())
 }
 
 async fn forward(
@@ -158,23 +163,25 @@ async fn forward(
     mut writer: impl AsyncWrite + Unpin,
     activity: &tokio::sync::Notify,
 ) -> io::Result<()> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncWriteExt;
     let mut buffer = vec![0; 8192];
-    loop {
-        let len = reader.read(&mut buffer).await?;
-        if len == 0 {
-            return writer.shutdown().await;
-        }
+    while let Some(len) = read_chunk(&mut reader, &mut buffer).await? {
         writer
             .write_all(buffer.get(..len).ok_or(io::ErrorKind::InvalidData)?)
             .await?;
         writer.flush().await?;
         activity.notify_one();
     }
+    writer.shutdown().await
 }
 
-fn text(error: impl std::fmt::Display) -> String {
-    error.to_string()
+async fn read_chunk<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    buffer: &mut [u8],
+) -> io::Result<Option<usize>> {
+    use tokio::io::AsyncReadExt;
+    let len = reader.read(buffer).await?;
+    Ok((len != 0).then_some(len))
 }
 
 #[cfg(test)]

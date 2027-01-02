@@ -43,6 +43,17 @@ fn finding_scope_matches(resource: &ResourceKey, finding: &Finding) -> bool {
             .all(|provenance| scope_matches(resource, provenance.context()))
 }
 
+fn observation_key_matches(
+    observation: &BackupObservation<'_>,
+    subject_key: &[u8],
+    finding: &Finding,
+) -> bool {
+    finding.rule_id() == observation.rule_id
+        && finding.rule_version() == observation.rule_version
+        && finding.subject_key() == subject_key
+        && finding.period() == observation.period
+}
+
 pub const BACKUP_RULE_ID: &[u8] = b"wbackup02.expired_recovery_point";
 pub const REDUNDANT_BACKUP_RULE_ID: &[u8] = b"wbackup02.redundant_cross_region_copy";
 pub const BACKUP_RULE_VERSION: &[u8] = b"1";
@@ -204,20 +215,15 @@ impl<T> StableArena<T> {
             next: OnceLock::new(),
         });
         let mut link = &self.head;
-        loop {
-            match link.get() {
-                Some(node) => link = &node.next,
-                None => {
-                    if link.set(new_node).is_err() {
-                        return Err(BackupIntakeError::ArenaInvariant);
-                    }
-                    return link
-                        .get()
-                        .map(|node| &node.value)
-                        .ok_or(BackupIntakeError::ArenaInvariant);
-                }
-            }
+        while let Some(node) = link.get() {
+            link = &node.next;
         }
+        if link.set(new_node).is_err() {
+            return Err(BackupIntakeError::ArenaInvariant);
+        }
+        link.get()
+            .map(|node| &node.value)
+            .ok_or(BackupIntakeError::ArenaInvariant)
     }
 }
 
@@ -355,19 +361,16 @@ impl BackupIntake {
             CheckId::ExpiredRecoveryPoint => BACKUP_RULE_ID,
             CheckId::RedundantCrossRegionCopy => REDUNDANT_BACKUP_RULE_ID,
         };
-        let intake_outcome = self.record(
-            builder,
-            BackupObservation {
-                rule_id,
-                rule_version: BACKUP_RULE_VERSION,
-                resource,
-                evidence_source,
-                evidence_reference,
-                period,
-                observed_at_ms,
-            },
-            section_id,
-        )?;
+        let observation = BackupObservation {
+            rule_id,
+            rule_version: BACKUP_RULE_VERSION,
+            resource,
+            evidence_source,
+            evidence_reference,
+            period,
+            observed_at_ms,
+        };
+        let intake_outcome = self.record(builder, &observation, section_id)?;
         Ok(BackupIntakeResult {
             intake_outcome,
             check,
@@ -382,7 +385,7 @@ impl BackupIntake {
     fn record<'a>(
         &'a self,
         builder: &mut ViewBuilder<'a>,
-        observation: BackupObservation<'_>,
+        observation: &BackupObservation<'_>,
         section_id: &str,
     ) -> Result<BackupIntakeOutcome, BackupIntakeError> {
         let outcome = match self.record_ledger(observation) {
@@ -439,7 +442,7 @@ impl BackupIntake {
 
     fn record_ledger(
         &self,
-        observation: BackupObservation<'_>,
+        observation: &BackupObservation<'_>,
     ) -> Result<DedupOutcome, BackupIntakeError> {
         let subject_key = recovery_point_subject_key(observation.resource);
         if observation.evidence_source.is_empty()
@@ -461,17 +464,12 @@ impl BackupIntake {
         }
         {
             let log = self.log.borrow();
-            let same_key = log.entries().iter().any(|entry| {
-                entry.rule_id() == observation.rule_id
-                    && entry.rule_version() == observation.rule_version
-                    && entry.subject_key() == subject_key.as_slice()
-                    && entry.period() == observation.period
-            });
+            let same_key = log
+                .entries()
+                .iter()
+                .any(|entry| observation_key_matches(observation, &subject_key, entry));
             let same_resource = log.entries().iter().any(|entry| {
-                entry.rule_id() == observation.rule_id
-                    && entry.rule_version() == observation.rule_version
-                    && entry.subject_key() == subject_key.as_slice()
-                    && entry.period() == observation.period
+                observation_key_matches(observation, &subject_key, entry)
                     && finding_scope_matches(observation.resource, entry)
             });
             if same_key && !same_resource {
@@ -505,7 +503,7 @@ impl BackupIntake {
     fn publish_section<'a>(
         &'a self,
         builder: &mut ViewBuilder<'a>,
-        observation: BackupObservation<'_>,
+        observation: &BackupObservation<'_>,
         section_id: &str,
     ) -> Result<(), BackupIntakeError> {
         let subject_key = recovery_point_subject_key(observation.resource);
@@ -516,16 +514,15 @@ impl BackupIntake {
             matched
                 .try_reserve_exact(entries.len())
                 .map_err(|_| BackupIntakeError::Capacity { limit: ARENA_LIMIT })?;
-            for entry in entries {
-                if entry.rule_id() == observation.rule_id
-                    && entry.rule_version() == observation.rule_version
-                    && entry.subject_key() == subject_key.as_slice()
-                    && entry.period() == observation.period
-                    && finding_scope_matches(observation.resource, entry)
-                {
-                    matched.push(*entry);
-                }
-            }
+            matched.extend(
+                entries
+                    .iter()
+                    .filter(|entry| {
+                        observation_key_matches(observation, &subject_key, entry)
+                            && finding_scope_matches(observation.resource, entry)
+                    })
+                    .copied(),
+            );
             matched
         };
         let stable_key = self.intern_key(observation.resource)?;
@@ -751,7 +748,7 @@ mod tests {
         intake
             .record(
                 &mut builder,
-                observation(&key, 1, 1_000),
+                &observation(&key, 1, 1_000),
                 "wbackup02.current",
             )
             .must("publish");
@@ -794,7 +791,7 @@ mod tests {
         intake
             .record(
                 &mut builder,
-                observation(&key, 1, 1_000),
+                &observation(&key, 1, 1_000),
                 "wbackup02.current",
             )
             .must("publish");

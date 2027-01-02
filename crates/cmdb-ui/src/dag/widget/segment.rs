@@ -1,3 +1,5 @@
+use std::borrow::Borrow;
+
 use makepad_widgets::{Cx2d, DVec2, Rect, Vec4f, dvec2, vec4};
 
 use super::DrawDagLine;
@@ -5,10 +7,12 @@ use super::DrawDagLine;
 pub(crate) fn draw_segment(
     draw_line: &mut DrawDagLine,
     cx: &mut Cx2d,
-    rect: Rect,
-    (a, b): (DVec2, DVec2),
-    (width, color): (f32, Vec4f),
+    rect: impl Borrow<Rect>,
+    (a, b): (impl Borrow<DVec2>, impl Borrow<DVec2>),
+    (width, color): (f32, impl Borrow<Vec4f>),
 ) {
+    let (rect, a, b, color) = (rect.borrow(), a.borrow(), b.borrow(), color.borrow());
+    let (a, b, color) = (*a, *b, *color);
     let inset = f64::from(width) * 0.5;
     let flowing = draw_line.flow > 0.0;
     let clipped = if flowing {
@@ -59,17 +63,23 @@ pub(crate) fn draw_segment(
     }
 }
 
-pub(crate) fn clip_segment(rect: Rect, a: DVec2, b: DVec2, inset: f64) -> Option<(DVec2, DVec2)> {
+pub(crate) fn clip_segment(
+    rect: impl Borrow<Rect>,
+    a: impl Borrow<DVec2>,
+    b: impl Borrow<DVec2>,
+    inset: f64,
+) -> Option<(DVec2, DVec2)> {
     clip_segment_with_range(rect, a, b, inset).map(|(start, end, _, _)| (start, end))
 }
 
-#[allow(clippy::arithmetic_side_effects)]
 fn clip_segment_with_range(
-    rect: Rect,
-    a: DVec2,
-    b: DVec2,
+    rect: impl Borrow<Rect>,
+    a: impl Borrow<DVec2>,
+    b: impl Borrow<DVec2>,
     inset: f64,
 ) -> Option<(DVec2, DVec2, f64, f64)> {
+    let (rect, a, b) = (rect.borrow(), a.borrow(), b.borrow());
+    let (rect, a, b) = (*rect, *a, *b);
     if rect.size.x < 2.0 * inset || rect.size.y < 2.0 * inset {
         return None;
     }
@@ -87,7 +97,7 @@ fn clip_segment_with_range(
     if a.x.max(b.x) < left || a.x.min(b.x) > right || a.y.max(b.y) < top || a.y.min(b.y) > bottom {
         return None;
     }
-    let delta = b - a;
+    let delta = dvec2(b.x - a.x, b.y - a.y);
     let mut first = 0.0_f64;
     let mut last = 1.0_f64;
     for (denominator, numerator) in [
@@ -96,29 +106,34 @@ fn clip_segment_with_range(
         (-delta.y, a.y - top),
         (delta.y, bottom - a.y),
     ] {
-        if denominator.abs() < f64::EPSILON {
-            if numerator < 0.0 {
-                return None;
-            }
-            continue;
-        }
-        let ratio = numerator / denominator;
-        if denominator < 0.0 {
-            if ratio > last {
-                return None;
-            }
-            first = first.max(ratio);
-        } else {
-            if ratio < first {
-                return None;
-            }
-            last = last.min(ratio);
+        if !clip_bound(denominator, numerator, &mut first, &mut last) {
+            return None;
         }
     }
     if first > last {
         return None;
     }
-    Some((a + delta * first, a + delta * last, first, last))
+    let point_at = |fraction: f64| dvec2(a.x + delta.x * fraction, a.y + delta.y * fraction);
+    Some((point_at(first), point_at(last), first, last))
+}
+
+fn clip_bound(denominator: f64, numerator: f64, first: &mut f64, last: &mut f64) -> bool {
+    if denominator.abs() < f64::EPSILON {
+        return numerator >= 0.0;
+    }
+    let ratio = numerator / denominator;
+    if denominator < 0.0 {
+        if ratio > *last {
+            return false;
+        }
+        *first = first.max(ratio);
+    } else {
+        if ratio < *first {
+            return false;
+        }
+        *last = last.min(ratio);
+    }
+    true
 }
 
 #[cfg(test)]

@@ -117,16 +117,30 @@ fn kind(value: &str) -> bool {
     let mut separators = 0_u8;
     let mut populated = false;
     while let Some(byte) = bytes.next() {
-        if byte.is_ascii_alphanumeric() {
-            populated = true;
-        } else if byte == b':' && populated && separators < 2 && bytes.next() == Some(b':') {
-            separators = separators.saturating_add(1);
-            populated = false;
-        } else {
-            return false;
+        if kind_byte(byte, &mut bytes, &mut populated, &mut separators) {
+            continue;
         }
+        return false;
     }
     populated && separators == 2
+}
+
+fn kind_byte(
+    byte: u8,
+    bytes: &mut impl Iterator<Item = u8>,
+    populated: &mut bool,
+    separators: &mut u8,
+) -> bool {
+    if byte.is_ascii_alphanumeric() {
+        *populated = true;
+        return true;
+    }
+    if byte == b':' && *populated && *separators < 2 && bytes.next() == Some(b':') {
+        *separators = separators.saturating_add(1);
+        *populated = false;
+        return true;
+    }
+    false
 }
 
 fn resource(value: &str) -> bool {

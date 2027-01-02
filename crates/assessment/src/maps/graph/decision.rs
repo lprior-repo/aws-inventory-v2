@@ -866,6 +866,26 @@ mod proofs {
         left == right
     }
 
+    fn first_sorted_duplicate<'a>(
+        rows: &[&'a inventory_core::inventory::ResourceKey],
+    ) -> (
+        Option<&'a inventory_core::inventory::ResourceKey>,
+        Option<usize>,
+    ) {
+        let mut duplicate = None;
+        let mut duplicate_index = None;
+        for left in 0..rows.len() {
+            for right in left + 1..rows.len() {
+                if !resource_key_duplicate(rows[left], rows[right]) || duplicate.is_some() {
+                    continue;
+                }
+                duplicate = rows.get(left).copied();
+                duplicate_index = Some(left);
+            }
+        }
+        (duplicate, duplicate_index)
+    }
+
     #[kani::proof]
     #[kani::unwind(32)]
     fn production_projection_matches_resource_key_equality_for_four_rows() {
@@ -889,18 +909,7 @@ mod proofs {
         let rows = [first, second, third, fourth];
         let mut expected_rows = rows.each_ref();
         expected_rows.sort_unstable();
-        let mut expected_duplicate = None;
-        let mut expected_duplicate_index = None;
-        for left in 0..expected_rows.len() {
-            for right in left + 1..expected_rows.len() {
-                if resource_key_duplicate(expected_rows[left], expected_rows[right])
-                    && expected_duplicate.is_none()
-                {
-                    expected_duplicate = expected_rows.get(left).copied();
-                    expected_duplicate_index = Some(left);
-                }
-            }
-        }
+        let (expected_duplicate, expected_duplicate_index) = first_sorted_duplicate(&expected_rows);
 
         let input = SnapshotEvidence {
             coverage: SnapshotCoverage::Complete,

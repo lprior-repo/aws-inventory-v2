@@ -54,18 +54,34 @@ generate the catalog:
 git lfs install --local
 git fetch --no-tags origin fabcbd702dad135aace124ae477add0685afc99e
 git lfs fetch origin fabcbd702dad135aace124ae477add0685afc99e
+moon run aws-inventory:catalog-inputs
 moon run aws-inventory:catalog-bootstrap
 cargo build --locked --release --features fleet
 ```
+
+`catalog-inputs` runs the standalone `scripts/catalog-inputs` tool (its own
+workspace, no dependency on any crate in this repository) and restores the 24
+reviewed paths listed in `crates/catalog-tool/src/catalog_inputs.txt` from the
+pinned Git tree above. Without Moon, run
+`cargo run --locked --manifest-path scripts/catalog-inputs/Cargo.toml` from the
+repository root instead. This step is what restores
+`catalog/cloudcontrol-resources.toml`, which `catalog-tool` embeds with
+`include_str!` at compile time, so it must run before any `cargo` command in a
+fresh checkout. The other path `catalog-tool` embeds,
+`catalog/overlay/defer-inputs.txt`, is a small reviewed list and is tracked in
+Git; the rest of `catalog/` stays ignored and is materialized by these two
+commands.
 
 Both `fleet` and `sweep` use the catalog client. Regenerate the catalog after
 updating the models or operation inputs. No separate service-client generation
 step is needed.
 
 The bootstrap command writes `catalog/aws-api.catalog`, the other ignored
-catalog outputs, and `MANIFEST.sha256`. It requires a clean models submodule at
-the pinned commit. On Windows, check out the submodule with Git line-ending
-conversion disabled, so model files keep their committed LF bytes:
+catalog outputs, and `MANIFEST.sha256`. The `aws-inventory` binary embeds that
+catalog, so it cannot compile before the bootstrap either. The bootstrap
+requires a clean models submodule at the pinned commit. On Windows, check out
+the submodule with Git line-ending conversion disabled, so model files keep
+their committed LF bytes:
 
 ```powershell
 git -c core.autocrlf=false submodule update --init --depth 1 -- .local/aws-models

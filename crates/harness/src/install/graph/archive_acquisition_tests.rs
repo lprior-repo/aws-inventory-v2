@@ -17,7 +17,9 @@ struct Reset;
 
 impl Drop for Reset {
     fn drop(&mut self) {
-        SCENARIO.with(|scenario| drop(scenario.borrow_mut().take()));
+        SCENARIO.with(|scenario| {
+            let _ = scenario.borrow_mut().take();
+        });
     }
 }
 

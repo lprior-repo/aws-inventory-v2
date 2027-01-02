@@ -674,15 +674,7 @@ pub fn evaluate_pack(evidence: &[LogGroupEvidence]) -> Result<Vec<CheckResult>, 
     let mut by_resource: BTreeMap<&str, &LogGroupEvidence> = BTreeMap::new();
     let mut conflicts = BTreeMap::new();
     for row in evidence {
-        match by_resource.get(row.resource_id.as_str()) {
-            Some(previous) if *previous != row => {
-                conflicts.insert(row.resource_id.as_str(), ());
-            }
-            Some(_) => {}
-            None => {
-                by_resource.insert(row.resource_id.as_str(), row);
-            }
-        }
+        collect_resource_row(&mut by_resource, &mut conflicts, row);
     }
     let result_capacity = by_resource
         .len()
@@ -690,38 +682,72 @@ pub fn evaluate_pack(evidence: &[LogGroupEvidence]) -> Result<Vec<CheckResult>, 
         .ok_or(PackError::TooManyRows)?;
     let mut results = Vec::with_capacity(result_capacity);
     for (resource_id, row) in &by_resource {
-        if conflicts.contains_key(resource_id) {
-            for id in CheckId::all() {
-                results.push(not_assessed(
-                    id,
-                    row,
-                    NotAssessedReason::ConflictingEvidence,
-                ));
-            }
-        } else {
-            results.extend([
-                evaluate_infinite_log_retention(row),
-                evaluate_stale_billed_log_storage(row),
-            ]);
-        }
+        collect_check_results(&mut results, resource_id, row, &conflicts);
     }
     let mut log = FindingLog::new();
     for result in &mut results {
-        let finding = finding_for_result(result, evidence_for_result(&by_resource, result)?)?;
-        log.record(&finding)?;
-        result.finding = Some(
-            log.entries()
-                .iter()
-                .find(|entry| {
-                    entry.rule_id() == result.id.as_str().as_bytes()
-                        && entry.subject_key() == result.evidence.resource_id.as_bytes()
-                        && entry.period() == finding.period()
-                })
-                .copied()
-                .ok_or(PackError::MissingIdentity)?,
-        );
+        attach_result_finding(&mut log, result, &by_resource)?;
     }
     Ok(results)
+}
+
+fn collect_resource_row<'a>(
+    by_resource: &mut BTreeMap<&'a str, &'a LogGroupEvidence>,
+    conflicts: &mut BTreeMap<&'a str, ()>,
+    row: &'a LogGroupEvidence,
+) {
+    match by_resource.get(row.resource_id.as_str()) {
+        Some(previous) if *previous != row => {
+            conflicts.insert(row.resource_id.as_str(), ());
+        }
+        Some(_) => {}
+        None => {
+            by_resource.insert(row.resource_id.as_str(), row);
+        }
+    }
+}
+
+fn collect_check_results(
+    results: &mut Vec<CheckResult>,
+    resource_id: &str,
+    row: &LogGroupEvidence,
+    conflicts: &BTreeMap<&str, ()>,
+) {
+    if conflicts.contains_key(resource_id) {
+        for id in CheckId::all() {
+            results.push(not_assessed(
+                id,
+                row,
+                NotAssessedReason::ConflictingEvidence,
+            ));
+        }
+        return;
+    }
+    results.extend([
+        evaluate_infinite_log_retention(row),
+        evaluate_stale_billed_log_storage(row),
+    ]);
+}
+
+fn attach_result_finding<'a>(
+    log: &mut FindingLog,
+    result: &mut CheckResult,
+    by_resource: &BTreeMap<&'a str, &'a LogGroupEvidence>,
+) -> Result<(), PackError> {
+    let finding = finding_for_result(result, evidence_for_result(by_resource, result)?)?;
+    log.record(&finding)?;
+    result.finding = Some(
+        log.entries()
+            .iter()
+            .find(|entry| {
+                entry.rule_id() == result.id.as_str().as_bytes()
+                    && entry.subject_key() == result.evidence.resource_id.as_bytes()
+                    && entry.period() == finding.period()
+            })
+            .copied()
+            .ok_or(PackError::MissingIdentity)?,
+    );
+    Ok(())
 }
 
 fn evidence_for_result<'a>(
@@ -785,27 +811,27 @@ fn finding_for_result(
     if source.is_empty() {
         return Err(PackError::MissingIdentity);
     }
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
         context,
-        coverage,
-        reason,
-        evidence.observed_at_ms,
-        if coverage == CoverageClass::Unreadable {
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: evidence.observed_at_ms,
+        confidence_permille: if coverage == CoverageClass::Unreadable {
             999
         } else {
             1_000
         },
-        basis,
-    )?;
-    Finding::new(
-        result.id.as_str().as_bytes(),
-        b"1",
-        evidence.resource_id.as_bytes(),
-        source.as_bytes(),
-        evidence.evidence_reference,
-        evidence.billing_period,
+        amount_basis: basis,
+    })?;
+    Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: result.id.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: evidence.resource_id.as_bytes(),
+        evidence_source: source.as_bytes(),
+        evidence_reference: evidence.evidence_reference,
+        period: evidence.billing_period,
         envelope,
-    )
+    })
     .map_err(PackError::from)
 }
 

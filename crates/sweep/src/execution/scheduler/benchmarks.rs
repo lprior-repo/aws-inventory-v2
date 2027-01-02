@@ -1,5 +1,5 @@
 use super::{SweepError, SweepSummary, run};
-use std::{cell::Cell, time::Duration};
+use std::{cell::Cell, io::Write as _, time::Duration};
 
 #[derive(Debug)]
 struct Measurement {
@@ -7,6 +7,13 @@ struct Measurement {
     single_claims: usize,
     peak: usize,
     elapsed: Duration,
+}
+
+fn print_line(arguments: std::fmt::Arguments<'_>) {
+    let result = std::io::stdout().lock().write_fmt(arguments);
+    if let Err(error) = result {
+        panic!("failed printing to stdout: {error}");
+    }
 }
 
 async fn workload(concurrency: usize, stagger: u32) -> Result<Measurement, SweepError> {
@@ -34,7 +41,7 @@ async fn workload(concurrency: usize, stagger: u32) -> Result<Measurement, Sweep
         |lease: u32| async move {
             active.set(active.get().saturating_add(1));
             peak.set(peak.get().max(active.get()));
-            let jitter = lease.checked_rem(stagger).unwrap_or(0);
+            let jitter = lease.checked_rem(stagger).map_or(0, |remainder| remainder);
             let delay = 10_u64.saturating_add(u64::from(jitter));
             tokio::time::sleep(Duration::from_millis(delay)).await;
             active.set(active.get().saturating_sub(1));
@@ -63,7 +70,7 @@ async fn ready_completion_claim_counts() -> Result<(), SweepError> {
         [("burst", 256, 0, 100), ("staggered", 64, 17, 1_286)]
     {
         let result = workload(concurrency, stagger).await?;
-        println!("virtual {name} {result:?}");
+        print_line(format_args!("virtual {name} {result:?}\n"));
         assert_eq!(result.peak, concurrency);
         assert!(
             result.claims <= maximum_claims,
@@ -80,13 +87,13 @@ async fn benchmark_ready_completion_claims() -> Result<(), SweepError> {
     for trial in 0..5 {
         for (name, concurrency, stagger) in [("burst", 256, 0), ("staggered", 64, 17)] {
             let result = workload(concurrency, stagger).await?;
-            println!(
-                "trial={trial} scenario={name} pages=4096 concurrency={concurrency} claims={} single_claims={} peak={} elapsed_ms={:.3}",
+            print_line(format_args!(
+                "trial={trial} scenario={name} pages=4096 concurrency={concurrency} claims={} single_claims={} peak={} elapsed_ms={:.3}\n",
                 result.claims,
                 result.single_claims,
                 result.peak,
                 result.elapsed.as_secs_f64() * 1000.0,
-            );
+            ));
         }
     }
     Ok(())

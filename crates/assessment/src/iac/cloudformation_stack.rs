@@ -146,54 +146,33 @@ verus! {
 impl StackStatus {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result.captures(value@),))]
     fn parse(value: &str) -> Self {
-        if value == "CREATE_IN_PROGRESS" {
-            Self::CreateInProgress
-        } else if value == "CREATE_FAILED" {
-            Self::CreateFailed
-        } else if value == "CREATE_COMPLETE" {
-            Self::CreateComplete
-        } else if value == "ROLLBACK_IN_PROGRESS" {
-            Self::RollbackInProgress
-        } else if value == "ROLLBACK_FAILED" {
-            Self::RollbackFailed
-        } else if value == "ROLLBACK_COMPLETE" {
-            Self::RollbackComplete
-        } else if value == "DELETE_IN_PROGRESS" {
-            Self::DeleteInProgress
-        } else if value == "DELETE_FAILED" {
-            Self::DeleteFailed
-        } else if value == "DELETE_COMPLETE" {
-            Self::DeleteComplete
-        } else if value == "UPDATE_IN_PROGRESS" {
-            Self::UpdateInProgress
-        } else if value == "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS" {
-            Self::UpdateCompleteCleanupInProgress
-        } else if value == "UPDATE_COMPLETE" {
-            Self::UpdateComplete
-        } else if value == "UPDATE_FAILED" {
-            Self::UpdateFailed
-        } else if value == "UPDATE_ROLLBACK_IN_PROGRESS" {
-            Self::UpdateRollbackInProgress
-        } else if value == "UPDATE_ROLLBACK_FAILED" {
-            Self::UpdateRollbackFailed
-        } else if value == "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS" {
-            Self::UpdateRollbackCompleteCleanupInProgress
-        } else if value == "UPDATE_ROLLBACK_COMPLETE" {
-            Self::UpdateRollbackComplete
-        } else if value == "REVIEW_IN_PROGRESS" {
-            Self::ReviewInProgress
-        } else if value == "IMPORT_IN_PROGRESS" {
-            Self::ImportInProgress
-        } else if value == "IMPORT_COMPLETE" {
-            Self::ImportComplete
-        } else if value == "IMPORT_ROLLBACK_IN_PROGRESS" {
-            Self::ImportRollbackInProgress
-        } else if value == "IMPORT_ROLLBACK_FAILED" {
-            Self::ImportRollbackFailed
-        } else if value == "IMPORT_ROLLBACK_COMPLETE" {
-            Self::ImportRollbackComplete
-        } else {
-            Self::Unknown(value.to_owned())
+        match value {
+            "CREATE_IN_PROGRESS" => Self::CreateInProgress,
+            "CREATE_FAILED" => Self::CreateFailed,
+            "CREATE_COMPLETE" => Self::CreateComplete,
+            "ROLLBACK_IN_PROGRESS" => Self::RollbackInProgress,
+            "ROLLBACK_FAILED" => Self::RollbackFailed,
+            "ROLLBACK_COMPLETE" => Self::RollbackComplete,
+            "DELETE_IN_PROGRESS" => Self::DeleteInProgress,
+            "DELETE_FAILED" => Self::DeleteFailed,
+            "DELETE_COMPLETE" => Self::DeleteComplete,
+            "UPDATE_IN_PROGRESS" => Self::UpdateInProgress,
+            "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS" => Self::UpdateCompleteCleanupInProgress,
+            "UPDATE_COMPLETE" => Self::UpdateComplete,
+            "UPDATE_FAILED" => Self::UpdateFailed,
+            "UPDATE_ROLLBACK_IN_PROGRESS" => Self::UpdateRollbackInProgress,
+            "UPDATE_ROLLBACK_FAILED" => Self::UpdateRollbackFailed,
+            "UPDATE_ROLLBACK_COMPLETE_CLEANUP_IN_PROGRESS" => {
+                Self::UpdateRollbackCompleteCleanupInProgress
+            }
+            "UPDATE_ROLLBACK_COMPLETE" => Self::UpdateRollbackComplete,
+            "REVIEW_IN_PROGRESS" => Self::ReviewInProgress,
+            "IMPORT_IN_PROGRESS" => Self::ImportInProgress,
+            "IMPORT_COMPLETE" => Self::ImportComplete,
+            "IMPORT_ROLLBACK_IN_PROGRESS" => Self::ImportRollbackInProgress,
+            "IMPORT_ROLLBACK_FAILED" => Self::ImportRollbackFailed,
+            "IMPORT_ROLLBACK_COMPLETE" => Self::ImportRollbackComplete,
+            _ => Self::Unknown(value.to_owned()),
         }
     }
 }
@@ -438,14 +417,9 @@ fn parse_summary(
         Some(Value::String(value)) => (true, Some(value.as_str())),
         Some(_) => (true, None),
     };
-    parse_stack_fields(
-        remaining,
-        stack_id_present,
-        raw_stack_id,
-        status_present,
-        raw_status,
-        region,
-    )
+    let fields =
+        decision::SummaryFields::new(stack_id_present, raw_stack_id, status_present, raw_status);
+    parse_stack_fields(remaining, &fields, region)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -511,35 +485,26 @@ pub(super) fn parse_stack_list_with_budget(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result is Ok ==> raw_stack_id is Some && raw_status is Some
-        && result->Ok_0.stack_id.text() == raw_stack_id->Some_0@
-        && result->Ok_0.status.captures(raw_status->Some_0@)
+    result is Ok ==> fields.raw_id is Some && fields.raw_status is Some
+        && result->Ok_0.stack_id.text() == fields.raw_id->Some_0@
+        && result->Ok_0.status.captures(fields.raw_status->Some_0@)
         && result->Ok_0.region == region
         && result->Ok_0.evidence.stack_id == CapturedField::Present
         && result->Ok_0.evidence.status == CapturedField::Present,
 ))]
 fn parse_stack_fields(
     remaining: &mut usize,
-    stack_id_present: bool,
-    raw_stack_id: Option<&str>,
-    status_present: bool,
-    raw_status: Option<&str>,
+    fields: &decision::SummaryFields<'_>,
     region: Region,
 ) -> Result<StackRecord, StackParseError> {
-    let fields = decision::capture_fields(
-        stack_id_present,
-        raw_stack_id,
-        status_present,
-        raw_status,
-        region.as_str(),
-        *remaining,
-    )?;
-    *remaining = fields.remaining;
-    Ok(StackRecord::from_fields(fields, region))
+    let captured = decision::capture_fields(fields, region.as_str(), *remaining)?;
+    *remaining = captured.remaining;
+    Ok(StackRecord::from_fields(captured, region))
 }
 
 #[cfg(kani)]
 mod proofs {
+    use super::decision::SummaryFields;
     use super::{CapturedField, StackId, StackParseError, StackStatus, parse_stack_fields};
     use inventory_core::inventory::Region;
 
@@ -577,10 +542,7 @@ mod proofs {
         kani::cover!(status_case == 6, "empty status is reachable");
         let parsed = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            true,
-            Some(MINIMAL_VALID_ARN),
-            status_present,
-            raw_status,
+            &SummaryFields::new(true, Some(MINIMAL_VALID_ARN), status_present, raw_status),
             region,
         );
         match status_case {
@@ -624,10 +586,7 @@ mod proofs {
         };
         let parsed = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            true,
-            Some(MINIMAL_VALID_ARN),
-            true,
-            Some(status),
+            &SummaryFields::new(true, Some(MINIMAL_VALID_ARN), true, Some(status)),
             region,
         );
         kani::cover!(last == b'E' && parsed.is_ok(), "terminal status accepted");
@@ -665,10 +624,7 @@ mod proofs {
         let Ok(commercial) = commercial else { return };
         let accepted = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            true,
-            Some(MINIMAL_VALID_ARN),
-            true,
-            Some("DELETE_COMPLETE"),
+            &SummaryFields::new(true, Some(MINIMAL_VALID_ARN), true, Some("DELETE_COMPLETE")),
             commercial,
         );
         kani::cover!(accepted.is_ok(), "commercial region accepted");
@@ -681,10 +637,12 @@ mod proofs {
         let Ok(unknown) = unknown else { return };
         let rejected = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            true,
-            Some("arn:aws:cloudformation:zz-east-1:000000000000:stack/a/b"),
-            true,
-            Some("DELETE_COMPLETE"),
+            &SummaryFields::new(
+                true,
+                Some("arn:aws:cloudformation:zz-east-1:000000000000:stack/a/b"),
+                true,
+                Some("DELETE_COMPLETE"),
+            ),
             unknown,
         );
         kani::cover!(
@@ -702,19 +660,13 @@ mod proofs {
         let Ok(region) = region else { return };
         let accepted = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            true,
-            Some(MINIMAL_VALID_ARN),
-            true,
-            Some("CREATE_COMPLETE"),
+            &SummaryFields::new(true, Some(MINIMAL_VALID_ARN), true, Some("CREATE_COMPLETE")),
             region.clone(),
         );
         assert!(accepted.is_ok());
         let rejected = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            false,
-            None,
-            true,
-            Some("CREATE_COMPLETE"),
+            &SummaryFields::new(false, None, true, Some("CREATE_COMPLETE")),
             region,
         );
         kani::cover!(
@@ -732,19 +684,18 @@ mod proofs {
         let Ok(region) = region else { return };
         let accepted = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            true,
-            Some(MINIMAL_VALID_ARN),
-            true,
-            Some("CREATE_COMPLETE"),
+            &SummaryFields::new(true, Some(MINIMAL_VALID_ARN), true, Some("CREATE_COMPLETE")),
             region.clone(),
         );
         assert!(accepted.is_ok());
         let rejected = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            true,
-            Some("arn:aws:cloudformation:us-east-1:000000000000:stack/a/*"),
-            true,
-            Some("CREATE_COMPLETE"),
+            &SummaryFields::new(
+                true,
+                Some("arn:aws:cloudformation:us-east-1:000000000000:stack/a/*"),
+                true,
+                Some("CREATE_COMPLETE"),
+            ),
             region.clone(),
         );
         kani::cover!(
@@ -762,10 +713,7 @@ mod proofs {
         let Ok(region) = region else { return };
         let parsed = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            true,
-            Some(MINIMAL_VALID_ARN),
-            true,
-            Some("DELETE_COMPLETE"),
+            &SummaryFields::new(true, Some(MINIMAL_VALID_ARN), true, Some("DELETE_COMPLETE")),
             region,
         );
         kani::cover!(parsed.is_ok(), "minimal valid stack record is reachable");
@@ -784,10 +732,7 @@ mod proofs {
     fn stack_fields_reject_a_missing_id() {
         let parsed = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            false,
-            None,
-            true,
-            Some("CREATE_COMPLETE"),
+            &SummaryFields::new(false, None, true, Some("CREATE_COMPLETE")),
             Region::Global,
         );
         kani::cover!(
@@ -802,10 +747,7 @@ mod proofs {
     fn stack_fields_reject_a_minimal_malformed_id() {
         let parsed = parse_stack_fields(
             &mut { super::MAX_SUMMARY_BYTES },
-            true,
-            Some("a"),
-            true,
-            Some("CREATE_COMPLETE"),
+            &SummaryFields::new(true, Some("a"), true, Some("CREATE_COMPLETE")),
             Region::Global,
         );
         kani::cover!(

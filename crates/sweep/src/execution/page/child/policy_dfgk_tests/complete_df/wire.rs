@@ -125,29 +125,12 @@ pub(super) fn assert_rpc(
         let converted_n = usize::try_from(n).map_err(|_| "RPC body map size exceeds usize")?;
         for _ in 0..converted_n {
             let key = decoder.str()?.to_owned();
-            if actual.contains_key(&key) {
-                return Err(
-                    format!("duplicate field {key} in RPC body for {service}.{operation}").into(),
-                );
-            }
+            ensure_new_field(&actual, &key, service, operation)?;
             let value = decode_cbor_value(&mut decoder)?;
             actual.insert(key, value);
         }
     } else {
-        loop {
-            if decoder.datatype()? == minicbor::data::Type::Break {
-                decoder.skip()?;
-                break;
-            }
-            let key = decoder.str()?.to_owned();
-            if actual.contains_key(&key) {
-                return Err(
-                    format!("duplicate field {key} in RPC body for {service}.{operation}").into(),
-                );
-            }
-            let value = decode_cbor_value(&mut decoder)?;
-            actual.insert(key, value);
-        }
+        decode_indefinite_map(&mut decoder, &mut actual, service, operation)?;
     }
     assert_eq!(
         actual.len(),
@@ -162,6 +145,36 @@ pub(super) fn assert_rpc(
     assert_eq!(expected_map, &actual, "RPC body for {service}.{operation}");
     Ok(())
 }
+fn decode_indefinite_map(
+    decoder: &mut minicbor::Decoder<'_>,
+    actual: &mut serde_json::Map<String, Json>,
+    service: &str,
+    operation: &str,
+) -> TestResult {
+    loop {
+        if decoder.datatype()? == minicbor::data::Type::Break {
+            decoder.skip()?;
+            break Ok(());
+        }
+        let key = decoder.str()?.to_owned();
+        ensure_new_field(actual, &key, service, operation)?;
+        let value = decode_cbor_value(decoder)?;
+        actual.insert(key, value);
+    }
+}
+
+fn ensure_new_field(
+    actual: &serde_json::Map<String, Json>,
+    key: &str,
+    service: &str,
+    operation: &str,
+) -> TestResult {
+    if actual.contains_key(key) {
+        return Err(format!("duplicate field {key} in RPC body for {service}.{operation}").into());
+    }
+    Ok(())
+}
+
 fn decode_cbor_value(decoder: &mut minicbor::Decoder<'_>) -> TestResult<Json> {
     match decoder.datatype()? {
         minicbor::data::Type::U8

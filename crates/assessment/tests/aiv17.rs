@@ -20,7 +20,9 @@ use inventory_assessment::maps::html::{
 };
 use inventory_assessment::maps::layout::MAX_LAYOUT_NODES;
 use inventory_assessment::maps::scene::{ExportScene, prepare_scene};
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, ResourceKey};
 use std::error::Error;
@@ -307,8 +309,7 @@ fn resolved_edge_retains_reference_selector_and_links_only_canonical_in_view_end
     let resolved_target = reference_support::endpoint("i-target")?;
     let composite_edge = ReferenceOutcome::resolved(
         resolved_source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         composite,
         resolved_target,
         &["composite-claim"],
@@ -382,12 +383,10 @@ fn verified_ambiguous_route_is_explicit_and_never_links_candidates() -> Result<(
     let candidates = [first, second];
     let edge = ReferenceOutcome::ambiguous_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target,
         &candidates,
-        &evidence,
-        &["ambiguity-source"],
+        &(&evidence, &["ambiguity-source"]),
     )?;
     let nodes = [
         first.resource_key()?,
@@ -424,8 +423,7 @@ fn unverified_ambiguous_claim_is_not_promoted_to_verified_candidates() -> Result
     let target = reference_support::reference()?;
     let edge = ReferenceOutcome::ambiguous(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target,
         &[first, second],
         &["rule-claim"],
@@ -461,8 +459,7 @@ fn rendered_fixture_preserves_resolved_claim_without_pretending_it_is_verified()
     let reference = reference_support::reference()?;
     let edge = ReferenceOutcome::resolved(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference,
         target,
         &["rule-claim"],
@@ -521,9 +518,7 @@ fn reference_label_byte_limit_includes_visible_selector_mode_names() -> Result<(
     edges.try_reserve_exact(relations.len())?;
     for (relation, value) in relations.iter().zip(value_boxes.iter()) {
         let reference = Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::BoundContextRootText,
             &[],
             value,
@@ -531,8 +526,7 @@ fn reference_label_byte_limit_includes_visible_selector_mode_names() -> Result<(
         )?;
         edges.push(ReferenceOutcome::unresolved(
             source,
-            relation,
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
             reference,
             &["evidence"],
         )?);
@@ -853,9 +847,7 @@ fn node_and_edge_limits_accept_exact_request_and_reject_one_over() -> Result<(),
     edges.try_reserve_exact(MAX_HTML_EDGES)?;
     for relation in &relations {
         let reference = Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::CanonicalId,
             &[],
             "target",
@@ -863,8 +855,7 @@ fn node_and_edge_limits_accept_exact_request_and_reject_one_over() -> Result<(),
         )?;
         edges.push(ReferenceOutcome::unresolved(
             source,
-            relation,
-            EdgeSource::Model,
+            &ReferenceRelation::new(relation, EdgeSource::Model),
             reference,
             &["evidence"],
         )?);

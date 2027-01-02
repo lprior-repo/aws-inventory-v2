@@ -21,7 +21,7 @@ pub(super) fn decode(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatalog
 }
 
 fn alternative(value: &ValueRef<'_>) -> Result<BindingAlternativePlan, RuntimeCatalogError> {
-    let fields = map(*value)?;
+    let fields = map(value)?;
     metadata::only_fields(fields, &[1, 2, 3, 4])?;
     let source = match metadata::integer(fields, 3)? {
         0 => ContextSource::SelectedItem,

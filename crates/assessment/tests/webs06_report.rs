@@ -443,20 +443,22 @@ fn evidence_finding_bound(
         None => inventory_assessment::evidence::fact::AmountBasis::Absent,
     };
     let envelope = inventory_assessment::evidence::fact::Envelope::new(
-        context,
-        if amount_micros.is_some() {
-            CoverageClass::Fresh
-        } else {
-            CoverageClass::NoCoverage
+        &inventory_assessment::evidence::fact::EnvelopeInput {
+            context,
+            coverage_class: if amount_micros.is_some() {
+                CoverageClass::Fresh
+            } else {
+                CoverageClass::NoCoverage
+            },
+            reason_code: if amount_micros.is_some() {
+                ReasonCode::None
+            } else {
+                ReasonCode::FieldAbsent
+            },
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis,
         },
-        if amount_micros.is_some() {
-            ReasonCode::None
-        } else {
-            ReasonCode::FieldAbsent
-        },
-        1_735_689_600_000,
-        1000,
-        amount_basis,
     )?;
     let inner_price_evidence_reference = match price_evidence_reference {
         Some(reference) => reference,
@@ -465,15 +467,15 @@ fn evidence_finding_bound(
         ),
         None => evidence_reference,
     };
-    let finding = Finding::new(
-        identity_for(check).rule_id,
-        RULE_VERSION,
-        SUBJECT_KEY,
-        source,
-        inner_price_evidence_reference,
-        PERIOD,
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: identity_for(check).rule_id,
+        rule_version: RULE_VERSION,
+        subject_key: SUBJECT_KEY,
+        evidence_source: source,
+        evidence_reference: inner_price_evidence_reference,
+        period: PERIOD,
         envelope,
-    )?;
+    })?;
     Ok(finding)
 }
 
@@ -1335,24 +1337,26 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
             return Err("rejected projection must clear the prior amount and fail closed".into());
         }
     }
-    let sibling_finding = Finding::new(
-        b"webs06.other_rule",
-        RULE_VERSION,
-        SUBJECT_KEY,
-        &source,
-        EvidenceReference::from_bytes([23; 32]),
-        PERIOD,
-        inventory_assessment::evidence::fact::Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, &aws_scope("123456789012"))?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            inventory_assessment::evidence::fact::AmountBasis::Gross {
-                usd_micros: 999_999,
+    let sibling_finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: b"webs06.other_rule",
+        rule_version: RULE_VERSION,
+        subject_key: SUBJECT_KEY,
+        evidence_source: &source,
+        evidence_reference: EvidenceReference::from_bytes([23; 32]),
+        period: PERIOD,
+        envelope: inventory_assessment::evidence::fact::Envelope::new(
+            &inventory_assessment::evidence::fact::EnvelopeInput {
+                context: EvidenceContext::known(Eligibility::Eligible, &aws_scope("123456789012"))?,
+                coverage_class: CoverageClass::Fresh,
+                reason_code: ReasonCode::None,
+                observed_at_ms: 1_735_689_600_000,
+                confidence_permille: 1000,
+                amount_basis: inventory_assessment::evidence::fact::AmountBasis::Gross {
+                    usd_micros: 999_999,
+                },
             },
         )?,
-    )?;
+    })?;
     let sibling_view = view_for(&sibling_finding, &key, &source, SectionStatus::Complete)?;
     let sibling_recommendation = current_savings_recommendation(
         &sibling_view,
@@ -1456,22 +1460,24 @@ fn a_recommendation_without_subject_proof_is_rejected_then_recovered() -> Result
     if rejected != Err(IntakeError::IdentityNotBound) || !partial_amount.is_empty() {
         return Err("a partial gross finding must be rejected and clear the amount".into());
     }
-    let known_zero = Finding::new(
-        identity().rule_id,
-        RULE_VERSION,
-        SUBJECT_KEY,
-        &source,
-        price_reference,
-        PERIOD,
-        inventory_assessment::evidence::fact::Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, &aws_scope("123456789012"))?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            inventory_assessment::evidence::fact::AmountBasis::KnownZero,
+    let known_zero = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: identity().rule_id,
+        rule_version: RULE_VERSION,
+        subject_key: SUBJECT_KEY,
+        evidence_source: &source,
+        evidence_reference: price_reference,
+        period: PERIOD,
+        envelope: inventory_assessment::evidence::fact::Envelope::new(
+            &inventory_assessment::evidence::fact::EnvelopeInput {
+                context: EvidenceContext::known(Eligibility::Eligible, &aws_scope("123456789012"))?,
+                coverage_class: CoverageClass::Fresh,
+                reason_code: ReasonCode::None,
+                observed_at_ms: 1_735_689_600_000,
+                confidence_permille: 1000,
+                amount_basis: inventory_assessment::evidence::fact::AmountBasis::KnownZero,
+            },
         )?,
-    )?;
+    })?;
     let gross_zero = evidence_finding_bound(
         CheckId::LegacyMagneticRateGap,
         Some(0),
@@ -1776,22 +1782,26 @@ fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<
     let source = b"cur://webs06-incremental";
     let context = EvidenceContext::known(Eligibility::Eligible, &aws_scope("123456789012"))?;
     let envelope = inventory_assessment::evidence::fact::Envelope::new(
-        context,
-        CoverageClass::Partial,
-        ReasonCode::PartialCoverage,
-        1_735_689_600_000,
-        1000,
-        inventory_assessment::evidence::fact::AmountBasis::Incremental { usd_micros: 200 },
+        &inventory_assessment::evidence::fact::EnvelopeInput {
+            context,
+            coverage_class: CoverageClass::Partial,
+            reason_code: ReasonCode::PartialCoverage,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: inventory_assessment::evidence::fact::AmountBasis::Incremental {
+                usd_micros: 200,
+            },
+        },
     )?;
-    let finding = Finding::new(
-        identity().rule_id,
-        RULE_VERSION,
-        SUBJECT_KEY,
-        source,
-        EvidenceReference::from_bytes([23; 32]),
-        PERIOD,
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: identity().rule_id,
+        rule_version: RULE_VERSION,
+        subject_key: SUBJECT_KEY,
+        evidence_source: source,
+        evidence_reference: EvidenceReference::from_bytes([23; 32]),
+        period: PERIOD,
         envelope,
-    )?;
+    })?;
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(

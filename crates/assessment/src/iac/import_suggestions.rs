@@ -112,10 +112,10 @@ enum ValidatedTarget<'a> {
 
 fn build_suggestion(
     format: DeclaredConfigSource,
-    target: ValidatedTarget<'_>,
+    target: &ValidatedTarget<'_>,
     native_id: &str,
 ) -> Result<ImportSuggestion, ImportSuggestionError> {
-    let (inner_target, command) = match target {
+    let (inner_target, command) = match *target {
         ValidatedTarget::Identifier(value) => (copy_string(value)?, None),
         ValidatedTarget::Terraform { program, address } => {
             let command = ImportCommand::new(program, &["import", address, native_id])?;

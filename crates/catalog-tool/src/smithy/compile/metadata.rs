@@ -220,11 +220,11 @@ fn query_error(error: &Json, fields: &mut Vec<(CatalogKey, Value)>) -> Result<()
 
 fn retryable(value: &Json, fields: &mut Vec<(CatalogKey, Value)>) {
     fields.push((CatalogKey::ErrorRetryable, Value::Bool(true)));
-    if value
+    let throttling = value
         .get("throttling")
         .and_then(Json::as_bool)
-        .unwrap_or(false)
-    {
+        .unwrap_or(false);
+    if throttling {
         fields.push((CatalogKey::ErrorThrottling, Value::Bool(true)));
     }
 }

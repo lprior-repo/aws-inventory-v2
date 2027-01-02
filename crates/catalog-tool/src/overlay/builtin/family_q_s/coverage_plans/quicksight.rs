@@ -6,93 +6,95 @@ pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {
     schedules(service)
 }
 
+const LIST_OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "ListActionConnectors",
+        "ActionConnectorSummaries",
+        "Arn",
+        "AwsAccountId",
+        "NextToken",
+    ),
+    (
+        "ListAgents",
+        "AgentSummaries",
+        "Arn",
+        "AwsAccountId",
+        "NextToken",
+    ),
+    (
+        "ListApps",
+        "AppSummaryList",
+        "Arn",
+        "AwsAccountId",
+        "NextToken",
+    ),
+    ("ListBrands", "Brands", "Arn", "AwsAccountId", "NextToken"),
+    (
+        "ListDlpSettings",
+        "DlpSettingSummaries",
+        "Arn",
+        "AwsAccountId",
+        "NextToken",
+    ),
+    (
+        "ListFlows",
+        "FlowSummaryList",
+        "Arn",
+        "AwsAccountId",
+        "NextToken",
+    ),
+    (
+        "ListLimitsProfiles",
+        "profiles",
+        "arn",
+        "accountId",
+        "nextToken",
+    ),
+    (
+        "ListOAuthClientApplications",
+        "OAuthClientApplications",
+        "Arn",
+        "AwsAccountId",
+        "NextToken",
+    ),
+    (
+        "ListSpaces",
+        "SpaceSummaries",
+        "spaceArn",
+        "AwsAccountId",
+        "NextToken",
+    ),
+    (
+        "ListTemplates",
+        "TemplateSummaryList",
+        "Arn",
+        "AwsAccountId",
+        "NextToken",
+    ),
+    (
+        "ListTopics",
+        "TopicsSummaries",
+        "Arn",
+        "AwsAccountId",
+        "NextToken",
+    ),
+    (
+        "ListTopicsV2",
+        "TopicSummaryList",
+        "Arn",
+        "AwsAccountId",
+        "NextToken",
+    ),
+];
+
 fn list_operations(service: &mut ServiceOverlay) -> Result<(), NameError> {
-    [
-        (
-            "ListActionConnectors",
-            "ActionConnectorSummaries",
-            "Arn",
-            "AwsAccountId",
-            "NextToken",
-        ),
-        (
-            "ListAgents",
-            "AgentSummaries",
-            "Arn",
-            "AwsAccountId",
-            "NextToken",
-        ),
-        (
-            "ListApps",
-            "AppSummaryList",
-            "Arn",
-            "AwsAccountId",
-            "NextToken",
-        ),
-        ("ListBrands", "Brands", "Arn", "AwsAccountId", "NextToken"),
-        (
-            "ListDlpSettings",
-            "DlpSettingSummaries",
-            "Arn",
-            "AwsAccountId",
-            "NextToken",
-        ),
-        (
-            "ListFlows",
-            "FlowSummaryList",
-            "Arn",
-            "AwsAccountId",
-            "NextToken",
-        ),
-        (
-            "ListLimitsProfiles",
-            "profiles",
-            "arn",
-            "accountId",
-            "nextToken",
-        ),
-        (
-            "ListOAuthClientApplications",
-            "OAuthClientApplications",
-            "Arn",
-            "AwsAccountId",
-            "NextToken",
-        ),
-        (
-            "ListSpaces",
-            "SpaceSummaries",
-            "spaceArn",
-            "AwsAccountId",
-            "NextToken",
-        ),
-        (
-            "ListTemplates",
-            "TemplateSummaryList",
-            "Arn",
-            "AwsAccountId",
-            "NextToken",
-        ),
-        (
-            "ListTopics",
-            "TopicsSummaries",
-            "Arn",
-            "AwsAccountId",
-            "NextToken",
-        ),
-        (
-            "ListTopicsV2",
-            "TopicSummaryList",
-            "Arn",
-            "AwsAccountId",
-            "NextToken",
-        ),
-    ]
-    .into_iter()
-    .try_for_each(|(operation, items, field, account_id, token)| {
-        let mut plan = arn(items, field, &Some((token, token)))?;
-        account(&mut plan, account_id)?;
-        put(service, operation, plan)
-    })
+    LIST_OPERATIONS
+        .iter()
+        .try_for_each(|&(operation, items, field, account_id, token)| {
+            let mut plan = arn(items, field, &Some((token, token)))?;
+            account(&mut plan, account_id)?;
+            put(service, operation, plan)
+        })
 }
 
 fn groups(service: &mut ServiceOverlay) -> Result<(), NameError> {

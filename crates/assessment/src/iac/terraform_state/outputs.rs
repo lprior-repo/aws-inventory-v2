@@ -380,39 +380,22 @@ fn append_type_signature(
         CtyType::Bool => push_signature_byte(signature, b'b'),
         CtyType::Dynamic => false,
         CtyType::Sequence(kind, index) => {
-            append_sequence_signature(schema, *kind, *index, value, next, signature)
+            let (Some(element), Some(items)) = (schema.elements.get(*index), value.as_array())
+            else {
+                return false;
+            };
+            let marker = if *kind == SequenceKind::List {
+                b'l'
+            } else {
+                b'e'
+            };
+            push_signature_byte(signature, marker)
+                && append_element_signature(schema, element, items.iter(), next, signature)
         }
         CtyType::Map(index) => append_map_signature(schema, *index, value, next, signature),
         CtyType::Tuple(types) => append_tuple_signature(schema, types, value, next, signature),
         CtyType::Object(object) => append_object_signature(schema, object, value, next, signature),
     }
-}
-
-fn append_sequence_signature(
-    schema: &Schema<'_>,
-    kind: SequenceKind,
-    index: usize,
-    value: &Value<'_>,
-    depth: usize,
-    signature: &mut Vec<u8>,
-) -> bool {
-    let Some(element) = schema.elements.get(index) else {
-        return false;
-    };
-    let Some(items) = value.as_array() else {
-        return false;
-    };
-    if !push_signature_byte(
-        signature,
-        if kind == SequenceKind::List {
-            b'l'
-        } else {
-            b'e'
-        },
-    ) {
-        return false;
-    }
-    append_element_signature(schema, element, items.iter(), depth, signature)
 }
 
 fn append_map_signature(

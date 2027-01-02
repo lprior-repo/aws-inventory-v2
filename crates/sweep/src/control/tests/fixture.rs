@@ -57,21 +57,45 @@ pub(super) fn fanout_catalog(root: &Path) -> TestResult<Vec<u8>> {
     catalog_with(root, true)
 }
 
+fn selected_operations<'a>(
+    service: &str,
+    unused: bool,
+    operations: &'a [&'a str],
+) -> &'a [&'a str] {
+    if service == "sqs" && unused {
+        &["ListQueues", "GetQueueAttributes", "GetQueueUrl"]
+    } else if service == "sqs" {
+        &["ListQueues", "GetQueueAttributes"]
+    } else {
+        operations
+    }
+}
+
+fn install_service(
+    source: &Path,
+    embedded: &[overlay::ServiceOverlay],
+    service: &str,
+    date: &str,
+    operations: &[&str],
+) -> TestResult<overlay::ServiceOverlay> {
+    crate::pinned_model::install(&source.join("models"), service, date, operations)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    selected_policy(embedded, service, operations)
+}
+
 fn catalog_with(root: &Path, unused: bool) -> TestResult<Vec<u8>> {
     let source = root.join("source");
     let embedded = overlay::embedded()?;
     let mut policies = Vec::new();
     for &(service, date, operations) in SERVICES {
-        let inner_operations = if service == "sqs" && unused {
-            &["ListQueues", "GetQueueAttributes", "GetQueueUrl"][..]
-        } else if service == "sqs" {
-            &["ListQueues", "GetQueueAttributes"][..]
-        } else {
-            operations
-        };
-        crate::pinned_model::install(&source.join("models"), service, date, inner_operations)
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
-        policies.push(selected_policy(&embedded, service, inner_operations)?);
+        let inner_operations = selected_operations(service, unused, operations);
+        policies.push(install_service(
+            &source,
+            &embedded,
+            service,
+            date,
+            inner_operations,
+        )?);
     }
     let checked = overlay::check_policies(
         &source,

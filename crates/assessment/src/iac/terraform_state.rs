@@ -380,9 +380,7 @@ fn append_resource(
         resources.push(assemble_from_base(
             &base,
             provider_address,
-            key,
-            id,
-            deposed,
+            &InstanceIdentifiers { key, id, deposed },
             retained_identity_bytes,
         )?);
     }
@@ -490,7 +488,23 @@ pub(crate) fn assemble_resource(
         validate_id(id)?;
     }
     let mut retained_identity_bytes = 0;
-    assemble_from_base(&base, provider, key, id, None, &mut retained_identity_bytes)
+    assemble_from_base(
+        &base,
+        provider,
+        &InstanceIdentifiers {
+            key,
+            id,
+            deposed: None,
+        },
+        &mut retained_identity_bytes,
+    )
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+struct InstanceIdentifiers<'a> {
+    key: InstanceSelector<&'a str>,
+    id: Option<&'a str>,
+    deposed: Option<&'a str>,
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -499,7 +513,7 @@ pub(crate) fn assemble_resource(
         resource.provider@ == provider.as_ref()@
             && resource.resource_type@ == base.resource_type@
             && resource.mode == base.mode
-            && (match key {
+            && (match identifiers.key {
                 InstanceSelector::None => {
                     resource.instance_key is None
                         && resource.address@ == base.base_address@
@@ -521,22 +535,21 @@ pub(crate) fn assemble_resource(
                         && resource.address@.drop(resource.address@.len() - 2) == "\"]"@
                 },
             })
-            && (resource.id is Some) == (id is Some)
-            && ((id is Some) ==> resource.id->Some_0@ == id->Some_0@)
-            && (resource.deposed is Some) == (deposed is Some)
-            && ((deposed is Some) ==> resource.deposed->Some_0.as_str()@ == deposed->Some_0@)
+            && (resource.id is Some) == (identifiers.id is Some)
+            && ((identifiers.id is Some) ==> resource.id->Some_0@ == identifiers.id->Some_0@)
+            && (resource.deposed is Some) == (identifiers.deposed is Some)
+            && ((identifiers.deposed is Some) ==> resource.deposed->Some_0.as_str()@
+                == identifiers.deposed->Some_0@)
     },
 ))]
 #[cfg_attr(inventory_verus, verus_verify)]
 fn assemble_from_base(
     base: &ValidatedBase<'_>,
     provider: Cow<'_, str>,
-    key: InstanceSelector<&str>,
-    id: Option<&str>,
-    deposed: Option<&str>,
+    identifiers: &InstanceIdentifiers<'_>,
     retained_identity_bytes: &mut usize,
 ) -> Result<TfResource, TfStateError> {
-    let parts = decision::instance_address_parts(&base.base_address, key);
+    let parts = decision::instance_address_parts(&base.base_address, &identifiers.key);
     let mut digits = [0; MAX_DECIMAL_INDEX_DIGITS];
     let index_text = match &parts.key {
         Some(InstanceKey::Index(index)) => format_decimal_index(*index, &mut digits)?,
@@ -548,7 +561,7 @@ fn assemble_from_base(
         base.resource_type,
         provider.as_ref(),
         parts.key.as_ref(),
-        &(id, deposed),
+        &(identifiers.id, identifiers.deposed),
     )?;
     let next_retained = decision::admit_identity_bytes(
         *retained_identity_bytes,
@@ -574,17 +587,18 @@ fn assemble_from_base(
         }
     };
     address.push_str(parts.closing);
-    let resource = decision::assemble_identity(
+    let resource = decision::ResourceIdentity {
         address,
-        own_string(provider)?,
-        copy_string(base.resource_type)?,
-        base.mode,
+        provider: own_string(provider)?,
+        resource_type: copy_string(base.resource_type)?,
+        mode: base.mode,
         instance_key,
-        id.map(copy_string).transpose()?,
-        deposed
+        id: identifiers.id.map(copy_string).transpose()?,
+        deposed: identifiers
+            .deposed
             .map(|value| DeposedKey::try_from(copy_string(value)?))
             .transpose()?,
-    );
+    };
     *retained_identity_bytes = next_retained;
     Ok(resource)
 }

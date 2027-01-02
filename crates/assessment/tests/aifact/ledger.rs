@@ -14,27 +14,27 @@ fn eight_provenance_sources_are_stored_and_ninth_is_rejected() -> TestResult {
         b"source-8",
     ];
     let envelope = fresh_gross(900)?;
-    let first = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        sources[0],
-        evidence_reference(sources[0]),
-        7,
+    let first = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: sources[0],
+        evidence_reference: evidence_reference(sources[0]),
+        period: 7,
         envelope,
-    )?;
+    })?;
     let mut log = FindingLog::new();
     added(&mut log, &first, "first provenance source added")?;
     for source in sources.iter().copied().skip(1).take(7) {
-        let next = Finding::new(
-            RULE,
-            VERSION,
-            SUBJECT,
-            source,
-            evidence_reference(source),
-            7,
+        let next = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: source,
+            evidence_reference: evidence_reference(source),
+            period: 7,
             envelope,
-        )?;
+        })?;
         eq(
             log.record(&next)?,
             replaced(first.observation_key()),
@@ -54,15 +54,15 @@ fn eight_provenance_sources_are_stored_and_ninth_is_rejected() -> TestResult {
         }
         *stored
     };
-    let ninth = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        sources[8],
-        evidence_reference(sources[8]),
-        7,
+    let ninth = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: sources[8],
+        evidence_reference: evidence_reference(sources[8]),
+        period: 7,
         envelope,
-    )?;
+    })?;
     fact_err(
         log.record(&ninth),
         FactError::ProvenanceFull { capacity: 8 },
@@ -154,15 +154,22 @@ fn incompatible_zero_evidence_cannot_leave_an_assessment() -> TestResult {
         FactError::RevokedObservation,
         "incompatible scopes prevent same-time restoration",
     )?;
-    let recovered = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        SOURCE,
-        evidence_reference(SOURCE),
-        7,
-        Envelope::new(context()?, Cov::Fresh, Why::None, OBSERVED + 1, 900, ZERO)?,
-    )?;
+    let recovered = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: SOURCE,
+        evidence_reference: evidence_reference(SOURCE),
+        period: 7,
+        envelope: Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: context()?,
+            coverage_class: Cov::Fresh,
+            reason_code: Why::None,
+            observed_at_ms: OBSERVED + 1,
+            confidence_permille: 900,
+            amount_basis: ZERO,
+        })?,
+    })?;
     eq(
         log.record(&recovered)?,
         DedupOutcome::Added,
@@ -575,29 +582,29 @@ fn full_log_dedups_before_capacity() -> TestResult {
     for index in 0..MAX_LOG_ENTRIES {
         let converted_index = u64::try_from(index)?;
         let subject = converted_index.to_be_bytes();
-        let observation = Finding::new(
-            RULE,
-            VERSION,
-            &subject,
-            SOURCE,
-            evidence_reference(SOURCE),
-            converted_index,
-            fresh_gross(500)?,
-        )?;
+        let observation = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: &subject,
+            evidence_source: SOURCE,
+            evidence_reference: evidence_reference(SOURCE),
+            period: converted_index,
+            envelope: fresh_gross(500)?,
+        })?;
         added(&mut log, &observation, "distinct keys fill log")?;
     }
     eq(log.len(), MAX_LOG_ENTRIES, "log at capacity")?;
 
     let subject = 500u64.to_be_bytes();
-    let existing = Finding::new(
-        RULE,
-        VERSION,
-        &subject,
-        SOURCE,
-        evidence_reference(SOURCE),
-        500,
-        fresh_gross(500)?,
-    )?;
+    let existing = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: &subject,
+        evidence_source: SOURCE,
+        evidence_reference: evidence_reference(SOURCE),
+        period: 500,
+        envelope: fresh_gross(500)?,
+    })?;
     eq(
         log.record(&existing)?,
         duplicate(existing.observation_key()),
@@ -610,15 +617,15 @@ fn full_log_dedups_before_capacity() -> TestResult {
     )?;
 
     let next_subject = 999_999u64.to_be_bytes();
-    let fresh_key = Finding::new(
-        RULE,
-        VERSION,
-        &next_subject,
-        SOURCE,
-        evidence_reference(SOURCE),
-        999_999,
-        fresh_gross(500)?,
-    )?;
+    let fresh_key = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: &next_subject,
+        evidence_source: SOURCE,
+        evidence_reference: evidence_reference(SOURCE),
+        period: 999_999,
+        envelope: fresh_gross(500)?,
+    })?;
     fact_err(
         log.record(&fresh_key),
         FactError::LogFull {

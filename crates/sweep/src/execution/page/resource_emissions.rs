@@ -77,9 +77,12 @@ fn emitter_frame(
     request: &PageRequest,
 ) -> Result<DiscoveryFrame, SweepError> {
     DiscoveryFrame::project(
-        lease.scope().service().clone(),
-        lease.scope().operation().clone(),
-        0,
+        &inventory_core::inventory::DiscoveryFrameIdentity {
+            service: lease.scope().service().clone(),
+            operation: lease.scope().operation().clone(),
+            ordinal: 0,
+            branch: None,
+        },
         plan.context_projection(),
         response,
         &request.record,

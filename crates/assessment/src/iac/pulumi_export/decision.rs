@@ -200,17 +200,17 @@ pub(crate) enum UrnPublication {
     TooMany,
 }
 
-#[cfg_attr(flux, flux::sig(fn(UrnProjection[@state, @source]) -> UrnPublication[state, source]))]
+#[cfg_attr(flux, flux::sig(fn(projection: &UrnProjection[@state, @source]) -> UrnPublication[state, source]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == match projection {
+    result == match *projection {
         UrnProjection::Missing => UrnPublication::Missing,
         UrnProjection::Unique(_, entry) => UrnPublication::Unique(entry.1),
         UrnProjection::Duplicate(_, _) => UrnPublication::Duplicate,
         UrnProjection::TooMany => UrnPublication::TooMany,
     },
 ))]
-fn publication_from_projection(projection: UrnProjection<'_>) -> UrnPublication {
+fn publication_from_projection(projection: &UrnProjection<'_>) -> UrnPublication {
     match projection {
         UrnProjection::Missing => UrnPublication::Missing,
         UrnProjection::Unique(_, entry) => UrnPublication::Unique(entry.1),
@@ -243,7 +243,7 @@ fn publication_from_projection(projection: UrnProjection<'_>) -> UrnPublication 
 ))]
 pub(crate) fn urn_publication_index(keys: &[(&str, usize)], expected_key: &str) -> UrnPublication {
     let projection = urn_projection_unique(keys, expected_key);
-    publication_from_projection(projection)
+    publication_from_projection(&projection)
 }
 
 #[cfg_attr(flux, flux::sig(fn(has_identity: bool, same_identity: bool) -> bool[!has_identity || same_identity]))]

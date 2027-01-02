@@ -390,33 +390,51 @@ pub(crate) fn recommendation_amount_is_visible(
     recommendation_present && cost_consent
 }
 
-#[cfg_attr(
-    flux,
-    flux::sig(fn(stable_id_matches: bool, evidence_reference_matches: bool, period_matches: bool, finding_matches: bool, resource_matches: bool, rank_matches: bool) -> bool[stable_id_matches && evidence_reference_matches && period_matches && finding_matches && resource_matches && rank_matches])
-)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == recommendation_matches_finding_spec(
-        stable_id_matches,
-        evidence_reference_matches,
-        period_matches,
-        finding_matches,
-        resource_matches,
-        rank_matches,
-    ),
-))]
-pub(crate) fn recommendation_matches_finding(
+#[cfg_attr(flux, flux::refined_by(
     stable_id_matches: bool,
     evidence_reference_matches: bool,
     period_matches: bool,
     finding_matches: bool,
     resource_matches: bool,
-    rank_matches: bool,
-) -> bool {
-    stable_id_matches
-        && evidence_reference_matches
-        && period_matches
-        && finding_matches
-        && resource_matches
-        && rank_matches
+    rank_matches: bool
+))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RecommendationMatch {
+    #[cfg_attr(flux, flux::field(bool[stable_id_matches]))]
+    pub(crate) stable_id_matches: bool,
+    #[cfg_attr(flux, flux::field(bool[evidence_reference_matches]))]
+    pub(crate) evidence_reference_matches: bool,
+    #[cfg_attr(flux, flux::field(bool[period_matches]))]
+    pub(crate) period_matches: bool,
+    #[cfg_attr(flux, flux::field(bool[finding_matches]))]
+    pub(crate) finding_matches: bool,
+    #[cfg_attr(flux, flux::field(bool[resource_matches]))]
+    pub(crate) resource_matches: bool,
+    #[cfg_attr(flux, flux::field(bool[rank_matches]))]
+    pub(crate) rank_matches: bool,
+}
+
+#[cfg_attr(
+    flux,
+    flux::sig(fn(matches: RecommendationMatch[@s, @e, @p, @f, @r, @k]) -> bool[s && e && p && f && r && k])
+)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == recommendation_matches_finding_spec(
+        matches.stable_id_matches,
+        matches.evidence_reference_matches,
+        matches.period_matches,
+        matches.finding_matches,
+        matches.resource_matches,
+        matches.rank_matches,
+    ),
+))]
+pub(crate) fn recommendation_matches_finding(matches: RecommendationMatch) -> bool {
+    matches.stable_id_matches
+        && matches.evidence_reference_matches
+        && matches.period_matches
+        && matches.finding_matches
+        && matches.resource_matches
+        && matches.rank_matches
 }

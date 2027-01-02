@@ -1,4 +1,5 @@
 use super::summary::{self, SweepLines};
+use crate::error::{BenchResult, text};
 use std::{
     path::Path,
     process::Stdio,
@@ -21,7 +22,7 @@ pub(crate) async fn sweep(
     command: Command,
     log: &Path,
     cancel: &CancellationToken,
-) -> Result<Finished, String> {
+) -> BenchResult<Finished> {
     sweep_target(command, log, cancel, false).await
 }
 
@@ -30,58 +31,65 @@ pub(crate) async fn sweep_target(
     log: &Path,
     cancel: &CancellationToken,
     database_only: bool,
-) -> Result<Finished, String> {
+) -> BenchResult<Finished> {
     if cancel.is_cancelled() {
         return Err("collector cancelled before launch".into());
     }
-    let file = std::fs::File::create(log).map_err(|error| error.to_string())?;
+    let file = std::fs::File::create(log).map_err(text)?;
     command
         .stdin(Stdio::null())
-        .stdout(Stdio::from(
-            file.try_clone().map_err(|error| error.to_string())?,
-        ))
+        .stdout(Stdio::from(file.try_clone().map_err(text)?))
         .stderr(Stdio::from(file))
         .kill_on_drop(true);
     let started = Instant::now();
     let mut child = inventory_harness::e2e::collector::CollectorChild::spawn(&mut command)
-        .map_err(|error| format!("start collector: {error}"))?;
+        .map_err(|error| text(format!("start collector: {error}")))?;
     let waited = tokio::select! {
         biased;
         () = cancel.cancelled() => {
-            child.stop().await.map_err(|error| format!("kill cancelled collector: {error}"))?;
+            child
+                .stop()
+                .await
+                .map_err(|error| text(format!("kill cancelled collector: {error}")))?;
             return Err("collector cancelled and reaped".into());
         }
         status = tokio::time::timeout(Duration::from_secs(3600), child.wait()) => status,
     };
     let status = match waited {
-        Ok(status) => status.map_err(|error| format!("wait for collector: {error}"))?,
+        Ok(status) => status.map_err(|error| text(format!("wait for collector: {error}")))?,
         Err(_) => {
             child
                 .stop()
                 .await
-                .map_err(|error| format!("kill timed-out collector: {error}"))?;
-            return Err(format!(
+                .map_err(|error| text(format!("kill timed-out collector: {error}")))?;
+            return Err(text(format!(
                 "collector exceeded one hour; log {}",
                 log.display()
-            ));
+            )));
         }
     };
-    let wall_ms =
-        u64::try_from(started.elapsed().as_millis()).map_err(|error| error.to_string())?;
-    let code = status
-        .code()
-        .ok_or_else(|| format!("collector terminated by signal; log {}", log.display()))?;
+    let wall_ms = u64::try_from(started.elapsed().as_millis()).map_err(text)?;
+    let code = status.code().ok_or_else(|| {
+        text(format!(
+            "collector terminated by signal; log {}",
+            log.display()
+        ))
+    })?;
     if code != 0 && code != 2 {
-        return Err(format!("collector exit={code}; log {}", log.display()));
+        return Err(text(format!(
+            "collector exit={code}; log {}",
+            log.display()
+        )));
     }
-    let text = super::bounded::read(log, super::bounded::REPORT_LIMIT).await?;
-    let lines = summary::parse(&text).map_err(|error| format!("{error}; log {}", log.display()))?;
+    let output = super::bounded::read(log, super::bounded::REPORT_LIMIT).await?;
+    let lines =
+        summary::parse(&output).map_err(|error| text(format!("{error}; log {}", log.display())))?;
     if database_only {
-        inventory_harness::e2e::validate_database_outcome(Some(code), &text)
+        inventory_harness::e2e::validate_database_outcome(Some(code), &output)
     } else {
-        inventory_harness::e2e::validate_collector_outcome(Some(code), &text)
+        inventory_harness::e2e::validate_collector_outcome(Some(code), &output)
     }
-    .map_err(|error| format!("{error}; log {}", log.display()))?;
+    .map_err(|error| text(format!("{error}; log {}", log.display())))?;
     Ok(Finished {
         wall_ms,
         code,
@@ -92,8 +100,8 @@ pub(crate) async fn sweep_target(
 mod tests {
     use super::*;
     #[tokio::test]
-    async fn actual_process_exit_and_both_output_streams_are_observed() -> Result<(), String> {
-        let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    async fn actual_process_exit_and_both_output_streams_are_observed() -> BenchResult {
+        let directory = tempfile::tempdir().map_err(text)?;
         let valid = "resource_writes_scope=invocation resource_writes=1 rows=1 scopes=1 complete=1 partial=0 inaccessible=0 unsupported=0 failed=0 unobserved=0 graph_pending=0 work_remaining=0\nmetrics bootstrap_ms=1 seed_ms=1 drain_ms=1 api_attempts=1 api_retries=0 api_throttles=0 connections_opened=1 connections_closed=0 capacity_evictions=0 idle_gaps=0 idle_gaps_over_timeout=0 idle_gap_reconnects=0 idle_gap_reconnect_rate_ppm=0 requests_sent=1 requests_reused=0 http2_requests=0 bytes_read=1 handshake_ns=0 dns_ns=0 dns_p99_ns=0 dns_max_ns=0 tcp_ns=0 tcp_p99_ns=0 tcp_max_ns=0 tls_ns=0 tls_p99_ns=0 tls_max_ns=0 hosts=1 request_errors=0 pages=1 decode_ns=0 store_commit_ns=1 store_commits=1 claims=1 progress_dropped=0 child_requests_skipped=0 cpu_user_ms=1 cpu_system_ms=1 peak_rss_kb=1 process_metrics=available\nenabled_regions=us-east-1\nchild_scope_census=0 xor=0000000000000000000000000000000000000000000000000000000000000000 sum=0000000000000000000000000000000000000000000000000000000000000000";
         let mut command = Command::new("/bin/sh");
         let incomplete = valid
@@ -119,7 +127,10 @@ mod tests {
         let gate_error = super::super::gate::check(&result.lines, 11_999, Some(30_000))
             .err()
             .ok_or("exit 2 incomplete work passed performance gate")?;
-        assert!(gate_error.contains("incomplete coverage"), "{gate_error}");
+        assert!(
+            gate_error.to_string().contains("incomplete coverage"),
+            "{gate_error}"
+        );
         let mut next_command = Command::new("/bin/sh");
         next_command.args(["-c", "printf '%s\\n' \"$1\"", "collector", valid]);
         let path = directory.path().join("stdout");
@@ -131,7 +142,7 @@ mod tests {
         assert!(
             tokio::fs::read_to_string(path)
                 .await
-                .map_err(|error| error.to_string())?
+                .map_err(text)?
                 .starts_with("resource_writes_scope=invocation")
         );
         let mut next_command = Command::new("/bin/sh");
@@ -148,8 +159,8 @@ mod tests {
         Ok(())
     }
     #[tokio::test]
-    async fn zero_exit_requires_nonvacuous_and_consistent_scope_evidence() -> Result<(), String> {
-        let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    async fn zero_exit_requires_nonvacuous_and_consistent_scope_evidence() -> BenchResult {
+        let directory = tempfile::tempdir().map_err(text)?;
         let log = directory.path().join("outcome");
         let cancel = CancellationToken::new();
         let base = super::super::summary::tests::valid();
@@ -186,14 +197,16 @@ mod tests {
                 assert_eq!(result?.lines.get("rows")?, 0);
                 continue;
             };
-            let error = result.err().ok_or_else(|| format!("accepted: {receipt}"))?;
-            assert!(error.contains(present_expected), "{error}");
+            let error = result
+                .err()
+                .ok_or_else(|| text(format!("accepted: {receipt}")))?;
+            assert!(error.to_string().contains(present_expected), "{error}");
         }
         Ok(())
     }
     #[tokio::test]
-    async fn oversized_collector_log_is_rejected_before_parsing() -> Result<(), String> {
-        let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    async fn oversized_collector_log_is_rejected_before_parsing() -> BenchResult {
+        let directory = tempfile::tempdir().map_err(text)?;
         let mut command = Command::new("/bin/sh");
         command.args([
             "-c",
@@ -207,7 +220,7 @@ mod tests {
         .await
         .err()
         .ok_or("oversized log accepted")?;
-        assert!(error.contains("16777216-byte"), "{error}");
+        assert!(error.to_string().contains("16777216-byte"), "{error}");
         Ok(())
     }
 }

@@ -155,9 +155,11 @@ fn minor_upgrade_date_does_not_cut_off_major_extended_support_fees()
             &deployment,
             usage_start,
             end,
-            vcpu_hours("1")?,
-            third_window,
-            "usage:fee-horizon",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("1")?,
+                tier_window: third_window,
+                source_id: "usage:fee-horizon",
+            },
         )?];
         let enrollment =
             SupportEnrollment::new(&deployment, EnrollmentState::Enrolled, "support:minor-db")?;
@@ -214,9 +216,11 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
             &deployed,
             usage_start,
             usage_end,
-            vcpu_hours("1")?,
-            third_tier,
-            "usage:past-minor-support-end",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("1")?,
+                tier_window: third_tier,
+                source_id: "usage:past-minor-support-end",
+            },
         )?];
         let accepted = public_report(
             &fixture,
@@ -520,9 +524,11 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles()
             &deployed,
             usage_start,
             usage_end,
-            vcpu_hours("1")?,
-            third_tier,
-            "usage:major-fee-horizon",
+            SupportUsageEvidence {
+                vcpu_hours: vcpu_hours("1")?,
+                tier_window: third_tier,
+                source_id: "usage:major-fee-horizon",
+            },
         )?];
 
         let exact_lifecycle = major_fee_lifecycle_with_minor_upgrade("5.7.44-RDS.20240208.R2")?;
@@ -707,7 +713,14 @@ proptest! {
                 fixture.deployment.resource(), fixture.deployment.engine(), fixture.deployment.version(),
             ).map_err(|error| format!("invalid fixture deployment: {error:?}"))?;
             let segments = [SupportUsageSegment::new(
-                &deployed, start, end, vcpu_hours("1")?, tier, "usage:property",
+                &deployed,
+                start,
+                end,
+                SupportUsageEvidence {
+                    vcpu_hours: vcpu_hours("1")?,
+                    tier_window: tier,
+                    source_id: "usage:property",
+                },
             )?];
             let accepted_id = format!("support:property:{id}");
             let accepted_enrollment = SupportEnrollment::new(

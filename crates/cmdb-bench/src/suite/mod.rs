@@ -13,7 +13,9 @@ mod stats;
 mod tests;
 
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, error::Error, path::PathBuf, process::ExitCode};
+use std::{
+    collections::BTreeMap, error::Error, future::Future, path::PathBuf, pin::Pin, process::ExitCode,
+};
 
 pub(crate) use args::{Command, parse};
 pub(crate) type SuiteResult<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -115,25 +117,27 @@ impl Workload {
     }
 }
 
-pub(crate) async fn run(command: Command) -> SuiteResult<ExitCode> {
-    match command {
-        Command::Help => {
-            println!("{}", args::USAGE);
-            Ok(ExitCode::SUCCESS)
-        }
-        Command::List(options) => manifest::list(&options),
-        Command::Run(options) => process::run(options).await,
-        Command::Worker(options) => process::worker(options).await,
-        Command::PostgresSettings => postgres_settings::run().await,
-        Command::PostgresFixture(arguments) => postgres_fixture(arguments).await,
-        Command::Compare(options) => match comparison::run(&options) {
-            Ok(code) => Ok(code),
-            Err(error) => {
-                eprintln!("comparison refused: {error}");
-                Ok(ExitCode::from(2))
+pub(crate) fn run(command: Command) -> Pin<Box<dyn Future<Output = SuiteResult<ExitCode>>>> {
+    Box::pin(async move {
+        match command {
+            Command::Help => {
+                println!("{}", args::USAGE);
+                Ok(ExitCode::SUCCESS)
             }
-        },
-    }
+            Command::List(options) => manifest::list(&options),
+            Command::Run(options) => process::run(options).await,
+            Command::Worker(options) => process::worker(options).await,
+            Command::PostgresSettings => postgres_settings::run().await,
+            Command::PostgresFixture(arguments) => postgres_fixture(arguments).await,
+            Command::Compare(options) => match comparison::run(&options) {
+                Ok(code) => Ok(code),
+                Err(error) => {
+                    eprintln!("comparison refused: {error}");
+                    Ok(ExitCode::from(2))
+                }
+            },
+        }
+    })
 }
 
 #[cfg(unix)]

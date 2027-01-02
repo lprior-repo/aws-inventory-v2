@@ -8,6 +8,7 @@ use super::{
     unresolved_resource,
 };
 use crate::maps::graph::node_identity;
+use crate::snapshot::s05::OperationScope;
 
 pub(super) fn bind_capacity_census<'observation>(
     census: &NativeAuthorityEvidence<'_, '_>,
@@ -26,11 +27,16 @@ pub(super) fn bind_capacity_census<'observation>(
         let account = row.account.as_str();
         let region = row.region.as_str();
         let sweep_id = snapshot.identity().sweep_id().as_str();
-        let complete = census
-            .operation_scope_is_complete(account, region, service, operation, sweep_id)
+        let operation_scope = OperationScope {
+            account,
+            region,
+            service,
+            operation,
+            sweep_id,
+        };
+        let complete = census.operation_scope_is_complete(&operation_scope)
             && snapshot_covers_scope(snapshot, account, region, service, operation);
-        let Some(members) = census.operation_census(account, region, service, operation, sweep_id)
-        else {
+        let Some(members) = census.operation_census(&operation_scope) else {
             row.state = CapacityCoverageState::Partial;
             continue;
         };
@@ -127,63 +133,90 @@ fn census_members_match(
         .checked_add(observed.len())
         .ok_or(CapacityInventoryError::InputLimitExceeded)?;
     unresolved.try_reserve(additional)?;
-    let (mut expected_index, mut observed_index) = (0, 0);
     let mut matches = true;
-    while expected_index < expected.len() || observed_index < observed.len() {
-        let ordering = match (expected.get(expected_index), observed.get(observed_index)) {
-            (Some(present_expected), Some(present_observed)) => compare_node_identity(
-                node_identity(present_expected.key()),
-                node_identity(present_observed.key()),
-            ),
-            (Some(_), None) => Ordering::Less,
-            (None, Some(_)) => Ordering::Greater,
-            (None, None) => break,
-        };
-        match ordering {
-            Ordering::Less => {
+    for step in member_steps(expected, observed) {
+        match step? {
+            MemberStep::ExpectedOnly(observation) => {
                 matches = false;
-                record_unmatched_member(expected, &mut expected_index, unresolved)?;
+                record_incomplete_member(observation, unresolved);
             }
-            Ordering::Greater => {
+            MemberStep::ObservedOnly(observation) => {
                 matches = false;
-                record_unmatched_member(observed, &mut observed_index, unresolved)?;
+                record_incomplete_member(observation, unresolved);
             }
-            Ordering::Equal => {
-                let inner_expected = expected
-                    .get(expected_index)
-                    .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-                let inner_observed = observed
-                    .get(observed_index)
-                    .ok_or(CapacityInventoryError::InputLimitExceeded)?;
+            MemberStep::Pair(inner_expected, inner_observed) => {
                 if inner_expected.record() != inner_observed.record() {
                     matches = false;
                     record_incomplete_member(inner_expected, unresolved);
                 }
-                expected_index = expected_index
-                    .checked_add(1)
-                    .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-                observed_index = observed_index
-                    .checked_add(1)
-                    .ok_or(CapacityInventoryError::InputLimitExceeded)?;
             }
         }
     }
-    Ok(matches && expected_index == expected.len() && observed_index == observed.len())
+    Ok(matches)
 }
 
-fn record_unmatched_member(
-    members: &[&Observation],
-    index: &mut usize,
-    unresolved: &mut Vec<UnresolvedCapacity>,
-) -> Result<(), CapacityInventoryError> {
-    let observation = members
-        .get(*index)
-        .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-    record_incomplete_member(observation, unresolved);
-    *index = index
-        .checked_add(1)
-        .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-    Ok(())
+enum MemberStep<'observation> {
+    ExpectedOnly(&'observation Observation),
+    ObservedOnly(&'observation Observation),
+    Pair(&'observation Observation, &'observation Observation),
+}
+
+struct MemberSteps<'a, 'observation> {
+    expected: &'a [&'observation Observation],
+    observed: &'a [&'observation Observation],
+    expected_index: usize,
+    observed_index: usize,
+}
+
+impl<'a, 'observation> Iterator for MemberSteps<'a, 'observation> {
+    type Item = Result<MemberStep<'observation>, CapacityInventoryError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let present_expected = self.expected.get(self.expected_index).copied();
+        let present_observed = self.observed.get(self.observed_index).copied();
+        let step = match (present_expected, present_observed) {
+            (Some(expected_observation), Some(observed_observation)) => {
+                match compare_node_identity(
+                    node_identity(expected_observation.key()),
+                    node_identity(observed_observation.key()),
+                ) {
+                    Ordering::Less => MemberStep::ExpectedOnly(expected_observation),
+                    Ordering::Greater => MemberStep::ObservedOnly(observed_observation),
+                    Ordering::Equal => MemberStep::Pair(expected_observation, observed_observation),
+                }
+            }
+            (Some(expected_observation), None) => MemberStep::ExpectedOnly(expected_observation),
+            (None, Some(observed_observation)) => MemberStep::ObservedOnly(observed_observation),
+            (None, None) => return None,
+        };
+        let advance_expected = !matches!(step, MemberStep::ObservedOnly(_));
+        let advance_observed = !matches!(step, MemberStep::ExpectedOnly(_));
+        if advance_expected {
+            let Some(next) = self.expected_index.checked_add(1) else {
+                return Some(Err(CapacityInventoryError::InputLimitExceeded));
+            };
+            self.expected_index = next;
+        }
+        if advance_observed {
+            let Some(next) = self.observed_index.checked_add(1) else {
+                return Some(Err(CapacityInventoryError::InputLimitExceeded));
+            };
+            self.observed_index = next;
+        }
+        Some(Ok(step))
+    }
+}
+
+fn member_steps<'a, 'observation>(
+    expected: &'a [&'observation Observation],
+    observed: &'a [&'observation Observation],
+) -> MemberSteps<'a, 'observation> {
+    MemberSteps {
+        expected,
+        observed,
+        expected_index: 0,
+        observed_index: 0,
+    }
 }
 
 fn record_incomplete_member(observation: &Observation, unresolved: &mut Vec<UnresolvedCapacity>) {

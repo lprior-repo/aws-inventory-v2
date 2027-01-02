@@ -7,8 +7,8 @@ use crate::evidence::fact::{
 };
 use crate::evidence::status::SectionStatus;
 use crate::evidence::view::{
-    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, ViewBuilder, ViewError,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -81,11 +81,10 @@ pub enum PublishError {
     Redaction(#[from] RedactionError),
 }
 
-pub fn publish_unpriced(
-    observation: UnpricedObservation<'_>,
+fn validate_unpriced(
+    observation: &UnpricedObservation<'_>,
     item: &AssessmentItem,
-    redaction: &RedactionPolicy<'_>,
-) -> Result<UnpricedPublication, PublishError> {
+) -> Result<NoSavingsReason, PublishError> {
     let Classification::FindingUnpriced { guidance, reason } = item.classification else {
         return Err(PublishError::NotUnpriced);
     };
@@ -99,25 +98,43 @@ pub fn publish_unpriced(
     if observation.scope.strip_prefix(b"aws/") != Some(account) {
         return Err(PublishError::DependencyScopeMismatch);
     }
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, observation.scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        observation.observed_at_ms,
-        MAX_CONFIDENCE_PERMILLE,
-        AmountBasis::Uncertain { usd_micros: 0 },
-    )?;
-    let finding = Finding::new(
-        POLICY.id.as_str().as_bytes(),
-        b"1",
-        observation.resource.id.as_str().as_bytes(),
-        observation.source,
-        observation.evidence_reference,
-        observation.period,
+    Ok(reason)
+}
+
+fn unpriced_envelope(observation: &UnpricedObservation<'_>) -> Result<Envelope, PublishError> {
+    Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, observation.scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: observation.observed_at_ms,
+        confidence_permille: MAX_CONFIDENCE_PERMILLE,
+        amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+    })
+    .map_err(PublishError::from)
+}
+
+fn unpriced_finding(
+    observation: &UnpricedObservation<'_>,
+    envelope: Envelope,
+) -> Result<Finding, PublishError> {
+    Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: POLICY.id.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: observation.resource.id.as_str().as_bytes(),
+        evidence_source: observation.source,
+        evidence_reference: observation.evidence_reference,
+        period: observation.period,
         envelope,
-    )?;
-    let findings = [&finding];
-    let bindings = [FindingResourceBinding::new(&finding, observation.resource)];
+    })
+    .map_err(PublishError::from)
+}
+
+fn unpriced_view<'a>(
+    observation: &UnpricedObservation<'a>,
+    finding: &'a Finding,
+) -> Result<AssessmentView<'a>, PublishError> {
+    let findings = [finding];
+    let bindings = [FindingResourceBinding::new(finding, observation.resource)];
     let coverage = [ResourceCoverageEvidence::new(
         observation.resource,
         Eligibility::Eligible,
@@ -148,7 +165,18 @@ pub fn publish_unpriced(
         },
         &bindings,
     )?;
-    let view = builder.finish();
+    Ok(builder.finish())
+}
+
+pub fn publish_unpriced(
+    observation: UnpricedObservation<'_>,
+    item: &AssessmentItem,
+    redaction: &RedactionPolicy<'_>,
+) -> Result<UnpricedPublication, PublishError> {
+    let reason = validate_unpriced(&observation, item)?;
+    let envelope = unpriced_envelope(&observation)?;
+    let finding = unpriced_finding(&observation, envelope)?;
+    let view = unpriced_view(&observation, &finding)?;
     let section = view
         .sections()
         .first()

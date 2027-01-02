@@ -13,25 +13,14 @@ async fn given_two_domains_when_project_profile_pages_share_ids_then_request_dom
     let mut nodes = Nodes::new();
     let mut edges = Edges::new();
     for name in ["a", "b"] {
-        let domain = domain(name);
-        let arn = domain_arn(&domain);
-        node(&mut nodes, "AWS::DataZone::Domain", &arn);
-        for page in ["first", "second"] {
-            let id = key(&[&domain, page]);
-            node(&mut nodes, "AWS::DataZone::ProjectProfile", &id);
-            edge(
-                &mut edges,
-                "AWS::DataZone::ProjectProfile",
-                &id,
-                "AWS::DataZone::Domain",
-                &arn,
-                "IN_DOMAIN",
-            );
-        }
+        seed_domain(&mut nodes, &mut edges, name);
     }
     run(
-        "datazone",
-        &["ListDomains"],
+        &SeedOperations {
+            service: "datazone",
+            roots: &["ListDomains"],
+            dependencies: &[],
+        },
         5,
         datazone_response,
         nodes,
@@ -39,6 +28,22 @@ async fn given_two_domains_when_project_profile_pages_share_ids_then_request_dom
     )
     .await
 }
+fn seed_domain(nodes: &mut Nodes, edges: &mut Edges, name: &str) {
+    let domain = domain(name);
+    let arn = domain_arn(&domain);
+    node(nodes, "AWS::DataZone::Domain", &arn);
+    for page in ["first", "second"] {
+        let id = key(&[&domain, page]);
+        node(nodes, "AWS::DataZone::ProjectProfile", &id);
+        edge(
+            edges,
+            &("AWS::DataZone::ProjectProfile", id.as_str()),
+            &("AWS::DataZone::Domain", arn.as_str()),
+            "IN_DOMAIN",
+        );
+    }
+}
+
 fn datazone_response(
     operation: &str,
     request: &Record,
@@ -91,22 +96,14 @@ async fn given_matching_and_mapping_workflows_when_job_summary_pages_share_job_i
     let mut nodes = Nodes::new();
     let mut edges = Edges::new();
     for (_, path, parent_kind, kind) in WORKFLOWS {
-        let resource = path
-            .strip_suffix('s')
-            .ok_or("workflow path missing plural suffix")?;
-        for name in ["alpha", "beta"] {
-            let arn = workflow_arn(resource, name);
-            node(&mut nodes, parent_kind, &arn);
-            for page in ["first", "second"] {
-                let id = key(&[name, page]);
-                node(&mut nodes, kind, &id);
-                edge(&mut edges, kind, &id, parent_kind, &arn, "IN_WORKFLOW");
-            }
-        }
+        seed_workflow(&mut nodes, &mut edges, path, parent_kind, kind)?;
     }
     run(
-        "entityresolution",
-        &["ListIdMappingWorkflows", "ListMatchingWorkflows"],
+        &SeedOperations {
+            service: "entityresolution",
+            roots: &["ListIdMappingWorkflows", "ListMatchingWorkflows"],
+            dependencies: &[],
+        },
         10,
         entity_response,
         nodes,
@@ -114,27 +111,43 @@ async fn given_matching_and_mapping_workflows_when_job_summary_pages_share_job_i
     )
     .await
 }
+fn seed_workflow(
+    nodes: &mut Nodes,
+    edges: &mut Edges,
+    path: &str,
+    parent_kind: &str,
+    kind: &str,
+) -> TestResult {
+    let resource = path
+        .strip_suffix('s')
+        .ok_or("workflow path missing plural suffix")?;
+    for name in ["alpha", "beta"] {
+        let arn = workflow_arn(resource, name);
+        node(nodes, parent_kind, &arn);
+        for page in ["first", "second"] {
+            let id = key(&[name, page]);
+            node(nodes, kind, &id);
+            edge(
+                edges,
+                &(kind, id.as_str()),
+                &(parent_kind, arn.as_str()),
+                "IN_WORKFLOW",
+            );
+        }
+    }
+    Ok(())
+}
+
 fn entity_response(
     operation: &str,
     request: &Record,
     second: bool,
 ) -> TestResult<(Json, Option<String>)> {
     for (root, path, _, _) in WORKFLOWS {
-        if operation == *root {
-            assert!(!second);
-            let resource = path.strip_suffix('s').ok_or("workflow resource absent")?;
-            let summaries=["alpha","beta"].into_iter().map(|name|->TestResult<Json>{
-                let mut row=json!({"workflowName":name,"workflowArn":workflow_arn(resource,name),"createdAt":1,"updatedAt":1});
-                if operation=="ListMatchingWorkflows" {
-                    row.as_object_mut().ok_or("workflow summary must be an object")?.insert("resolutionType".to_owned(),json!("RULE_MATCHING"));
-                }
-                Ok(row)
-            }).collect::<TestResult<Vec<_>>>()?;
-            return Ok((
-                json!({"workflowSummaries":summaries}),
-                Some(format!("/{path}")),
-            ));
+        if operation != *root {
+            continue;
         }
+        return workflow_root_response(operation, path, second);
     }
     let path = match operation {
         "ListIdMappingJobs" => "idmappingworkflows",
@@ -148,6 +161,32 @@ fn entity_response(
         paginated(body, second, "nextToken")?,
         Some(format!("/{path}/{name}/jobs")),
     ))
+}
+fn workflow_root_response(
+    operation: &str,
+    path: &str,
+    second: bool,
+) -> TestResult<(Json, Option<String>)> {
+    assert!(!second);
+    let resource = path.strip_suffix('s').ok_or("workflow resource absent")?;
+    let summaries = ["alpha", "beta"]
+        .into_iter()
+        .map(|name| workflow_summary(operation, resource, name))
+        .collect::<TestResult<Vec<_>>>()?;
+    Ok((
+        json!({"workflowSummaries":summaries}),
+        Some(format!("/{path}")),
+    ))
+}
+
+fn workflow_summary(operation: &str, resource: &str, name: &str) -> TestResult<Json> {
+    let mut row = json!({"workflowName":name,"workflowArn":workflow_arn(resource,name),"createdAt":1,"updatedAt":1});
+    if operation == "ListMatchingWorkflows" {
+        row.as_object_mut()
+            .ok_or("workflow summary must be an object")?
+            .insert("resolutionType".to_owned(), json!("RULE_MATCHING"));
+    }
+    Ok(row)
 }
 
 const EXPERIMENTS: &[(&str, &str, &str, &str)] = &[
@@ -180,33 +219,15 @@ async fn given_template_and_running_experiment_families_when_target_account_page
 -> TestResult {
     let mut nodes = Nodes::new();
     let mut edges = Edges::new();
-    for (operation, resource, parent_kind, kind) in EXPERIMENTS {
-        let template = *operation == "ListExperimentTemplates";
-        for name in ["a", "b"] {
-            let parent = fis_id(template, name);
-            let arn = fis_arn(resource, &parent);
-            node(&mut nodes, parent_kind, &arn);
-            for account in ["222222222222", "333333333333"] {
-                let id = key(&[&parent, account]);
-                node(&mut nodes, kind, &id);
-                edge(
-                    &mut edges,
-                    kind,
-                    &id,
-                    parent_kind,
-                    &arn,
-                    if template {
-                        "IN_TEMPLATE"
-                    } else {
-                        "IN_EXPERIMENT"
-                    },
-                );
-            }
-        }
+    for experiment in EXPERIMENTS {
+        seed_experiment(&mut nodes, &mut edges, experiment);
     }
     run(
-        "fis",
-        &["ListExperimentTemplates", "ListExperiments"],
+        &SeedOperations {
+            service: "fis",
+            roots: &["ListExperimentTemplates", "ListExperiments"],
+            dependencies: &[],
+        },
         10,
         fis_response,
         nodes,
@@ -214,31 +235,62 @@ async fn given_template_and_running_experiment_families_when_target_account_page
     )
     .await
 }
+fn seed_experiment(nodes: &mut Nodes, edges: &mut Edges, experiment: &(&str, &str, &str, &str)) {
+    let (operation, resource, parent_kind, kind) = *experiment;
+    let template = operation == "ListExperimentTemplates";
+    let accounts = ExperimentAccounts {
+        parent_kind,
+        kind,
+        template,
+    };
+    for name in ["a", "b"] {
+        let parent = fis_id(template, name);
+        let arn = fis_arn(resource, &parent);
+        node(nodes, parent_kind, &arn);
+        seed_experiment_accounts(nodes, edges, &parent, &arn, &accounts);
+    }
+}
+
+struct ExperimentAccounts<'a> {
+    parent_kind: &'a str,
+    kind: &'a str,
+    template: bool,
+}
+
+fn seed_experiment_accounts(
+    nodes: &mut Nodes,
+    edges: &mut Edges,
+    parent: &str,
+    arn: &str,
+    accounts: &ExperimentAccounts<'_>,
+) {
+    let relation = if accounts.template {
+        "IN_TEMPLATE"
+    } else {
+        "IN_EXPERIMENT"
+    };
+    for account in ["222222222222", "333333333333"] {
+        let id = key(&[parent, account]);
+        node(nodes, accounts.kind, &id);
+        edge(
+            edges,
+            &(accounts.kind, id.as_str()),
+            &(accounts.parent_kind, arn),
+            relation,
+        );
+    }
+}
+
 fn fis_response(
     operation: &str,
     request: &Record,
     second: bool,
 ) -> TestResult<(Json, Option<String>)> {
     for (root, resource, _, _) in EXPERIMENTS {
-        if operation == *root {
-            assert!(!second);
-            let template = *root == "ListExperimentTemplates";
-            let rows: Vec<_> = ["a", "b"]
-                .into_iter()
-                .map(|name| {
-                    let id = fis_id(template, name);
-                    json!({"id":id,"arn":fis_arn(resource,&id),"tags":{"owner":"inventory"}})
-                })
-                .collect();
-            return if template {
-                Ok((
-                    json!({"experimentTemplates":rows}),
-                    Some("/experimentTemplates".to_owned()),
-                ))
-            } else {
-                Ok((json!({"experiments":rows}), Some("/experiments".to_owned())))
-            };
+        if operation != *root {
+            continue;
         }
+        return experiment_root_response(root, resource, second);
     }
     let (field, path, template) = match operation {
         "ListTargetAccountConfigurations" => ("experimentTemplateId", "experimentTemplates", true),
@@ -261,4 +313,26 @@ fn fis_response(
         paginated(body, second, "nextToken")?,
         Some(format!("/{path}/{parent}/targetAccountConfigurations")),
     ))
+}
+fn experiment_root_response(
+    root: &str,
+    resource: &str,
+    second: bool,
+) -> TestResult<(Json, Option<String>)> {
+    assert!(!second);
+    let template = root == "ListExperimentTemplates";
+    let rows: Vec<_> = ["a", "b"]
+        .into_iter()
+        .map(|name| {
+            let id = fis_id(template, name);
+            json!({"id":id,"arn":fis_arn(resource,&id),"tags":{"owner":"inventory"}})
+        })
+        .collect();
+    if template {
+        return Ok((
+            json!({"experimentTemplates":rows}),
+            Some("/experimentTemplates".to_owned()),
+        ));
+    }
+    Ok((json!({"experiments":rows}), Some("/experiments".to_owned())))
 }

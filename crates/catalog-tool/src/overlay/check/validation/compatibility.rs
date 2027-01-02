@@ -15,18 +15,27 @@ pub(in crate::overlay) fn compatible<'m>(
         pending: vec![Comparison::Compare(*left, *right, 0)],
     };
     while let Some(comparison) = traversal.pending.pop() {
-        match comparison {
-            Comparison::Exit(pair) => {
-                traversal.active.remove(&pair);
-            }
-            Comparison::Compare(compare_left, compare_right, depth) => {
-                if !compare_shapes(model, &(compare_left, compare_right), depth, &mut traversal) {
-                    return false;
-                }
-            }
+        if !advance(model, comparison, &mut traversal) {
+            return false;
         }
     }
     true
+}
+
+fn advance<'m>(
+    model: &Model<'m>,
+    comparison: Comparison<'m>,
+    traversal: &mut Traversal<'m>,
+) -> bool {
+    match comparison {
+        Comparison::Exit(pair) => {
+            traversal.active.remove(&pair);
+            true
+        }
+        Comparison::Compare(compare_left, compare_right, depth) => {
+            compare_shapes(model, &(compare_left, compare_right), depth, traversal)
+        }
+    }
 }
 
 type ShapePair<'a> = (ShapeRef<'a>, ShapeRef<'a>);

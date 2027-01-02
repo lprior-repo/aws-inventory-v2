@@ -5,7 +5,9 @@ use inventory_assessment::maps::{
     graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence},
     html, mermaid, scene, svg,
 };
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::{
     catalog::runtime::RelationTargetMode,
     inventory::{EdgeSource, ResourceKey},
@@ -111,9 +113,7 @@ fn outcome(edge: &GraphEdge) -> Result<ReferenceOutcome<'_>> {
     )
     .map_err(|error| anyhow::anyhow!("stored relationship target is invalid: {error}"))?;
     let reference = Reference::new(
-        &edge.to.account,
-        &edge.to.region,
-        &edge.to.kind,
+        &ReferenceScope::new(&edge.to.account, &edge.to.region, &edge.to.kind),
         RelationTargetMode::CanonicalId,
         &[],
         &edge.to.id,
@@ -122,8 +122,7 @@ fn outcome(edge: &GraphEdge) -> Result<ReferenceOutcome<'_>> {
     .map_err(|error| anyhow::anyhow!("stored relationship target is invalid: {error}"))?;
     ReferenceOutcome::resolved(
         from,
-        &edge.relation,
-        provenance(&edge.provenance)?,
+        &ReferenceRelation::new(&edge.relation, provenance(&edge.provenance)?),
         reference,
         to,
         &[STORED_EDGE_EVIDENCE],

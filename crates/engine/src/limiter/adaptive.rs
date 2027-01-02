@@ -39,7 +39,10 @@ impl AdaptiveState {
             return;
         }
         self.epoch = epoch.wrapping_add(1);
-        let window = self.target.unwrap_or(self.active).min(self.active);
+        let window = match self.target {
+            Some(target) => target.min(self.active),
+            None => self.active,
+        };
         self.target = Some(throttle_target(window));
         self.reset_successes();
     }
@@ -49,7 +52,7 @@ impl AdaptiveState {
             return false;
         };
         self.successes = self.successes.saturating_add(1);
-        if self.successes < u64::try_from(target).unwrap_or(u64::MAX) {
+        if self.successes < super::stats::gauge(target) {
             return false;
         }
         self.reset_successes();
@@ -96,9 +99,10 @@ impl AdaptiveConcurrency {
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, AdaptiveState> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        match self.state.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
     }
 
     pub(super) fn throttled(&self) -> bool {

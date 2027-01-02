@@ -263,15 +263,17 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         scope: &ScopeKey,
     ) -> Result<DiscoveryContext, SweepError> {
         let frame = DiscoveryFrame::project(
-            scope.service().clone(),
-            scope.operation().clone(),
-            0,
+            &inventory_core::inventory::DiscoveryFrameIdentity {
+                service: scope.service().clone(),
+                operation: scope.operation().clone(),
+                ordinal: 0,
+                branch: scope.branch(),
+            },
             self.probe.plan.context_projection(),
             row,
             &page.response,
             &page.request,
         )
-        .and_then(|frame| frame.with_branch(scope.branch()))
         .map_err(|_| SweepError::Operation("comparison discovery projection failed"))?;
         DiscoveryContext::empty()
             .push(frame)

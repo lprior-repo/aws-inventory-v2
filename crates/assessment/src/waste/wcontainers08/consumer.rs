@@ -48,7 +48,7 @@ impl ConsumerReport {
     }
 }
 
-fn scope_matches(scope: ResourceScope, account: &[u8], region: &[u8]) -> bool {
+fn scope_matches(scope: &ResourceScope, account: &[u8], region: &[u8]) -> bool {
     let ResourceScope::Known(known_scope) = scope else {
         return false;
     };
@@ -89,7 +89,7 @@ pub fn consume(assessment: &Assessment) -> Result<ConsumerReport, ConsumerError>
                     && present_finding.envelope().amount_basis()
                         == (AmountBasis::Uncertain { usd_micros: 0 })
                     && scope_matches(
-                        present_finding.selected_context().scope(),
+                        &present_finding.selected_context().scope(),
                         item.resource.account.as_str().as_bytes(),
                         item.resource.region.as_str().as_bytes(),
                     ) => {}

@@ -22,25 +22,26 @@ pub struct FleetReport {
     pub aws_limits: Vec<inventory_sweep::BucketLimit>,
 }
 
+pub(crate) struct OrderedAccounts {
+    pub shard: Shard,
+    pub selected: usize,
+    pub started: std::time::Instant,
+    pub totals: FleetTotals,
+    pub accounts: Vec<AccountReport>,
+}
+
 impl FleetReport {
-    pub(crate) fn from_ordered_accounts(
-        plan: &FleetPlan,
-        shard: Shard,
-        selected: usize,
-        started: std::time::Instant,
-        totals: FleetTotals,
-        accounts: Vec<AccountReport>,
-    ) -> Self {
+    pub(crate) fn from_ordered_accounts(plan: &FleetPlan, input: OrderedAccounts) -> Self {
         Self {
             version: 1,
             plan_fingerprint: plan.fingerprint_hex(),
-            shard,
-            selected_accounts: selected,
+            shard: input.shard,
+            selected_accounts: input.selected,
             admission: AdmissionReport::new(plan.budget()),
-            elapsed_ms: elapsed(started),
-            complete: totals.is_complete(selected),
-            totals,
-            accounts,
+            elapsed_ms: elapsed(input.started),
+            complete: input.totals.is_complete(input.selected),
+            totals: input.totals,
+            accounts: input.accounts,
             transport: None,
             global_projection: None,
             writer: None,

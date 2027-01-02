@@ -93,7 +93,10 @@ pub(crate) fn fold_outcome(left: ScopeOutcome, right: ScopeOutcome) -> ScopeOutc
 }
 
 pub(crate) fn checks(read: &Read, catalog: &[u8], started_ms: i64, finished_ms: i64) -> Checks {
-    let max_resources = usize::try_from(MAX_RESOURCE_COUNT).unwrap_or(usize::MAX);
+    let max_resources = match usize::try_from(MAX_RESOURCE_COUNT) {
+        Ok(value) => value,
+        Err(_) => usize::MAX,
+    };
     Checks {
         catalog_matches: read.catalog.as_deref() == Some(catalog),
         started_ms,

@@ -158,9 +158,12 @@ async fn given_large_real_workspace_page_when_projected_then_heartbeat_runs_betw
     )?;
     let expected_boundary = ancestry
         .push(inventory_core::inventory::DiscoveryFrame::project(
-            lease.scope().service().clone(),
-            lease.scope().operation().clone(),
-            u32::try_from(ROWS_PER_CHECKPOINT)?,
+            &inventory_core::inventory::DiscoveryFrameIdentity {
+                service: lease.scope().service().clone(),
+                operation: lease.scope().operation().clone(),
+                ordinal: u32::try_from(ROWS_PER_CHECKPOINT)?,
+                branch: None,
+            },
             plan.context_projection(),
             &boundary_row,
             &response.record,

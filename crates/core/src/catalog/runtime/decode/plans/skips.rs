@@ -20,7 +20,7 @@ pub(super) fn read_indexed(
     let Some(value) = fields.get(26)? else {
         return Ok(Box::new([]));
     };
-    let list = super::list_value(value)?;
+    let list = super::list_value(&value)?;
     let count = list.count()?;
     if count > MAX_SKIPS {
         return Err(RuntimeCatalogError::Bounds);
@@ -29,7 +29,7 @@ pub(super) fn read_indexed(
     names
         .try_reserve_exact(count)
         .map_err(|_| RuntimeCatalogError::Bounds)?;
-    list.iter()?.try_for_each(|entry| {
+    list.try_iter()?.try_for_each(|entry| {
         let name = name(entry?)?;
         if names.iter().any(|prior| prior.as_ref() == name) {
             return Err(RuntimeCatalogError::Capability);

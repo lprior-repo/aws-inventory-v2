@@ -211,19 +211,20 @@ pub(crate) fn document_status_from_facts(
     all_sections_complete: bool,
     rows: usize,
 ) -> DocumentStatusCode {
-    if rejected_evidence {
-        DocumentStatusCode::Failed
-    } else if !has_data {
-        DocumentStatusCode::NoData
-    } else if !has_sections {
-        DocumentStatusCode::EmptySelection
-    } else if has_unavailable_section {
-        DocumentStatusCode::Failed
-    } else if !all_sections_complete {
-        DocumentStatusCode::Partial
-    } else if rows == 0 {
-        DocumentStatusCode::EmptyResult
-    } else {
-        DocumentStatusCode::Complete
+    match (
+        rejected_evidence,
+        has_data,
+        has_sections,
+        has_unavailable_section,
+        all_sections_complete,
+        rows == 0,
+    ) {
+        (true, ..) => DocumentStatusCode::Failed,
+        (_, false, ..) => DocumentStatusCode::NoData,
+        (_, _, false, ..) => DocumentStatusCode::EmptySelection,
+        (_, _, _, true, ..) => DocumentStatusCode::Failed,
+        (_, _, _, _, false, _) => DocumentStatusCode::Partial,
+        (_, _, _, _, _, true) => DocumentStatusCode::EmptyResult,
+        _ => DocumentStatusCode::Complete,
     }
 }

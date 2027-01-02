@@ -55,22 +55,24 @@ fn scope(resource: &ResourceKey, service: &str) -> Result<ScopeKey, Box<dyn Erro
 fn finding(key: &ResourceKey, evidence: &[u8]) -> Result<Finding, Box<dyn Error>> {
     let account_scope = format!("aws/{}", key.account.as_str());
     let context = EvidenceContext::known(Eligibility::Eligible, account_scope.as_bytes())?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 42 },
-    )?;
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 42 },
+    })?;
     Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"1",
-        key.id.as_str().as_bytes(),
-        evidence,
-        EvidenceReference::from_bytes([1; 32]),
-        7,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"1",
+            subject_key: key.id.as_str().as_bytes(),
+            evidence_source: evidence,
+            evidence_reference: EvidenceReference::from_bytes([1; 32]),
+            period: 7,
+            envelope,
+        },
     )?)
 }
 

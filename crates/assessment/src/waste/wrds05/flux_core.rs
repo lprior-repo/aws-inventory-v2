@@ -107,7 +107,7 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
     }
 }
 
-pub fn checked_underused_target_gib(db: DbEvidence) -> Option<i128> {
+pub fn checked_underused_target_gib(db: &DbEvidence) -> Option<i128> {
     let peak = db
         .observed_peak_utilization_percent?
         .checked_mul(db.allocated_gib)?
@@ -116,7 +116,7 @@ pub fn checked_underused_target_gib(db: DbEvidence) -> Option<i128> {
     Some(candidate.max(MINIMUM_DOWNSIZE_GIB))
 }
 
-fn validate_quantities(db: DbEvidence) -> Result<(), NotAssessedReason> {
+fn validate_quantities(db: &DbEvidence) -> Result<(), NotAssessedReason> {
     if db.allocated_gib < 0
         || match db.provisioned_throughput_mbps {
             Some(mbps) => mbps < 0,
@@ -280,7 +280,10 @@ fn validate_quantities(db: DbEvidence) -> Result<(), NotAssessedReason> {
         && v.delta == (provisioned_idx - EXCESS_THROUGHPUT_CEILING_MBPS) * rate_idx
     } else { true }
 }))]
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Flux refinement signature enumerates each scalar field; grouping would change the proof obligation"
+)]
 pub fn classify_fields(
     check: CheckId,
     db_kind: DbKind,
@@ -340,7 +343,7 @@ pub fn classify_fields(
     if !db.dependency_scope_proven {
         return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
     }
-    if let Err(reason) = validate_quantities(db) {
+    if let Err(reason) = validate_quantities(&db) {
         return Classification::NotAssessed(reason);
     }
     let Some(hours) = db.lookback_hours else {
@@ -412,7 +415,7 @@ pub fn classify_fields(
             if rate < 0 {
                 return Classification::NotAssessed(NotAssessedReason::InvalidRate);
             }
-            let Some(target) = checked_underused_target_gib(db) else {
+            let Some(target) = checked_underused_target_gib(&db) else {
                 return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
             };
             let Some(gib_delta) = db.allocated_gib.checked_sub(target) else {
@@ -432,25 +435,37 @@ pub fn classify_fields(
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 pub fn classify_with_rate(
     check: CheckId,
-    db: DbEvidence,
-    rate_idx: Option<i128>,
+    db: &DbEvidence,
+    rate_idx: &Option<i128>,
     threshold: i128,
 ) -> Classification {
+    let (has_provisioned, provisioned) = option_or_zero(db.provisioned_throughput_mbps);
+    let (has_observed, observed) = option_or_zero(db.observed_peak_throughput_mbps);
+    let (has_utilization, utilization) = option_or_zero(db.observed_peak_utilization_percent);
+    let (hours_present, lookback_hours) = option_or_zero(db.lookback_hours);
+    let (rate_present, rate) = option_or_zero(*rate_idx);
     classify_fields(
         check,
         db.db_kind,
         db.allocated_gib,
-        db.provisioned_throughput_mbps.is_some(),
-        db.provisioned_throughput_mbps.unwrap_or(0),
-        db.observed_peak_throughput_mbps.is_some(),
-        db.observed_peak_throughput_mbps.unwrap_or(0),
-        db.observed_peak_utilization_percent.is_some(),
-        db.observed_peak_utilization_percent.unwrap_or(0),
+        has_provisioned,
+        provisioned,
+        has_observed,
+        observed,
+        has_utilization,
+        utilization,
         db.dependency_scope_proven,
-        db.lookback_hours.is_some(),
-        db.lookback_hours.unwrap_or(0),
-        rate_idx.is_some(),
-        rate_idx.unwrap_or(0),
+        hours_present,
+        lookback_hours,
+        rate_present,
+        rate,
         threshold,
     )
+}
+
+fn option_or_zero(value: Option<i128>) -> (bool, i128) {
+    match value {
+        Some(v) => (true, v),
+        None => (false, 0),
+    }
 }

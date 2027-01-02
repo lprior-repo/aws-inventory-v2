@@ -113,22 +113,24 @@ fn finding_for_parts(
     evidence_reference: EvidenceReference,
     period: u64,
 ) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, SCOPE)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, SCOPE)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
     Ok(Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        subject.as_bytes(),
-        source,
-        evidence_reference,
-        period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: subject.as_bytes(),
+            evidence_source: source,
+            evidence_reference,
+            period,
+            envelope,
+        },
     )?)
 }
 
@@ -628,23 +630,23 @@ fn stale_current_evidence_is_unknown_at_public_assessment_and_projection()
         (CheckId::UnusedSecondaryIndex, "tb-stale1235"),
     ] {
         let input = make_input(check, subject, 100)?;
-        let stale_envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, SCOPE)?,
-            CoverageClass::Stale,
-            ReasonCode::StaleWindow,
-            OBSERVED_AT_MS,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )?;
-        let stale_finding = Finding::new(
-            check.as_str().as_bytes(),
-            b"1",
-            subject.as_bytes(),
-            SOURCE,
-            input.binding.evidence_reference,
-            input.binding.period,
-            stale_envelope,
-        )?;
+        let stale_envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, SCOPE)?,
+            coverage_class: CoverageClass::Stale,
+            reason_code: ReasonCode::StaleWindow,
+            observed_at_ms: OBSERVED_AT_MS,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        })?;
+        let stale_finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: subject.as_bytes(),
+            evidence_source: SOURCE,
+            evidence_reference: input.binding.evidence_reference,
+            period: input.binding.period,
+            envelope: stale_envelope,
+        })?;
         let keys = [input.binding.resource.clone()];
         let findings = [&stale_finding];
         let view = view_for(&findings, &keys)?;

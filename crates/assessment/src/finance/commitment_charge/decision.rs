@@ -33,16 +33,18 @@ fn kind_code(kind: &str) -> u8 {
         || kind == "Fee"
         || kind == "SavingsPlanUpfrontFee"
     {
-        1
-    } else if kind == "SavingsPlanCoveredUsage" || kind == "DiscountedUsage" {
-        2
-    } else if kind == "SavingsPlanRecurringFee" {
-        3
-    } else if kind == "SavingsPlanNegation" {
-        4
-    } else {
-        0
+        return 1;
     }
+    if kind == "SavingsPlanCoveredUsage" || kind == "DiscountedUsage" {
+        return 2;
+    }
+    if kind == "SavingsPlanRecurringFee" {
+        return 3;
+    }
+    if kind == "SavingsPlanNegation" {
+        return 4;
+    }
+    0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

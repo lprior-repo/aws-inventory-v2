@@ -300,11 +300,55 @@ fn parse_index<'a>(
         .ok_or(DeclaredConfigPreviewError::MalformedSource)
 }
 
+struct MantissaScan {
+    fractional_digits: usize,
+    digit_count: usize,
+    seen_dot: bool,
+    first_nonzero: Option<usize>,
+    trailing_zeros: usize,
+}
+
+impl MantissaScan {
+    fn new() -> Self {
+        Self {
+            fractional_digits: 0,
+            digit_count: 0,
+            seen_dot: false,
+            first_nonzero: None,
+            trailing_zeros: 0,
+        }
+    }
+
+    fn push_digit(&mut self, byte: u8) -> Option<()> {
+        self.digit_count = self.digit_count.checked_add(1)?;
+        if self.seen_dot {
+            self.fractional_digits = self.fractional_digits.checked_add(1)?;
+        }
+        if self.first_nonzero.is_none() && byte != b'0' {
+            self.first_nonzero = self.digit_count.checked_sub(1);
+        }
+        self.trailing_zeros = count_trailing_zero(byte, self.trailing_zeros)?;
+        Some(())
+    }
+}
+
+fn count_trailing_zero(byte: u8, trailing_zeros: usize) -> Option<usize> {
+    if byte == b'0' {
+        trailing_zeros.checked_add(1)
+    } else {
+        Some(0)
+    }
+}
+
 fn parse_cty_index(token: &str) -> Option<usize> {
-    let unsigned = token.strip_prefix(['-', '+']).unwrap_or(token);
-    let split = unsigned
-        .find(['e', 'E', 'p', 'P'])
-        .unwrap_or(unsigned.len());
+    let unsigned = match token.strip_prefix(['-', '+']) {
+        Some(stripped) => stripped,
+        None => token,
+    };
+    let split = match unsigned.find(['e', 'E', 'p', 'P']) {
+        Some(index) => index,
+        None => unsigned.len(),
+    };
     let (mantissa, suffix) = unsigned.split_at(split);
     let exponent = if suffix.is_empty() {
         0
@@ -312,52 +356,35 @@ fn parse_cty_index(token: &str) -> Option<usize> {
         suffix.get(1..)?.parse::<i64>().ok()?
     };
     let binary = suffix.starts_with(['p', 'P']);
-    let mut fractional_digits = 0_usize;
-    let mut digit_count = 0_usize;
-    let mut seen_dot = false;
-    let mut first_nonzero = None;
-    let mut trailing_zeros = 0_usize;
+    let mut scan = MantissaScan::new();
     for byte in mantissa.bytes() {
         match byte {
-            b'.' if !seen_dot => seen_dot = true,
-            b'0'..=b'9' => {
-                digit_count = digit_count.checked_add(1)?;
-                if seen_dot {
-                    fractional_digits = fractional_digits.checked_add(1)?;
-                }
-                if first_nonzero.is_none() && byte != b'0' {
-                    first_nonzero = digit_count.checked_sub(1);
-                }
-                trailing_zeros = if byte == b'0' {
-                    trailing_zeros.checked_add(1)?
-                } else {
-                    0
-                };
-            }
+            b'.' if !scan.seen_dot => scan.seen_dot = true,
+            b'0'..=b'9' => scan.push_digit(byte)?,
             _ => return None,
         }
     }
-    if digit_count == 0 {
+    if scan.digit_count == 0 {
         return None;
     }
-    let Some(present_first_nonzero) = first_nonzero else {
+    let Some(present_first_nonzero) = scan.first_nonzero else {
         return Some(0);
     };
     let magnitude = if binary {
         parse_binary_index(
             mantissa,
-            digit_count,
-            trailing_zeros,
-            fractional_digits,
+            scan.digit_count,
+            scan.trailing_zeros,
+            scan.fractional_digits,
             exponent,
         )?
     } else {
-        let shift = exponent.checked_sub(i64::try_from(fractional_digits).ok()?)?;
+        let shift = exponent.checked_sub(i64::try_from(scan.fractional_digits).ok()?)?;
         parse_decimal_index(
             mantissa,
-            digit_count,
+            scan.digit_count,
             present_first_nonzero,
-            trailing_zeros,
+            scan.trailing_zeros,
             shift,
         )?
     };
@@ -500,11 +527,31 @@ fn exact_binary_index(
     usize::try_from(&inner_significand).ok()
 }
 
-fn charge_state_nodes(
-    value: &Value,
+fn charge_state_nodes<'a>(
+    value: &'a Value,
     depth: usize,
     budget: &mut ConfigBudget,
-    sensitivity: Option<&Sensitivity<'_>>,
+    sensitivity: Option<&'a Sensitivity<'a>>,
+) -> Result<(), UnknownReason> {
+    let mut pending = vec![(value, depth, sensitivity)];
+    while let Some((current, current_depth, current_sensitivity)) = pending.pop() {
+        charge_state_node(
+            &mut pending,
+            current,
+            current_depth,
+            current_sensitivity,
+            budget,
+        )?;
+    }
+    Ok(())
+}
+
+fn charge_state_node<'a>(
+    pending: &mut Vec<(&'a Value, usize, Option<&'a Sensitivity<'a>>)>,
+    value: &'a Value,
+    depth: usize,
+    sensitivity: Option<&'a Sensitivity<'a>>,
+    budget: &mut ConfigBudget,
 ) -> Result<(), UnknownReason> {
     budget.include_node(0)?;
     if depth >= MAX_PREVIEW_DEPTH {
@@ -512,22 +559,25 @@ fn charge_state_nodes(
     }
     let inner_depth = depth.saturating_add(1);
     if sensitivity.is_some_and(|selected| selected.marked) {
-        return charge_state_nodes(value, inner_depth, budget, None);
+        pending.push((value, inner_depth, None));
+        return Ok(());
     }
     match value {
-        Value::Object(values) => values.iter().try_for_each(|(key, matched_value)| {
-            let child = sensitivity.and_then(|selected| selected.attributes.get(key.as_str()));
-            charge_state_nodes(matched_value, inner_depth, budget, child)
-        }),
-        Value::Array(values) => values
-            .iter()
-            .enumerate()
-            .try_for_each(|(index, matched_value)| {
+        Value::Object(values) => {
+            for (key, matched_value) in values.iter().rev() {
+                let child = sensitivity.and_then(|selected| selected.attributes.get(key.as_str()));
+                pending.push((matched_value, inner_depth, child));
+            }
+        }
+        Value::Array(values) => {
+            for (index, matched_value) in values.iter().enumerate().rev() {
                 let child = sensitivity.and_then(|selected| selected.indices.get(&index));
-                charge_state_nodes(matched_value, inner_depth, budget, child)
-            }),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(()),
+                pending.push((matched_value, inner_depth, child));
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
+    Ok(())
 }
 
 #[cfg(test)]

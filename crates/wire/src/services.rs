@@ -347,7 +347,7 @@ impl<'catalog> Services<'catalog> {
             });
         };
         let signing_name =
-            slot.shared_signing_name(slot.service.signing_name()?.unwrap_or(slot.name));
+            slot.shared_signing_name(slot.service.signing_name()?.map_or(slot.name, |name| name));
         slot.gates.insert(
             position,
             (

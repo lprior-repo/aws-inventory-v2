@@ -63,8 +63,19 @@ const SERVICES: &[(&str, &str, &[&str])] = &[
         &["ListKeys", "ListKeyPolicies", "GetKeyPolicy", "DescribeKey"],
     ),
 ];
-static CATALOG: LazyLock<Result<Vec<u8>, String>> =
-    LazyLock::new(|| compile().map_err(|error| error.to_string()));
+#[derive(Debug)]
+struct CatalogCompileError(String);
+
+impl std::fmt::Display for CatalogCompileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CatalogCompileError {}
+
+static CATALOG: LazyLock<Result<Vec<u8>, CatalogCompileError>> =
+    LazyLock::new(|| compile().map_err(|error| CatalogCompileError(error.to_string())));
 
 pub(super) fn catalog() -> TestResult<RuntimeCatalog<'static>> {
     match &*CATALOG {

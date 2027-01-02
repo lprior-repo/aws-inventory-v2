@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::{
     collections::BTreeSet,
     env,
@@ -45,7 +46,11 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(e) = fs::remove_dir_all(&self.0) {
-            eprintln!("could not clean {}: {e}", self.0.display());
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "could not clean {}: {e}",
+                self.0.display()
+            );
         }
     }
 }
@@ -122,6 +127,19 @@ fn receipts(lines: impl Iterator<Item = impl AsRef<str>>) -> Check<BTreeSet<Row>
     Ok(set)
 }
 
+fn require_control(mutant: bool, actual: &BTreeSet<Row>, model: &BTreeSet<Row>) -> Check {
+    if mutant {
+        if actual == model || !actual.contains(&[3, 0, 0, 0, 0, 1]) {
+            return Err("native strict-cap control missed the exact-fill receipt".into());
+        }
+        return Ok(());
+    }
+    if actual != model {
+        return Err("native/TLC discrepancy".into());
+    }
+    Ok(())
+}
+
 fn main() -> Check {
     let repo = env::current_dir()?.canonicalize()?;
     let suite = repo.join(SUITE);
@@ -178,7 +196,13 @@ fn main() -> Check {
     ] {
         pin(work, &flux_root.join(name), digest)?;
     }
-    println!("live charge kernel: {}", kernel.display());
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
+        "live charge kernel: {}",
+        kernel.display()
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
     if !run(work, timed("rustc").arg("--version"), 0, &[])?.starts_with("rustc 1.100.0 ") {
         return Err("unexpected native Rust version".into());
     }
@@ -243,13 +267,7 @@ fn main() -> Check {
         )?;
         let native_out = run(work, &mut timed(work.join("native")), 0, &[])?;
         let actual = receipts(native_out.lines())?;
-        if mutant {
-            if actual == model || !actual.contains(&[3, 0, 0, 0, 0, 1]) {
-                return Err("native strict-cap control missed the exact-fill receipt".into());
-            }
-        } else if actual != model {
-            return Err("native/TLC discrepancy".into());
-        }
+        require_control(mutant, &actual, &model)?;
 
         let checked_source = if mutant {
             staged.as_path()
@@ -330,9 +348,24 @@ fn main() -> Check {
         1,
         &["postcondition not satisfied"],
     )?;
-    println!("36 two-charge native/TLC/compiled-Verus receipts agree; TLC 108 distinct.");
-    println!("Strict-cap mutation rejected across the three checks.");
-    println!("Live charge kernel proved by Verus and Flux; both reject exact-fill removal.");
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
+        "36 two-charge native/TLC/compiled-Verus receipts agree; TLC 108 distinct."
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
+        "Strict-cap mutation rejected across the three checks."
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
+        "Live charge kernel proved by Verus and Flux; both reject exact-fill removal."
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
     Ok(())
 }
 

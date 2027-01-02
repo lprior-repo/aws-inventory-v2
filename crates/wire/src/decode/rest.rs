@@ -81,25 +81,11 @@ pub fn decode_root(
             }
             continue;
         }
-        let value = match &member.binding {
-            Binding::Header(name) => header(context, member, name.as_str(), response.headers)?,
-            Binding::PrefixHeaders(prefix) => {
-                Some(prefixed(context, member, prefix, response.headers)?)
-            }
-            Binding::ResponseCode => Some(Value::Int(i64::from(response.status))),
-            Binding::Payload => {
-                owned = true;
-                payload(context, member, response.body)?
-            }
-            Binding::Document | Binding::Query(_) | Binding::QueryParams => {
-                document = true;
-                continue;
-            }
-            Binding::Label => continue,
+        let value = bound_value(context, member, response, &mut owned, &mut document)?;
+        let Some(present_value) = value else {
+            continue;
         };
-        if let Some(present_value) = value {
-            fields.insert(Key::Field(member.field), present_value);
-        }
+        fields.insert(Key::Field(member.field), present_value);
     }
     if !owned && document {
         let mut body = match context.service.protocol {
@@ -114,6 +100,31 @@ pub fn decode_root(
         fields.append(&mut body);
     }
     Ok(fields)
+}
+
+fn bound_value(
+    context: &DecodeContext<'_>,
+    member: &MemberIr,
+    response: &Response<'_>,
+    owned: &mut bool,
+    document: &mut bool,
+) -> Result<Option<Value>, DecodeError> {
+    match &member.binding {
+        Binding::Header(name) => header(context, member, name.as_str(), response.headers),
+        Binding::PrefixHeaders(prefix) => {
+            Ok(Some(prefixed(context, member, prefix, response.headers)?))
+        }
+        Binding::ResponseCode => Ok(Some(Value::Int(i64::from(response.status)))),
+        Binding::Payload => {
+            *owned = true;
+            payload(context, member, response.body)
+        }
+        Binding::Document | Binding::Query(_) | Binding::QueryParams => {
+            *document = true;
+            Ok(None)
+        }
+        Binding::Label => Ok(None),
+    }
 }
 
 fn values<K: AsHeaderName>(headers: &HeaderMap, name: K) -> impl Iterator<Item = &[u8]> {

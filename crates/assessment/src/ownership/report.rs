@@ -168,16 +168,16 @@ fn render_counts(output: &mut String, group: &str, name: &str, counts: &Counts) 
     output.push_str(&format!(
         "{group}\t{name:?}\tdenominator={}\tknown={}\tinferred={}\tconflicting={}\tunmapped={}\tunavailable={}\tnot_assigned={}\n",
         counts.denominator,
-        render_rate(counts.rate(CoverageClass::Known)),
-        render_rate(counts.rate(CoverageClass::Inferred)),
-        render_rate(counts.rate(CoverageClass::Conflicting)),
-        render_rate(counts.rate(CoverageClass::Unmapped)),
-        render_rate(counts.rate(CoverageClass::Unavailable)),
-        render_rate(counts.rate(CoverageClass::NotAssigned)),
+        render_rate(counts.rate(CoverageClass::Known).as_ref()),
+        render_rate(counts.rate(CoverageClass::Inferred).as_ref()),
+        render_rate(counts.rate(CoverageClass::Conflicting).as_ref()),
+        render_rate(counts.rate(CoverageClass::Unmapped).as_ref()),
+        render_rate(counts.rate(CoverageClass::Unavailable).as_ref()),
+        render_rate(counts.rate(CoverageClass::NotAssigned).as_ref()),
     ));
 }
 
-fn render_rate(rate: Option<Rate>) -> String {
+fn render_rate(rate: Option<&Rate>) -> String {
     let Some(present_rate) = rate else {
         return "N/A".to_owned();
     };

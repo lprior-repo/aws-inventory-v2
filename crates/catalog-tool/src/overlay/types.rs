@@ -3,6 +3,7 @@ use super::NameError;
 use super::ResourceEmission;
 use super::{Batch, Binding, Origin};
 use crate::classes::DenyReason;
+pub use inventory_core::catalog::runtime::ReviewEvidence;
 use std::{collections::BTreeMap, fmt};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,14 +79,6 @@ pub struct ServiceOverlay {
     pub(super) evidence: ReviewEvidence,
     pub(super) operations: BTreeMap<OperationName, OperationOverlay>,
     pub(super) origin: BTreeMap<OperationName, Origin>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ReviewEvidence {
-    pub machine_reviewed: bool,
-    pub manually_reviewed: bool,
-    pub fixture_tested: bool,
-    pub emulator_tested: bool,
 }
 
 impl ServiceOverlay {

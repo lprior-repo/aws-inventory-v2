@@ -135,14 +135,15 @@ pub(crate) fn classify_owner_edge(
     target_is_organization: bool,
 ) -> OwnerEdgeDecision {
     if !relation_matches || !source_matches {
-        OwnerEdgeDecision::Ignore
-    } else if !evidence_admitted || !resolved {
-        OwnerEdgeDecision::Unverified
-    } else if target_is_organization {
-        OwnerEdgeDecision::Candidate
-    } else {
-        OwnerEdgeDecision::Conflict
+        return OwnerEdgeDecision::Ignore;
     }
+    if !evidence_admitted || !resolved {
+        return OwnerEdgeDecision::Unverified;
+    }
+    if target_is_organization {
+        return OwnerEdgeDecision::Candidate;
+    }
+    OwnerEdgeDecision::Conflict
 }
 
 #[cfg(inventory_verus)]

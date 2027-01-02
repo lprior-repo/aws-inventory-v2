@@ -4,6 +4,7 @@ use crate::inventory::{
     BatchCounts, StoreError, SweepId, WorkCommit, WorkLease,
     work::{kept_until, transitions::encode_scope},
 };
+use inventory_core::inventory::ScopeKey;
 use sqlx::{Postgres, Row, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -49,6 +50,44 @@ pub(super) fn window_len(available: &[WorkCommit]) -> Result<usize, StoreError> 
     Ok(len)
 }
 
+type Retained<'a> = (i64, i64, Option<&'a [u8]>);
+type Kept<'a> = BTreeMap<&'a ScopeKey, Retained<'a>>;
+
+fn validate_retained(lease: &WorkLease, prior: Option<Retained<'_>>) -> Result<(), StoreError> {
+    if let Some((generation, deadline, token)) = prior
+        && (generation != lease.generation()
+            || deadline != lease.lease_until_ms
+            || token != lease.token())
+    {
+        return Err(StoreError::Invalid("memory shadow retained lease mismatch"));
+    }
+    Ok(())
+}
+
+fn retain_pending<'a>(
+    kept: &mut Kept<'a>,
+    item: &'a WorkCommit,
+    lease: &'a WorkLease,
+) -> Result<(), StoreError> {
+    if let WorkCommit::Page(page_item)
+    | WorkCommit::PageWithExpectedChildren {
+        item: page_item, ..
+    } = item
+        && !page_item.page.done
+        && let Some(keep) = page_item.keep_ms
+    {
+        kept.insert(
+            lease.scope(),
+            (
+                lease.generation(),
+                kept_until(&page_item.page, keep)?,
+                page_item.page.next_token.as_deref(),
+            ),
+        );
+    }
+    Ok(())
+}
+
 pub(super) fn validate_continuity(
     work: &[WorkCommit],
     fences: &[LeaseFence],
@@ -58,31 +97,11 @@ pub(super) fn validate_continuity(
     for (offset, item) in work.iter().enumerate() {
         let (lease, _) = live_input(item)?;
         let prior = kept.remove(lease.scope());
-        if let Some(fence) = pending.next_if(|r| r.offset == offset) {
-            validate_fence(lease, fence, &prior)?;
-        } else if let Some((generation, deadline, token)) = prior
-            && (generation != lease.generation()
-                || deadline != lease.lease_until_ms
-                || token != lease.token())
-        {
-            return Err(StoreError::Invalid("memory shadow retained lease mismatch"));
+        match pending.next_if(|r| r.offset == offset) {
+            Some(fence) => validate_fence(lease, fence, &prior)?,
+            None => validate_retained(lease, prior)?,
         }
-        if let WorkCommit::Page(page_item)
-        | WorkCommit::PageWithExpectedChildren {
-            item: page_item, ..
-        } = item
-            && !page_item.page.done
-            && let Some(keep) = page_item.keep_ms
-        {
-            kept.insert(
-                lease.scope(),
-                (
-                    lease.generation(),
-                    kept_until(&page_item.page, keep)?,
-                    page_item.page.next_token.as_deref(),
-                ),
-            );
-        }
+        retain_pending(&mut kept, item, lease)?;
     }
     if pending.next().is_some() {
         return Err(StoreError::StaleLease);
@@ -98,7 +117,7 @@ pub(super) fn validate_continuity(
 fn validate_fence(
     lease: &WorkLease,
     fence: &LeaseFence,
-    prior: &Option<(i64, i64, Option<&[u8]>)>,
+    prior: &Option<Retained<'_>>,
 ) -> Result<(), StoreError> {
     if fence.generation != lease.generation() {
         return Err(StoreError::StaleLease);

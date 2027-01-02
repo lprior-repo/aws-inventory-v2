@@ -26,25 +26,25 @@ fn resource_key(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
 
 fn finding(source: &[u8], subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross {
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: 125_000_000,
         },
-    )?;
-    Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        subject,
-        source,
-        EvidenceReference::from_bytes([7; 32]),
-        17,
+    })?;
+    Ok(Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: b"aws.ec2.cost",
+        rule_version: b"2",
+        subject_key: subject,
+        evidence_source: source,
+        evidence_reference: EvidenceReference::from_bytes([7; 32]),
+        period: 17,
         envelope,
-    )?)
+    })?)
 }
 
 fn known_column<'a>(
@@ -429,22 +429,22 @@ fn finding_amount_statistics_preserve_known_zero_and_absent() -> Result<(), Box<
             AmountBasis::Absent,
         ),
     ] {
-        findings.push(Finding::new(
-            b"aws.ec2.cost",
-            b"2",
-            subject,
-            source,
-            EvidenceReference::from_bytes([7; 32]),
-            17,
-            Envelope::new(
-                EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?,
+        findings.push(Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"2",
+            subject_key: subject,
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes([7; 32]),
+            period: 17,
+            envelope: Envelope::new(&crate::evidence::fact::EnvelopeInput {
+                context: EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?,
                 coverage_class,
-                reason,
-                1_735_689_600_000,
-                1000,
-                basis,
-            )?,
-        )?);
+                reason_code: reason,
+                observed_at_ms: 1_735_689_600_000,
+                confidence_permille: 1000,
+                amount_basis: basis,
+            })?,
+        })?);
     }
     let findings_iter: Vec<_> = findings.iter().collect();
     let coverage = [

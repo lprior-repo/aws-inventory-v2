@@ -49,24 +49,26 @@ fn page_caps_combined_id_and_status_bytes() -> Result<(), InventoryError> {
     Ok(())
 }
 
+fn partition_for_region(region: &str) -> &'static str {
+    if region.starts_with("cn-") {
+        return "aws-cn";
+    }
+    if region.starts_with("us-gov-") {
+        return "aws-us-gov";
+    }
+    if region.starts_with("eusc-") {
+        return "aws-eusc";
+    }
+    "aws"
+}
+
 #[test]
 fn regional_grammar_has_no_extra_partition_or_region() {
     let report = include_str!("../../../../../catalog/aws-service-regions.report");
     let mut expected: Vec<_> = report
         .lines()
         .filter_map(|line| line.strip_prefix("cloudformation\tcloudformation\t"))
-        .map(|region| {
-            let partition = if region.starts_with("cn-") {
-                "aws-cn"
-            } else if region.starts_with("us-gov-") {
-                "aws-us-gov"
-            } else if region.starts_with("eusc-") {
-                "aws-eusc"
-            } else {
-                "aws"
-            };
-            (partition, region)
-        })
+        .map(|region| (partition_for_region(region), region))
         .collect();
     expected.extend([
         ("aws-iso", "us-iso-east-1"),

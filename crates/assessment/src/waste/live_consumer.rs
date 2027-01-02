@@ -193,7 +193,17 @@ pub(crate) fn priced_micros<Reason>(outcome: &SavingsOutcome<Reason>) -> Option<
 }
 
 macro_rules! impl_recommendations {
+    ($assessment:ty, borrow_classification $(, publication: $publication:ident)?) => {
+        live_consumer::impl_recommendations!(
+            @implement $assessment, borrow_classification $(, publication: $publication)?
+        );
+    };
     ($assessment:ty $(, publication: $publication:ident)?) => {
+        live_consumer::impl_recommendations!(
+            @implement $assessment, by_value $(, publication: $publication)?
+        );
+    };
+    (@implement $assessment:ty, $outcome_mode:ident $(, publication: $publication:ident)?) => {
         pub fn recommendations<'view>(
             view: &'view AssessmentView<'view>,
             assessment: &$assessment,
@@ -210,7 +220,7 @@ macro_rules! impl_recommendations {
                 |result, finding| SavingsRecommendation {
                     check: result.check,
                     finding,
-                    outcome: outcome_from_classification(result.classification),
+                    outcome: live_consumer::impl_recommendations!(@outcome result, $outcome_mode),
                 },
             )
         }
@@ -226,12 +236,18 @@ macro_rules! impl_recommendations {
             recommendation.priced_monthly_savings_micros().map(live_consumer::format_priced_amount)
         }
     };
+    (@outcome $result:ident, by_value) => {
+        outcome_from_classification($result.classification)
+    };
+    (@outcome $result:ident, borrow_classification) => {
+        outcome_from_classification(&$result.classification)
+    };
 }
 
 pub(crate) use impl_recommendations;
 
 macro_rules! impl_savings_input {
-    ($assessment:ty $(, coverage: $coverage:path)? $(, currency: $currency:literal)? $(, publication: $publication:ident)?) => {
+    ($assessment:ty $(, coverage: $coverage:path)? $(, publication: $publication:ident)?) => {
         pub fn savings_input<'view, 'data>(
             view: &AssessmentView<'data>,
             assessment: &$assessment,
@@ -275,9 +291,7 @@ macro_rules! impl_savings_input {
             else {
                 return Ok(None);
             };
-            $(if currency != $currency {
-                return Err(SavingsInputError::InvalidCurrency);
-            })?
+            live_consumer::validate_savings_metadata(currency, billing_period)?;
             live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
         }
     };
@@ -553,6 +567,19 @@ where
         })),
         None => Ok(None),
     }
+}
+
+pub(crate) fn validate_savings_metadata(
+    currency: &str,
+    billing_period: BillingPeriod,
+) -> Result<(), SavingsInputError> {
+    if currency != "USD" {
+        return Err(SavingsInputError::InvalidCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    Ok(())
 }
 
 pub(crate) fn build_savings_input<'view, 'data>(

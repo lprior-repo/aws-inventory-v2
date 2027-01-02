@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 verus! {
 spec fn expected(mask: u8) -> u8 {
@@ -39,8 +40,14 @@ fn select(mask: u8) -> (out: u8)
     result
 }
 }
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
 fn main() {
     for mask in 0..16 {
-        println!("{mask},{}", select(mask));
+        emit(format_args!("{mask},{}", select(mask)));
     }
 }

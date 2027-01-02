@@ -61,6 +61,17 @@ pub struct SweepTarget<'a> {
     pub resume: ResumeMode,
 }
 
+pub struct SharedSweepInput<'a> {
+    pub config: SweepConfig,
+    pub target: SweepTarget<'a>,
+    pub control: crate::SweepControl,
+}
+
+pub struct SharedSweepQuota<'a> {
+    pub state: &'a AccountQuotaState,
+    pub cooperative_pages: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct SharedSweepConfig {
     pub page_slots: usize,
@@ -180,11 +191,14 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
     pub async fn run<S: InventoryStore>(
         &self,
         store: &S,
-        config: SweepConfig,
+        input: SharedSweepInput<'_>,
         credentials: &impl CredentialSource,
-        target: SweepTarget<'_>,
-        control: crate::SweepControl,
     ) -> Result<AccountSweepSummary, SweepError> {
+        let SharedSweepInput {
+            config,
+            target,
+            control,
+        } = input;
         validate_target(&config, &target)?;
         let runtime = collection::Resources::with_http_client(
             &config,
@@ -207,27 +221,40 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
     pub async fn run_with_quota<S: InventoryStore>(
         &self,
         store: &S,
-        config: SweepConfig,
+        input: SharedSweepInput<'_>,
         credentials: &impl CredentialSource,
-        target: SweepTarget<'_>,
-        control: crate::SweepControl,
-        quota: &AccountQuotaState,
+        state: &AccountQuotaState,
     ) -> Result<AccountSweepSummary, SweepError> {
-        self.run_with_quota_mode(store, config, credentials, target, control, (quota, false))
-            .await
+        self.run_with_quota_mode(
+            store,
+            input,
+            credentials,
+            SharedSweepQuota {
+                state,
+                cooperative_pages: false,
+            },
+        )
+        .await
     }
 
     pub async fn run_with_quota_mode<S: InventoryStore>(
         &self,
         store: &S,
-        config: SweepConfig,
+        input: SharedSweepInput<'_>,
         credentials: &impl CredentialSource,
-        target: SweepTarget<'_>,
-        control: crate::SweepControl,
-        (quota, cooperative_pages): (&AccountQuotaState, bool),
+        quota: SharedSweepQuota<'_>,
     ) -> Result<AccountSweepSummary, SweepError> {
+        let SharedSweepInput {
+            config,
+            target,
+            control,
+        } = input;
+        let SharedSweepQuota {
+            state,
+            cooperative_pages,
+        } = quota;
         validate_target(&config, &target)?;
-        let executor = quota.begin(target.account, &config)?;
+        let executor = state.begin(target.account, &config)?;
         let mut runtime = collection::Resources::with_http_client(
             &config,
             credentials,
@@ -462,24 +489,16 @@ async fn reserve_batch(
     }
     let missing = target.saturating_sub(permit.num_permits());
     if missing != 0 && queued.is_none() && !coalesce.is_zero() {
-        let needed = u32::try_from(missing)
-            .map_err(|_| SweepError::Operation("fleet admission count overflow"))?;
-        let result = tokio::select! {
-            biased;
-            () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
-            more = tokio::time::timeout(coalesce, Arc::clone(inner_slots).acquire_many_owned(needed)) => more,
-        };
-        if let Ok(Ok(more)) = result {
-            permit.merge(more);
-        } else if result.is_err() && waiting.load(Ordering::Relaxed) == 0 {
-            let next_available = inner_slots.available_permits().min(missing);
-            if next_available != 0
-                && let Ok(count) = u32::try_from(next_available)
-                && let Ok(more) = Arc::clone(inner_slots).try_acquire_many_owned(count)
-            {
-                permit.merge(more);
-            }
+        CoalesceRequest {
+            executor,
+            coalesce,
+            primary: inner_slots,
+            waiting,
+            missing,
+            permit: &mut permit,
         }
+        .run()
+        .await?;
     }
     let count = u16::try_from(permit.num_permits())
         .map_err(|_| SweepError::Operation("fleet permit count overflow"))?;
@@ -487,6 +506,51 @@ async fn reserve_batch(
         permit: Some(permit),
         count,
     })
+}
+
+struct CoalesceRequest<'a> {
+    executor: &'a ApiExecutor,
+    coalesce: Duration,
+    primary: &'a Arc<Semaphore>,
+    waiting: &'a AtomicUsize,
+    missing: usize,
+    permit: &'a mut OwnedSemaphorePermit,
+}
+
+impl CoalesceRequest<'_> {
+    async fn run(self) -> Result<(), SweepError> {
+        let needed = u32::try_from(self.missing)
+            .map_err(|_| SweepError::Operation("fleet admission count overflow"))?;
+        let result = tokio::select! {
+            biased;
+            () = self.executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
+            more = tokio::time::timeout(self.coalesce, Arc::clone(self.primary).acquire_many_owned(needed)) => more,
+        };
+        match result {
+            Ok(Ok(more)) => self.permit.merge(more),
+            Ok(Err(_)) => {}
+            Err(_) => self.top_up_available()?,
+        }
+        Ok(())
+    }
+
+    fn top_up_available(self) -> Result<(), SweepError> {
+        if self.waiting.load(Ordering::Relaxed) != 0 {
+            return Ok(());
+        }
+        let next_available = self.primary.available_permits().min(self.missing);
+        if next_available == 0 {
+            return Ok(());
+        }
+        let Ok(count) = u32::try_from(next_available) else {
+            return Ok(());
+        };
+        let Ok(more) = Arc::clone(self.primary).try_acquire_many_owned(count) else {
+            return Ok(());
+        };
+        self.permit.merge(more);
+        Ok(())
+    }
 }
 
 pub(super) struct Reservation {

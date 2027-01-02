@@ -69,6 +69,19 @@ enum State {
     Clicked(Press),
 }
 
+fn drill_intent(retarget: bool, inspect: bool, previous: &State, press: &Press) -> Intent {
+    if retarget {
+        return Intent::RetargetMenu;
+    }
+    if inspect {
+        return Intent::Inspect;
+    }
+    if matches!(previous, State::Clicked(old) if press.follows(old)) {
+        return Intent::Explore;
+    }
+    Intent::Select
+}
+
 impl App {
     pub(super) fn handle_tag_controls(
         &mut self,
@@ -177,16 +190,7 @@ impl App {
             button: m.button,
             time: m.time,
         };
-        let intent = if retarget {
-            // The layer determines whether this is a click away or inside the menu.
-            Intent::RetargetMenu
-        } else if inspect {
-            Intent::Inspect
-        } else if matches!(previous, State::Clicked(old) if press.follows(&old)) {
-            Intent::Explore
-        } else {
-            Intent::Select
-        };
+        let intent = drill_intent(retarget, inspect, &previous, &press);
         let capture = !matches!(intent, Intent::Select | Intent::RetargetMenu);
         self.drill_gesture.state = State::Down(press, intent);
         capture
@@ -396,6 +400,17 @@ impl App {
         let Some(row) = self.deployed_target(cx, &menu.key) else {
             return true;
         };
+        self.run_resource_menu_action(cx, action, menu, row);
+        true
+    }
+
+    fn run_resource_menu_action(
+        &mut self,
+        cx: &mut Cx,
+        action: LiveId,
+        menu: ResourceMenu,
+        row: crate::data::Row,
+    ) {
         if action == live_id!(inspect_resource) {
             self.open_inventory_filter(
                 cx,
@@ -408,17 +423,26 @@ impl App {
                     ..Default::default()
                 },
             );
-        } else if action == live_id!(explore_resource) {
+            return;
+        }
+        if action == live_id!(explore_resource) {
             self.explore_target(cx, row);
-        } else if action == live_id!(configure_resource) {
-            if self.select_target(cx, row) {
-                self.investigation_override = None;
-                self.set_view_mode(cx, ViewMode::Investigation);
-            }
-        } else if action == live_id!(copy_identifier) {
+            return;
+        }
+        if action == live_id!(configure_resource) {
+            self.configure_investigation(cx, row);
+            return;
+        }
+        if action == live_id!(copy_identifier) {
             cx.copy_to_clipboard(&row.id);
         }
-        true
+    }
+
+    fn configure_investigation(&mut self, cx: &mut Cx, row: crate::data::Row) {
+        if self.select_target(cx, row) {
+            self.investigation_override = None;
+            self.set_view_mode(cx, ViewMode::Investigation);
+        }
     }
 
     fn select_target(&mut self, cx: &mut Cx, row: crate::data::Row) -> bool {

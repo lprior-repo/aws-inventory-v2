@@ -286,18 +286,28 @@ async fn given_apigatewayv2_json_tags_when_present_empty_or_populated_then_wire_
         )
         .await?;
         let record = result?.record;
-        let actual = match record.root().get_field(FieldId::new(27120)?)? {
-            Some(ValueRef::Map(map)) => Some(match map.get_name("Team")? {
-                Some(ValueRef::Text(value)) => Some(value),
-                None => None,
-                other => return Err(format!("unexpected Team tag value: {other:?}").into()),
-            }),
-            None => None,
-            other => return Err(format!("unexpected tags value: {other:?}").into()),
-        };
+        let actual = team_tag(record.root())?;
         assert_eq!(actual, expected);
     }
     Ok(())
+}
+
+fn team_tag(root: inventory_core::record::MapRef<'_>) -> TestResult<Option<Option<&str>>> {
+    use inventory_core::record::{FieldId, ValueRef};
+    match root.get_field(FieldId::new(27120)?)? {
+        Some(ValueRef::Map(map)) => team_tag_value(map),
+        None => Ok(None),
+        other => Err(format!("unexpected tags value: {other:?}").into()),
+    }
+}
+
+fn team_tag_value(map: inventory_core::record::MapRef<'_>) -> TestResult<Option<Option<&str>>> {
+    use inventory_core::record::ValueRef;
+    match map.get_name("Team")? {
+        Some(ValueRef::Text(value)) => Ok(Some(Some(value))),
+        None => Ok(Some(None)),
+        other => Err(format!("unexpected Team tag value: {other:?}").into()),
+    }
 }
 
 #[tokio::test]

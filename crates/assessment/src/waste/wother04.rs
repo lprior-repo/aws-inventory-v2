@@ -197,6 +197,18 @@ fn parse_directory_edition(value: &str) -> Option<DirectoryEdition> {
 }
 
 #[cfg(not(inventory_verus))]
+fn next_directory_type(current: DirectoryTypeSelection, value: &str) -> DirectoryTypeSelection {
+    match current {
+        DirectoryTypeSelection::Absent => {
+            DirectoryTypeSelection::Single(parse_directory_edition(value))
+        }
+        DirectoryTypeSelection::Single(_) | DirectoryTypeSelection::Duplicate => {
+            DirectoryTypeSelection::Duplicate
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
 fn select_dimensions(dimensions: &[(String, String)], region: &str) -> DimensionSelection {
     let mut region_matches = 0usize;
     let mut directory_type = DirectoryTypeSelection::Absent;
@@ -205,14 +217,7 @@ fn select_dimensions(dimensions: &[(String, String)], region: &str) -> Dimension
             region_matches = region_matches.saturating_add(1).min(2);
         }
         if name == "directoryType" {
-            directory_type = match directory_type {
-                DirectoryTypeSelection::Absent => {
-                    DirectoryTypeSelection::Single(parse_directory_edition(value))
-                }
-                DirectoryTypeSelection::Single(_) | DirectoryTypeSelection::Duplicate => {
-                    DirectoryTypeSelection::Duplicate
-                }
-            };
+            directory_type = next_directory_type(directory_type, value);
         }
     }
     DimensionSelection {
@@ -358,7 +363,7 @@ impl PriceQuote {
             index,
             &resolved,
             (unit, service, None),
-            (assessment_date, &scope, period),
+            &(assessment_date, &scope, period),
         )
     }
 
@@ -380,7 +385,7 @@ impl PriceQuote {
                 PriceService::DirectoryService,
                 Some(edition),
             ),
-            (assessment_date, &scope, period),
+            &(assessment_date, &scope, period),
         )
     }
 
@@ -389,9 +394,9 @@ impl PriceQuote {
         index: &PriceIndex,
         resolved: &ResolvedRate<'_>,
         pricing: (PriceUnit, PriceService, Option<DirectoryEdition>),
-        assessment: (PriceDate, &[u8; 32], u64),
+        assessment: &(PriceDate, &[u8; 32], u64),
     ) -> Option<Self> {
-        let (assessment_date, scope, period) = assessment;
+        let (assessment_date, scope, period) = *assessment;
         if !std::ptr::eq(index, resolved.source()) {
             return None;
         }
@@ -1685,8 +1690,8 @@ pub fn quantities_valid(check: CheckId, evidence: SubjectEvidence) -> bool {
     }
 }
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::workspace_billing_matches(evidence, rates)))]
-fn workspace_billing_matches(evidence: SubjectEvidence, rates: ResolvedRates) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::workspace_billing_matches(*evidence, *rates)))]
+fn workspace_billing_matches(evidence: &SubjectEvidence, rates: &ResolvedRates) -> bool {
     match evidence.billed_workspace_hours {
         Some(hours) => rates.unused_bundle_hours == Some(hours),
         None => false,
@@ -1819,7 +1824,7 @@ pub fn classify_idle_workspace(
         }
         return result;
     }
-    if !workspace_billing_matches(evidence, rates) {
+    if !workspace_billing_matches(&evidence, &rates) {
         let result = Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch);
         #[cfg(inventory_verus)]
         proof! {

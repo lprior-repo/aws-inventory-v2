@@ -336,25 +336,22 @@ fn remove_constraints(value: &mut inventory_core::record::Value) -> TestResult {
         catalog::CatalogKey,
         record::{Key, Value},
     };
-    match value {
-        Value::Map(fields) => {
-            fields.remove(&Key::Field(CatalogKey::ValueConstraints.field()?));
-            for child in fields.values_mut() {
-                remove_constraints(child)?;
+    let mut pending = vec![value];
+    while let Some(current) = pending.pop() {
+        match current {
+            Value::Map(fields) => {
+                fields.remove(&Key::Field(CatalogKey::ValueConstraints.field()?));
+                pending.extend(fields.values_mut());
             }
+            Value::List(items) => pending.extend(items.iter_mut()),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Text(_)
+            | Value::Bytes(_)
+            | Value::Time(_) => {}
         }
-        Value::List(items) => {
-            for child in items {
-                remove_constraints(child)?;
-            }
-        }
-        Value::Null
-        | Value::Bool(_)
-        | Value::Int(_)
-        | Value::Float(_)
-        | Value::Text(_)
-        | Value::Bytes(_)
-        | Value::Time(_) => {}
     }
     Ok(())
 }

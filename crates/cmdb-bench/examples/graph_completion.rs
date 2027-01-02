@@ -119,51 +119,51 @@ impl Benchmark<'_> {
     ) -> BenchResult {
         match operation {
             Operation::Neighbors | Operation::BlastRadius => {
-                let incoming = matches!(operation, Operation::BlastRadius);
-                let result = if !completion {
-                    inspect::neighborhood_without_completion(
-                        self.graph,
-                        self.root,
-                        self.limits,
-                        incoming,
-                    )
-                    .await?
-                } else if incoming {
-                    self.graph.blast_radius(self.root, self.limits).await?
-                } else {
-                    self.graph.neighbors(self.root, self.limits).await?
-                };
-                if VALIDATE {
-                    check_visited(self.root, &result)?;
-                }
-                std::hint::black_box(result);
+                self.call_neighborhood::<VALIDATE>(operation, completion)
+                    .await?;
             }
-            Operation::Path => {
-                let result = if completion {
-                    self.graph.path(self.root, self.target, self.limits).await?
-                } else {
-                    inspect::path_without_completion(
-                        self.graph,
-                        self.root,
-                        self.target,
-                        self.limits,
-                    )
-                    .await?
-                };
-                if VALIDATE {
-                    let expected = inventory_graph::PathResult::Path(vec![edge(
-                        self.root,
-                        self.target,
-                        "star",
-                        "fixture",
-                    )?]);
-                    if result != expected {
-                        return Err(format!("expected direct fixture path, got {result:?}").into());
-                    }
-                }
-                std::hint::black_box(result);
-            }
+            Operation::Path => self.call_path::<VALIDATE>(completion).await?,
         }
+        Ok(())
+    }
+
+    async fn call_neighborhood<const VALIDATE: bool>(
+        &self,
+        operation: Operation,
+        completion: bool,
+    ) -> BenchResult {
+        let incoming = matches!(operation, Operation::BlastRadius);
+        let result = match (completion, incoming) {
+            (false, _) => {
+                inspect::neighborhood_without_completion(
+                    self.graph,
+                    self.root,
+                    self.limits,
+                    incoming,
+                )
+                .await?
+            }
+            (true, true) => self.graph.blast_radius(self.root, self.limits).await?,
+            (true, false) => self.graph.neighbors(self.root, self.limits).await?,
+        };
+        if VALIDATE {
+            check_visited(self.root, &result)?;
+        }
+        std::hint::black_box(result);
+        Ok(())
+    }
+
+    async fn call_path<const VALIDATE: bool>(&self, completion: bool) -> BenchResult {
+        let result = if completion {
+            self.graph.path(self.root, self.target, self.limits).await?
+        } else {
+            inspect::path_without_completion(self.graph, self.root, self.target, self.limits)
+                .await?
+        };
+        if VALIDATE {
+            check_path(self.root, self.target, &result)?;
+        }
+        std::hint::black_box(result);
         Ok(())
     }
 
@@ -196,6 +196,18 @@ impl Benchmark<'_> {
         );
         Ok(())
     }
+}
+
+fn check_path(
+    root: &NodeKey,
+    target: &NodeKey,
+    result: &inventory_graph::PathResult,
+) -> BenchResult {
+    let expected = inventory_graph::PathResult::Path(vec![edge(root, target, "star", "fixture")?]);
+    if result != &expected {
+        return Err(format!("expected direct fixture path, got {result:?}").into());
+    }
+    Ok(())
 }
 
 fn check_visited(root: &NodeKey, result: &inventory_graph::GraphNeighborhood) -> BenchResult {
@@ -253,10 +265,12 @@ async fn execute_example() -> BenchResult {
         .nth(1)
         .ok_or("pass an explicit loopback FalkorDB URL")?;
     let info = redis::Client::open(endpoint.as_str())?;
-    match info.get_connection_info().addr() {
+    if !matches!(
+        info.get_connection_info().addr(),
         redis::ConnectionAddr::Tcp(host, _)
-            if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1") => {}
-        _ => return Err("benchmark requires a loopback TCP endpoint".into()),
+            if matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1")
+    ) {
+        return Err("benchmark requires a loopback TCP endpoint".into());
     }
     let name = format!(
         "cmdb_bench_completion_{}_{}",

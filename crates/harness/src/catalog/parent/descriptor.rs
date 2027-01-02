@@ -6,7 +6,7 @@ use crate::HarnessError;
 use crate::catalog::archive::Entry;
 use crate::catalog::cloudcontrol::properties;
 use crate::catalog::descriptor_doc::{
-    identity_fields, redaction_fields, schema_fields, source_fields,
+    Identity, identity_fields, redaction_fields, schema_fields, source_fields,
 };
 use crate::catalog::json::Json;
 use crate::catalog::parent::model::{pointers, sorted_pointers, type_name};
@@ -35,8 +35,15 @@ pub(super) fn make_descriptor(
     let kind = native_kind(family, resource, name);
     let descriptor = descriptor_of(name, &kind, &primary, &arns, (&write_only, &sensitive));
     let rules = enrich_rules(&descriptor, schema, global)?;
-    let mut entries: Vec<_> =
-        identity_fields(family, resource, name, &kind, true, "reviewed_parent_model").collect();
+    let mut entries: Vec<_> = identity_fields(Identity {
+        service: family,
+        resource,
+        name,
+        kind: &kind,
+        list_requires_model: true,
+        list_validation: "reviewed_parent_model",
+    })
+    .collect();
     entries.extend(schema_fields(
         &primary,
         &arns,

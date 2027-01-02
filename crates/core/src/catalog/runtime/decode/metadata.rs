@@ -87,15 +87,15 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
     }
 
     pub(super) fn text(self, key: u32) -> Result<String, RuntimeCatalogError> {
-        text_value(self.required(key)?)
+        text_value(&self.required(key)?)
     }
 
     pub(super) fn list(self, key: u32) -> Result<ListRef<'a>, RuntimeCatalogError> {
-        list_value(self.required(key)?)
+        list_value(&self.required(key)?)
     }
 
     pub(super) fn map_field(self, key: u32) -> Result<MapRef<'a>, RuntimeCatalogError> {
-        map(self.required(key)?)
+        map(&self.required(key)?)
     }
 
     pub(super) fn only_fields(self, allowed: &[u32]) -> Result<(), RuntimeCatalogError> {
@@ -123,18 +123,18 @@ pub(super) fn integer(map_value: MapRef<'_>, key: u32) -> Result<i64, RuntimeCat
 }
 
 pub(super) fn text(map_value: MapRef<'_>, key: u32) -> Result<String, RuntimeCatalogError> {
-    text_value(lookup(map_value, key)?)
+    text_value(&lookup(map_value, key)?)
 }
 
 pub(super) fn list(map_value: MapRef<'_>, key: u32) -> Result<ListRef<'_>, RuntimeCatalogError> {
-    list_value(lookup(map_value, key)?)
+    list_value(&lookup(map_value, key)?)
 }
 
 pub(super) fn map_field(
     map_value: MapRef<'_>,
     key: u32,
 ) -> Result<MapRef<'_>, RuntimeCatalogError> {
-    map(lookup(map_value, key)?)
+    map(&lookup(map_value, key)?)
 }
 
 pub(super) fn field(map_value: MapRef<'_>, key: u32) -> Result<ValueRef<'_>, RuntimeCatalogError> {
@@ -186,7 +186,7 @@ pub(super) fn bounded<T>(
     limit: usize,
 ) -> Result<Vec<T>, RuntimeCatalogError> {
     let mut values = Vec::new();
-    list.iter()?.try_for_each(|entry| {
+    list.try_iter()?.try_for_each(|entry| {
         if values.len() >= limit {
             return Err(RuntimeCatalogError::Bounds);
         }
@@ -215,7 +215,7 @@ pub(super) fn optional_id_path(
 ) -> Result<Option<Box<[FieldId]>>, RuntimeCatalogError> {
     match fields.get_field(FieldId::new(key)?)? {
         Some(ValueRef::Null) | None => Ok(None),
-        Some(value) => Ok(Some(id_path(list_value(value)?)?)),
+        Some(value) => Ok(Some(id_path(list_value(&value)?)?)),
     }
 }
 
@@ -260,7 +260,7 @@ pub(super) fn coverage(
 }
 
 fn coverage_entry(value: &ValueRef<'_>) -> Result<super::super::KindCoverage, RuntimeCatalogError> {
-    let fields = map(*value)?;
+    let fields = map(value)?;
     let cfn_type = optional_text(&fields, 1)?;
     let kind = optional_text(&fields, 2)?
         .map(|item_value| crate::inventory::Kind::parse(&item_value))
@@ -333,12 +333,12 @@ fn decision<'a>(
     value_input: impl std::borrow::Borrow<ValueRef<'a>>,
 ) -> Result<ReviewDecision, RuntimeCatalogError> {
     let value = value_input.borrow();
-    let fields = IndexedFields::<4>::new(map(*value)?)?;
+    let fields = IndexedFields::<4>::new(map(value)?)?;
     fields.only_fields(&[1, 2, 3, 4])?;
     let kind = fields.integer(3)?;
     let reason = match fields.get(4)? {
         Some(ValueRef::Null) | None => None,
-        Some(reason_value) => Some(text_value(reason_value)?),
+        Some(reason_value) => Some(text_value(&reason_value)?),
     };
     let disposition = match kind {
         0 if reason.is_none() => ReviewDisposition::Callable,
@@ -361,7 +361,7 @@ fn decision<'a>(
 fn optional_text(map_value: &MapRef<'_>, key: u32) -> Result<Option<String>, RuntimeCatalogError> {
     match map_value.get_field(FieldId::new(key)?)? {
         Some(ValueRef::Null) | None => Ok(None),
-        Some(value) => text_value(value).map(Some),
+        Some(value) => text_value(&value).map(Some),
     }
 }
 

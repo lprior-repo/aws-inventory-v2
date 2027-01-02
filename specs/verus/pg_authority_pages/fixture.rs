@@ -1,4 +1,5 @@
 use super::{Result, Temp, command, require, run};
+use std::io::Write as _;
 use std::{
     env, fs,
     net::TcpListener,
@@ -184,7 +185,10 @@ impl Drop for Cluster {
     fn drop(&mut self) {
         if (self.started || self.path("pg/postmaster.pid").exists()) && self.stop().is_err() {
             self.scratch.1 = false;
-            eprintln!("PostgreSQL cleanup failed; preserving private fixture directory");
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "PostgreSQL cleanup failed; preserving private fixture directory"
+            );
         }
     }
 }

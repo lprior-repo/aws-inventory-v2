@@ -18,8 +18,8 @@ use inventory_engine::inventory::{
 };
 use inventory_fleet_core::{AccountReport, FleetPlan, Outcome, Shard, Target};
 use inventory_sweep::{
-    AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig, SweepConfig, SweepControl,
-    SweepError, SweepTarget,
+    AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig, SharedSweepInput,
+    SharedSweepQuota, SweepConfig, SweepControl, SweepError, SweepTarget,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -27,6 +27,11 @@ use crate::{
     AccountRunner, CredentialRefreshStats, RunFailure, TransportReport,
     admission::CredentialRefreshTracker,
 };
+
+struct CollectInput {
+    control: SweepControl,
+    multiplexed: bool,
+}
 
 #[derive(Clone, Debug)]
 pub struct RunnerOptions {
@@ -171,9 +176,12 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
         target: &Target,
         account: &AccountId,
         store: &impl InventoryStore,
-        control: SweepControl,
-        multiplexed: bool,
+        input: CollectInput,
     ) -> Result<AccountReport, RunFailure> {
+        let CollectInput {
+            control,
+            multiplexed,
+        } = input;
         let started = Instant::now();
         let credentials = self
             .credentials
@@ -204,11 +212,16 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             .shared
             .run_with_quota_mode(
                 store,
-                config,
+                SharedSweepInput {
+                    config,
+                    target: scope,
+                    control,
+                },
                 &credentials,
-                scope,
-                control,
-                (quota, multiplexed),
+                SharedSweepQuota {
+                    state: quota,
+                    cooperative_pages: multiplexed,
+                },
             )
             .await
             .map_err(|error| {
@@ -372,14 +385,16 @@ impl PgRunner<'_, '_> {
             attempts: None,
         };
         let work = async {
+            let input = CollectInput {
+                control,
+                multiplexed,
+            };
             let Some(writer) = &self.options.writer else {
                 let store = self.store.fleet_store(&lease);
-                return Box::pin(self.collect(target, &account, &store, control, multiplexed))
-                    .await;
+                return Box::pin(self.collect(target, &account, &store, input)).await;
             };
             let store = writer.fleet_store(&lease);
-            let result =
-                Box::pin(self.collect(target, &account, &store, control, multiplexed)).await;
+            let result = Box::pin(self.collect(target, &account, &store, input)).await;
             store.flush_account().await.map_err(|error| {
                 tracing::warn!(account = target.account(), %error,
                         "writer flush did not establish that accepted account pages settled");
@@ -388,16 +403,17 @@ impl PgRunner<'_, '_> {
             result
         };
 
+        let maintenance = lease::Maintenance {
+            store: self.store,
+            lease: &lease,
+            lease_ms,
+            cancel,
+            grace,
+        };
         if self.account_execution_workers > 1 {
-            Box::pin(lease::maintain_scoped(
-                self.store, &lease, lease_ms, work, cancel, grace,
-            ))
-            .await
+            Box::pin(lease::maintain_scoped(maintenance, work)).await
         } else {
-            Box::pin(lease::maintain(
-                self.store, &lease, lease_ms, work, cancel, grace,
-            ))
-            .await
+            Box::pin(lease::maintain(maintenance, work)).await
         }
     }
 }

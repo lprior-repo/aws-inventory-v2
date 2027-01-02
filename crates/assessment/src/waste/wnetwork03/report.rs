@@ -13,8 +13,8 @@ use crate::evidence::fact::{
     FactError, Finding, FindingLog, ReasonCode, StableId,
 };
 use crate::evidence::view::{
-    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder, ViewError,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -209,44 +209,67 @@ impl ReportConsumer {
             &finding_resources,
         )?;
         let view = builder.finish();
-        let amounts_by_finding: BTreeMap<(StableId, &ResourceKey), &Option<String>> = entries
-            .iter()
-            .zip(source_links.iter())
-            .zip(amounts.iter())
-            .map(|((finding, (resource, _)), amount)| ((finding.stable_id(), *resource), amount))
-            .collect();
-        let currencies_by_finding: BTreeMap<(StableId, &ResourceKey), &[u8; 3]> = entries
-            .iter()
-            .zip(source_links.iter())
-            .zip(currencies.iter())
-            .map(|((finding, (resource, _)), currency)| {
-                ((finding.stable_id(), *resource), currency)
-            })
-            .collect();
-        let safe = share_view(&view, policy)?;
-        let mut recommendations = Vec::with_capacity(amounts.len());
-        for finding in view.findings() {
-            let key = (finding.stable_id(), finding.resource());
-            let amount = amounts_by_finding
-                .get(&key)
-                .ok_or(ReportError::MissingResource)?;
-            let currency = std::str::from_utf8(
-                currencies_by_finding
-                    .get(&key)
-                    .copied()
-                    .ok_or(ReportError::MissingResource)?,
-            )
-            .map_err(|_| ReportError::InvalidCurrency)?;
-            recommendations.push(SavingsRecommendationInput::new(
-                finding,
-                amount.as_deref(),
-                currency,
-                BillingPeriod::Monthly,
-            )?);
-        }
-        Ok(encode_savings_csv(&view, &safe, &recommendations)?)
+        let rows = SavingsRows {
+            entries,
+            source_links: &source_links,
+            amounts: &amounts,
+            currencies: &currencies,
+        };
+        encode_savings_recommendations(&view, &rows, policy)
     }
+}
 
+struct SavingsRows<'a> {
+    entries: &'a [Finding],
+    source_links: &'a [(&'a ResourceKey, &'a [u8])],
+    amounts: &'a [Option<String>],
+    currencies: &'a [[u8; 3]],
+}
+
+fn encode_savings_recommendations(
+    view: &AssessmentView<'_>,
+    rows: &SavingsRows<'_>,
+    policy: &RedactionPolicy<'_>,
+) -> Result<String, ReportError> {
+    let amounts_by_finding: BTreeMap<(StableId, &ResourceKey), &Option<String>> = rows
+        .entries
+        .iter()
+        .zip(rows.source_links.iter())
+        .zip(rows.amounts.iter())
+        .map(|((finding, (resource, _)), amount)| ((finding.stable_id(), *resource), amount))
+        .collect();
+    let currencies_by_finding: BTreeMap<(StableId, &ResourceKey), &[u8; 3]> = rows
+        .entries
+        .iter()
+        .zip(rows.source_links.iter())
+        .zip(rows.currencies.iter())
+        .map(|((finding, (resource, _)), currency)| ((finding.stable_id(), *resource), currency))
+        .collect();
+    let safe = share_view(view, policy)?;
+    let mut recommendations = Vec::with_capacity(rows.amounts.len());
+    for finding in view.findings() {
+        let key = (finding.stable_id(), finding.resource());
+        let amount = amounts_by_finding
+            .get(&key)
+            .ok_or(ReportError::MissingResource)?;
+        let currency = std::str::from_utf8(
+            currencies_by_finding
+                .get(&key)
+                .copied()
+                .ok_or(ReportError::MissingResource)?,
+        )
+        .map_err(|_| ReportError::InvalidCurrency)?;
+        recommendations.push(SavingsRecommendationInput::new(
+            finding,
+            amount.as_deref(),
+            currency,
+            BillingPeriod::Monthly,
+        )?);
+    }
+    Ok(encode_savings_csv(view, &safe, &recommendations)?)
+}
+
+impl ReportConsumer {
     pub(super) fn finding_records(&self) -> Result<Vec<Finding>, ReportError> {
         let mut logs: BTreeMap<(String, String), FindingLog> = BTreeMap::new();
         let mut findings = Vec::with_capacity(self.resources.len());
@@ -363,17 +386,24 @@ fn build_finding(
             ),
         },
     };
-    let envelope = Envelope::new(context, coverage, reason, observed_at_ms, 1000, basis)?;
-    let source = rule_for(publication.policy).source;
-    Ok(Finding::new(
-        publication.policy.as_str().as_bytes(),
-        b"1",
-        subject_key,
-        source.as_str().as_bytes(),
-        evidence_reference(request),
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context,
+        coverage_class: coverage,
+        reason_code: reason,
         observed_at_ms,
+        confidence_permille: 1000,
+        amount_basis: basis,
+    })?;
+    let source = rule_for(publication.policy).source;
+    Ok(Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: publication.policy.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key,
+        evidence_source: source.as_str().as_bytes(),
+        evidence_reference: evidence_reference(request),
+        period: observed_at_ms,
         envelope,
-    )?)
+    })?)
 }
 
 fn finding_period(request: &Request) -> u64 {

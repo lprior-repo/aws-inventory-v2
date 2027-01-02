@@ -1,5 +1,6 @@
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -16,9 +17,7 @@ pub(crate) fn verified_relation<'a>(
     provenance: EdgeSource,
 ) -> Result<ReferenceOutcome<'a>, Box<dyn std::error::Error>> {
     let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         to.id(),
@@ -59,12 +58,10 @@ pub(crate) fn verified_relation<'a>(
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         from,
-        relation,
-        provenance,
+        &ReferenceRelation::new(relation, provenance),
         target,
         to,
-        &evidence,
-        &["data-topology-source", "data-topology-target"],
+        &(&evidence, &["data-topology-source", "data-topology-target"]),
     )?)
 }
 
@@ -107,11 +104,9 @@ pub(crate) fn ambiguous_relation<'a>(
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::ambiguous_with_evidence(
         from,
-        relation,
-        provenance,
+        &ReferenceRelation::new(relation, provenance),
         target,
         candidates,
-        &evidence,
-        evidence_keys,
+        &(&evidence, evidence_keys),
     )?)
 }

@@ -119,12 +119,15 @@ fn cgroup_v2_path(cgroup: &str) -> Option<&str> {
 }
 
 fn cgroup_room(max: Option<&str>, current: Option<&str>) -> Option<u64> {
-    let parsed_max = max?.trim().parse::<u64>().ok()?;
+    let parsed_max = match max?.trim().parse::<u64>() {
+        Ok(parsed) => parsed,
+        Err(_) => return None,
+    };
     let room = current.map_or(parsed_max, |present_current| {
-        present_current
-            .trim()
-            .parse::<u64>()
-            .map_or(parsed_max, |used| parsed_max.saturating_sub(used))
+        match present_current.trim().parse::<u64>() {
+            Ok(used) => parsed_max.saturating_sub(used),
+            Err(_) => parsed_max,
+        }
     });
     Some(room)
 }

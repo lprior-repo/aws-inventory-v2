@@ -801,14 +801,14 @@ fn push_assessment<'a>(
     out: &mut Vec<Assessment<'a>>,
     subject: &'a str,
     check: CheckId,
-    classification: Classification,
+    classification: &Classification,
 ) -> Result<(), ConsumerError> {
     out.try_reserve(1)
         .map_err(|_| ConsumerError::AllocationFailed)?;
     out.push(Assessment {
         subject,
         check,
-        classification,
+        classification: *classification,
     });
     Ok(())
 }
@@ -834,16 +834,28 @@ pub fn assess_ebs<'a>(
         let Some((evidence, conflicting)) = subjects.remove(subject) else {
             continue;
         };
-        for spec in CHECK_TABLE {
-            let classification = if conflicting {
-                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
-            } else {
-                classify(spec.id, evidence, rates)
-            };
-            push_assessment(&mut out, subject, spec.id, classification)?;
-        }
+        assess_subject(&mut out, subject, &evidence, conflicting, &rates)?;
     }
     Ok(out)
+}
+
+#[cfg(not(inventory_verus))]
+fn assess_subject<'a>(
+    out: &mut Vec<Assessment<'a>>,
+    subject: &'a str,
+    evidence: &VolumeEvidence,
+    conflicting: bool,
+    rates: &ResolvedRates,
+) -> Result<(), ConsumerError> {
+    for spec in CHECK_TABLE {
+        let classification = if conflicting {
+            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        } else {
+            classify(spec.id, *evidence, *rates)
+        };
+        push_assessment(out, subject, spec.id, &classification)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

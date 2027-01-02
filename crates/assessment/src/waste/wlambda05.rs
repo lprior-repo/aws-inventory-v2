@@ -219,23 +219,35 @@ fn first_tier_duration_rate(
             .iter()
             .filter(|rate| is_duration_rate(rate) && is_first_tier(rate.begin_range()))
         {
-            let Some(resolved_rate) = resolve_duration_tier(
-                index,
-                product.sku(),
-                &query_dimensions,
-                rate.dimension_code(),
-                FIRST_DURATION_TIER,
-            )?
-            else {
-                continue;
-            };
-            let rate_scaled = resolved_rate.rate().amount().scaled_units();
-            if resolved.replace(rate_scaled).is_some() {
-                return Err(LambdaPriceError::InvalidRate);
-            }
+            resolve_first_tier_rate(index, product, &query_dimensions, rate, &mut resolved)?;
         }
     }
     Ok(resolved)
+}
+
+#[cfg(not(inventory_verus))]
+fn resolve_first_tier_rate(
+    index: &crate::prices::p02::PriceIndex,
+    product: &crate::prices::p02::SkuOffer,
+    query_dimensions: &[(&str, &str)],
+    rate: &crate::prices::p02::IndexedRate,
+    resolved: &mut Option<i128>,
+) -> Result<(), LambdaPriceError> {
+    let Some(resolved_rate) = resolve_duration_tier(
+        index,
+        product.sku(),
+        query_dimensions,
+        rate.dimension_code(),
+        FIRST_DURATION_TIER,
+    )?
+    else {
+        return Ok(());
+    };
+    let rate_scaled = resolved_rate.rate().amount().scaled_units();
+    if resolved.replace(rate_scaled).is_some() {
+        return Err(LambdaPriceError::InvalidRate);
+    }
+    Ok(())
 }
 
 #[cfg(not(inventory_verus))]
@@ -346,20 +358,7 @@ fn select_span_rate(
     }
     let mut cursor = lo;
     for (position, tier) in touched.iter().enumerate() {
-        if position == 0 {
-            if tier.begin > lo {
-                return Err(LambdaPriceError::MissingRate);
-            }
-        } else if tier.begin > cursor {
-            return Err(LambdaPriceError::MissingRate);
-        } else if tier.begin < cursor {
-            return Err(LambdaPriceError::InvalidRate);
-        }
-        cursor = match tier.end {
-            Some(end) if end < hi => end,
-            Some(_) | None => hi,
-        };
-        if cursor >= hi {
+        if !advance_span_cursor(tier, position, lo, &mut cursor, hi)? {
             break;
         }
     }
@@ -375,6 +374,29 @@ fn select_span_rate(
         });
     }
     selected.ok_or(LambdaPriceError::MissingRate)
+}
+
+#[cfg(not(inventory_verus))]
+fn advance_span_cursor(
+    tier: &DurationTier,
+    position: usize,
+    lo: i128,
+    cursor: &mut i128,
+    hi: i128,
+) -> Result<bool, LambdaPriceError> {
+    let floor = if position == 0 { lo } else { *cursor };
+    match tier.begin.cmp(&floor) {
+        std::cmp::Ordering::Greater => return Err(LambdaPriceError::MissingRate),
+        std::cmp::Ordering::Less if position != 0 => {
+            return Err(LambdaPriceError::InvalidRate);
+        }
+        std::cmp::Ordering::Less | std::cmp::Ordering::Equal => {}
+    }
+    *cursor = match tier.end {
+        Some(end) if end < hi => end,
+        Some(_) | None => hi,
+    };
+    Ok(*cursor < hi)
 }
 
 #[cfg(not(inventory_verus))]
@@ -695,24 +717,22 @@ fn arch_delta_classification(duration: i128, share: i128, x86: i128, arm: i128) 
     if !flux_core::discount_qualified(x86, arm) {
         return Classification::NotEligible;
     }
-    match flux_core::checked_product(duration, share) {
-        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-        Some(partial) => match flux_core::checked_difference(x86, arm) {
-            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-            Some(spread) => match flux_core::checked_product(partial, spread) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(raw) => {
-                    let cost = flux_core::truncated_micros(raw);
-                    if cost > 0 {
-                        Classification::Priced {
-                            monthly_savings: cost,
-                        }
-                    } else {
-                        Classification::BelowThreshold { monthly_cost: cost }
-                    }
-                }
-            },
-        },
+    let Some(partial) = flux_core::checked_product(duration, share) else {
+        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    };
+    let Some(spread) = flux_core::checked_difference(x86, arm) else {
+        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    };
+    let Some(raw) = flux_core::checked_product(partial, spread) else {
+        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    };
+    let cost = flux_core::truncated_micros(raw);
+    if cost > 0 {
+        Classification::Priced {
+            monthly_savings: cost,
+        }
+    } else {
+        Classification::BelowThreshold { monthly_cost: cost }
     }
 }
 
@@ -781,27 +801,26 @@ fn classify_alias(ev: &FunctionEvidence, _policy: LambdaPolicy) -> Classificatio
         ev.alias_has_production_reference,
         ev.alias_has_event_source_mapping,
     ) {
+        (Some(_), Some(invocations), Some(true), Some(_), Some(_)) if invocations < 0 => {
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        }
         (
             Some(name),
             Some(invocations),
             Some(true),
             Some(has_production_reference),
             Some(has_event_source_mapping),
-        ) => {
-            if invocations < 0 {
-                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-            } else if flux_core::alias_evidence_qualifies(
-                alias_name_is_test_exec(&name),
-                invocations,
-                true,
-                has_production_reference,
-                has_event_source_mapping,
-            ) {
-                Classification::BelowThreshold { monthly_cost: 0 }
-            } else {
-                Classification::NotEligible
-            }
+        ) if flux_core::alias_evidence_qualifies(
+            alias_name_is_test_exec(&name),
+            invocations,
+            true,
+            has_production_reference,
+            has_event_source_mapping,
+        ) =>
+        {
+            Classification::BelowThreshold { monthly_cost: 0 }
         }
+        (Some(_), Some(_), Some(true), Some(_), Some(_)) => Classification::NotEligible,
         _ => Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence),
     }
 }
@@ -875,16 +894,16 @@ mod tests {
     use super::*;
 
     fn architecture_evidence(
-        duration: Option<i128>,
-        requests: Option<i128>,
-        share: Option<i128>,
+        duration: &Option<i128>,
+        requests: &Option<i128>,
+        share: &Option<i128>,
     ) -> FunctionEvidence {
         FunctionEvidence {
             architecture: Architecture::X86_64,
             architecture_compatible: Some(true),
-            duration_gb_seconds: duration,
-            requests,
-            arch_share_scaled: share,
+            duration_gb_seconds: *duration,
+            requests: *requests,
+            arch_share_scaled: *share,
             alias_name: None,
             alias_invocations_90d: None,
             alias_references_complete: None,
@@ -895,7 +914,7 @@ mod tests {
 
     fn alias_evidence(
         name: Option<&str>,
-        invocations: Option<i128>,
+        invocations: &Option<i128>,
         references_complete: Option<bool>,
         production_reference: Option<bool>,
         event_mapping: Option<bool>,
@@ -912,7 +931,7 @@ mod tests {
             requests: None,
             arch_share_scaled: None,
             alias_name,
-            alias_invocations_90d: invocations,
+            alias_invocations_90d: *invocations,
             alias_references_complete: references_complete,
             alias_has_production_reference: production_reference,
             alias_has_event_source_mapping: event_mapping,
@@ -951,7 +970,7 @@ mod tests {
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                architecture_evidence(Some(200), Some(1), Some(10_000)),
+                architecture_evidence(&Some(200), &Some(1), &Some(10_000)),
                 policy,
                 LambdaRates::resolved(1_000_000, 900_000),
             ),
@@ -962,7 +981,7 @@ mod tests {
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                architecture_evidence(Some(10_000), Some(1), Some(10_000)),
+                architecture_evidence(&Some(10_000), &Some(1), &Some(10_000)),
                 policy,
                 LambdaRates::resolved(200_000_000, 180_000_000),
             ),
@@ -973,7 +992,7 @@ mod tests {
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                architecture_evidence(None, Some(1), Some(10_000)),
+                architecture_evidence(&None, &Some(1), &Some(10_000)),
                 policy,
                 LambdaRates::resolved(200_000_000, 180_000_000),
             ),
@@ -982,7 +1001,7 @@ mod tests {
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                architecture_evidence(Some(10_000), Some(1), Some(10_000)),
+                architecture_evidence(&Some(10_000), &Some(1), &Some(10_000)),
                 policy,
                 LambdaRates::unpriced(),
             ),
@@ -992,7 +1011,7 @@ mod tests {
 
     #[test]
     fn architecture_discount_requires_at_least_ten_percent() {
-        let evidence = architecture_evidence(Some(1), Some(1), Some(10_000));
+        let evidence = architecture_evidence(&Some(1), &Some(1), &Some(10_000));
         let policy = LambdaPolicy::default_policy();
         assert_eq!(
             classify_with_rates(
@@ -1018,7 +1037,7 @@ mod tests {
 
     #[test]
     fn architecture_discount_rejects_near_miss_and_accepts_more_than_ten_percent() {
-        let evidence = architecture_evidence(Some(200), Some(1), Some(10_000));
+        let evidence = architecture_evidence(&Some(200), &Some(1), &Some(10_000));
         let policy = LambdaPolicy::default_policy();
         assert_eq!(
             classify_with_rates(
@@ -1049,7 +1068,7 @@ mod tests {
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                architecture_evidence(Some(1), Some(1), Some(10_000)),
+                architecture_evidence(&Some(1), &Some(1), &Some(10_000)),
                 policy,
                 rates,
             ),
@@ -1058,7 +1077,7 @@ mod tests {
         assert_eq!(
             classify_with_rates(
                 CheckId::ArchPriceDelta,
-                architecture_evidence(Some(1), Some(1), Some(9_999)),
+                architecture_evidence(&Some(1), &Some(1), &Some(9_999)),
                 policy,
                 rates,
             ),
@@ -1080,7 +1099,7 @@ mod tests {
                     CheckId::ExpiredTestAlias,
                     alias_evidence(
                         Some(name),
-                        Some(0i128),
+                        &Some(0i128),
                         Some(true),
                         Some(false),
                         Some(false)
@@ -1099,7 +1118,7 @@ mod tests {
         let policy = LambdaPolicy::default_policy();
         let qualified = alias_evidence(
             Some("test-cleanup"),
-            Some(0i128),
+            &Some(0i128),
             Some(true),
             Some(false),
             Some(false),
@@ -1114,24 +1133,24 @@ mod tests {
             Classification::BelowThreshold { monthly_cost: 0 }
         );
         for evidence in [
-            alias_evidence(None, Some(0i128), Some(true), Some(false), Some(false)),
+            alias_evidence(None, &Some(0i128), Some(true), Some(false), Some(false)),
             alias_evidence(
                 Some("test-cleanup"),
-                None,
+                &None,
                 Some(true),
                 Some(false),
                 Some(false),
             ),
             alias_evidence(
                 Some("test-cleanup"),
-                Some(0i128),
+                &Some(0i128),
                 None,
                 Some(false),
                 Some(false),
             ),
             alias_evidence(
                 Some("test-cleanup"),
-                Some(0i128),
+                &Some(0i128),
                 Some(false),
                 Some(false),
                 Some(false),
@@ -1154,28 +1173,28 @@ mod tests {
         for evidence in [
             alias_evidence(
                 Some("production"),
-                Some(0i128),
+                &Some(0i128),
                 Some(true),
                 Some(false),
                 Some(false),
             ),
             alias_evidence(
                 Some("test-cleanup"),
-                Some(1),
+                &Some(1),
                 Some(true),
                 Some(false),
                 Some(false),
             ),
             alias_evidence(
                 Some("test-cleanup"),
-                Some(0i128),
+                &Some(0i128),
                 Some(true),
                 Some(true),
                 Some(false),
             ),
             alias_evidence(
                 Some("test-cleanup"),
-                Some(0i128),
+                &Some(0i128),
                 Some(true),
                 Some(false),
                 Some(true),

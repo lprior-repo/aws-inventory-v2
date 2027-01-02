@@ -295,14 +295,14 @@ pub fn assess_commitment_utilization<'a>(
             identity,
             interval.start(),
             interval.end(),
-            charge.amount(),
+            &charge.amount(),
             window,
         ),
         WindowCoverage::Partial => calculate_partial(
             identity,
             interval.start(),
             interval.end(),
-            charge.amount(),
+            &charge.amount(),
             window,
         ),
     }
@@ -312,7 +312,7 @@ pub fn assess_commitment_utilization<'a>(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
         CommitmentUtilizationOutcome::Partial(value) =>
-            value.commitment_charge == charge
+            value.commitment_charge == *charge
                 && value.identity == identity
                 && value.interval_start == interval_start
                 && value.interval_end == interval_end
@@ -332,7 +332,7 @@ fn calculate_partial<'a>(
     identity: RiIdentity<'a>,
     interval_start: &'a str,
     interval_end: &'a str,
-    charge: Money,
+    charge: &Money,
     window: &UtilizationWindow<'_>,
 ) -> CommitmentUtilizationOutcome<'a> {
     if charge.currency() != window.committed.currency()
@@ -352,7 +352,7 @@ fn calculate_partial<'a>(
         identity,
         interval_start,
         interval_end,
-        commitment_charge: charge,
+        commitment_charge: *charge,
         observed_committed: Money::new(amounts.observed_committed, currency),
         observed_utilized: Money::new(amounts.observed_utilized, currency),
     })
@@ -365,10 +365,10 @@ fn calculate_partial<'a>(
             value.identity == identity
                 && value.interval_start == interval_start
                 && value.interval_end == interval_end
-                && value.commitment_charge == charge
+                && value.commitment_charge == *charge
                 && value.committed == window.committed
                 && value.utilized == window.utilized
-                && value.cur_reconciled_amount() == charge
+                && value.cur_reconciled_amount() == *charge
                 && value.coverage_qualified_amount() == window.utilized
                 && value.utilized.scaled_units() as int + value.unused.scaled_units() as int
                     == value.committed.scaled_units() as int
@@ -382,7 +382,7 @@ fn calculate<'a>(
     identity: RiIdentity<'a>,
     interval_start: &'a str,
     interval_end: &'a str,
-    charge: Money,
+    charge: &Money,
     window: &UtilizationWindow<'_>,
 ) -> CommitmentUtilizationOutcome<'a> {
     if charge.currency() != window.committed.currency()
@@ -412,7 +412,7 @@ fn calculate<'a>(
         identity,
         interval_start,
         interval_end,
-        commitment_charge: charge,
+        commitment_charge: *charge,
         committed: Money::new(amounts.committed, currency),
         utilized: Money::new(amounts.utilized, currency),
         unused: Money::new(amounts.unused, currency),
@@ -464,15 +464,13 @@ fn matching_window<'window, 'data>(
             interval_end,
         )
         .ok_or(UnknownUtilizationReason::InvalidWindowInterval)?;
-        if exact_interval || overlaps {
-            if exact_match.is_some() || overlapping_window_seen {
+        match (exact_interval, overlaps) {
+            (false, false) => {}
+            (true, _) | (false, true) if exact_match.is_some() || overlapping_window_seen => {
                 return Err(UnknownUtilizationReason::DuplicateWindows);
             }
-            if exact_interval {
-                exact_match = Some(window);
-            } else {
-                overlapping_window_seen = true;
-            }
+            (true, _) => exact_match = Some(window),
+            (false, true) => overlapping_window_seen = true,
         }
     }
     if exact_match.is_some() && overlapping_window_seen {
@@ -767,15 +765,11 @@ fn valid_named_id(value: &str) -> bool {
         return false;
     }
     for byte in value.bytes().skip(1) {
-        if byte == b'-' {
-            if previous_hyphen {
-                return false;
-            }
-            previous_hyphen = true;
-        } else if byte.is_ascii_alphanumeric() {
-            previous_hyphen = false;
-        } else {
-            return false;
+        match byte {
+            b'-' if previous_hyphen => return false,
+            b'-' => previous_hyphen = true,
+            _ if byte.is_ascii_alphanumeric() => previous_hyphen = false,
+            _ => return false,
         }
     }
     !previous_hyphen

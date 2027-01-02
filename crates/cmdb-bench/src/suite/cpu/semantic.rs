@@ -27,9 +27,11 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
             .iter()
             .map(move |&current_principals| (current_statements, current_principals))
     });
-    for (current_statements, current_principals) in pairs.filter(|(statements, principals)| {
-        u32::from(*statements).saturating_mul(u32::from(*principals)) <= 256
-    }) {
+    for (current_statements, current_principals) in
+        pairs.filter(|(statement_count, principal_count)| {
+            u32::from(*statement_count).saturating_mul(u32::from(*principal_count)) <= 256
+        })
+    {
         for encoded in [false, true] {
             cases.push(Case::Trust {
                 statements: current_statements,

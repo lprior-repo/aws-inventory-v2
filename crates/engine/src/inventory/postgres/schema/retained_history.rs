@@ -21,27 +21,7 @@ const TABLES_READY: &str = "SELECT \
     AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.sweeps') \
         AND attname='resources_observed_distinct' AND NOT attisdropped)";
 
-pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
-    if sqlx::query_scalar::<_, bool>(TABLES_READY)
-        .fetch_one(pool)
-        .await?
-    {
-        return Ok(());
-    }
-    let mut tx = pool.begin().await?;
-    sqlx::query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('inventory.schema_extension_tables',0))",
-    )
-    .execute(&mut *tx)
-    .await?;
-    if sqlx::query_scalar::<_, bool>(TABLES_READY)
-        .fetch_one(&mut *tx)
-        .await?
-    {
-        return Ok(());
-    }
-    sqlx::raw_sql(
-        "ALTER TABLE inventory.sweeps \
+const INSTALL_SCHEMA: &str = "ALTER TABLE inventory.sweeps \
             ADD COLUMN IF NOT EXISTS resources_observed_distinct bigint NOT NULL DEFAULT -1; \
          CREATE TABLE IF NOT EXISTS inventory.retained_sweep_lineages( \
             account text NOT NULL, \
@@ -92,10 +72,28 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
             outcome text CHECK(outcome IS NULL OR outcome IN('complete','partial','inaccessible','unsupported','failed','unobserved')), \
             PRIMARY KEY(sweep_id,scope_key)); \
          CREATE INDEX IF NOT EXISTS retained_sweeps_lineage_order \
-            ON inventory.retained_sweeps(account,partition,sequence)",
+            ON inventory.retained_sweeps(account,partition,sequence)";
+
+pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
+    if sqlx::query_scalar::<_, bool>(TABLES_READY)
+        .fetch_one(pool)
+        .await?
+    {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('inventory.schema_extension_tables',0))",
     )
     .execute(&mut *tx)
     .await?;
+    if sqlx::query_scalar::<_, bool>(TABLES_READY)
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        return Ok(());
+    }
+    sqlx::raw_sql(INSTALL_SCHEMA).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }

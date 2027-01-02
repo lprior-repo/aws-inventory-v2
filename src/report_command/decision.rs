@@ -175,7 +175,10 @@ pub(crate) const fn section_complete(
 }
 
 pub(crate) fn scope_state<T>(folded: Option<T>, unobserved: T) -> T {
-    folded.unwrap_or(unobserved)
+    match folded {
+        Some(value) => value,
+        None => unobserved,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

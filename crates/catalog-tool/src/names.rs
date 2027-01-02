@@ -100,12 +100,20 @@ fn append_part(
     output: &mut Output<'_>,
 ) -> Result<(), NameError> {
     let mut remaining = part;
-    std::iter::from_fn(|| {
-        let (piece, tail, index) = next_piece(remaining, exceptions)?;
+    while let Some((piece, tail, index)) = next_piece(remaining, exceptions) {
         remaining = tail;
-        Some((piece, index))
-    })
-    .try_for_each(|(piece, index)| match index {
+        append_piece(piece, index, used, output)?;
+    }
+    Ok(())
+}
+
+fn append_piece(
+    piece: &str,
+    index: Option<usize>,
+    used: &mut [bool],
+    output: &mut Output<'_>,
+) -> Result<(), NameError> {
+    match index {
         Some(present_index) => {
             if let Some(flag) = used.get_mut(present_index) {
                 *flag = true;
@@ -114,7 +122,7 @@ fn append_part(
             output.extend(piece)
         }
         None => append_plain(piece, output),
-    })
+    }
 }
 
 fn derive_name(

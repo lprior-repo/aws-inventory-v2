@@ -104,22 +104,24 @@ fn finding_for(input: &ContainersInput, unknown_scope: bool) -> Result<Finding, 
     } else {
         EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?
     };
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Uncertain { usd_micros: 0 },
-    )?;
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+    })?;
     Ok(Finding::new(
-        input.check.as_str().as_bytes(),
-        b"1",
-        input.subject_id.as_bytes(),
-        input.check.finding_source(),
-        input.evidence.evidence_reference,
-        input.evidence.period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: input.check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: input.subject_id.as_bytes(),
+            evidence_source: input.check.finding_source(),
+            evidence_reference: input.evidence.evidence_reference,
+            period: input.evidence.period,
+            envelope,
+        },
     )?)
 }
 

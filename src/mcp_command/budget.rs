@@ -1,3 +1,4 @@
+use super::McpError;
 use crate::cli::ReadConnectionArgs;
 use inventory_assessment::query::{q03, q09};
 use inventory_read::{PageBudget, native::NativeReadOptions};
@@ -5,9 +6,8 @@ use serde_json::Value;
 use std::time::Duration;
 
 pub(super) fn remaining_deadline_ms(deadline_ms: u64, elapsed: Duration) -> u64 {
-    deadline_ms
-        .saturating_sub(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
-        .max(1)
+    let elapsed_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+    deadline_ms.saturating_sub(elapsed_ms).max(1)
 }
 
 pub(super) fn reader_options(
@@ -32,9 +32,11 @@ pub(super) fn query_budget(budget: q09::ToolBudget, elapsed_ms: u64) -> q03::Que
     }
 }
 
-pub(super) fn search_page_budget(budget: q09::ToolBudget) -> Result<PageBudget, String> {
+pub(super) fn search_page_budget(
+    budget: q09::ToolBudget,
+) -> Result<PageBudget, std::num::TryFromIntError> {
     Ok(PageBudget {
-        max_rows: u16::try_from(budget.max_rows).map_err(|error| error.to_string())?,
+        max_rows: u16::try_from(budget.max_rows)?,
         max_bytes: budget.max_bytes,
     })
 }
@@ -56,11 +58,11 @@ pub(super) fn fits_result_bytes(value: &Value, maximum: usize) -> Result<bool, s
     }
 }
 
-pub(super) fn enforce_result_bytes(value: Value, maximum: usize) -> Result<Value, String> {
+pub(super) fn enforce_result_bytes(value: Value, maximum: usize) -> Result<Value, McpError> {
     match fits_result_bytes(&value, maximum) {
         Ok(true) => Ok(value),
-        Ok(false) => Err("Tool result exceeds its byte budget".to_owned()),
-        Err(error) => Err(error.to_string()),
+        Ok(false) => Err(McpError::ResultTooLarge),
+        Err(error) => Err(error.into()),
     }
 }
 

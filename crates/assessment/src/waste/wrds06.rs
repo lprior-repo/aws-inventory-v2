@@ -330,9 +330,15 @@ pub fn previous_generation_delta(
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@check_id], evidence: RdsEvidence[@e], rates: ClassRates[@rates], threshold: i128) -> {v: core::ClassificationInput |
     v.check == if check_id == CheckId::ExtendedSupportPremium { 0 } else { 1 }
     && v.has_lookback == e.lookback_hours.is_some()
-    && v.lookback_hours == e.lookback_hours.unwrap_or(0)
+    && v.lookback_hours == match e.lookback_hours {
+        Some(value) => value,
+        None => 0,
+    }
     && v.has_running == e.observed_running_hours.is_some()
-    && v.running_hours == e.observed_running_hours.unwrap_or(0)
+    && v.running_hours == match e.observed_running_hours {
+        Some(value) => value,
+        None => 0,
+    }
     && v.extended == e.extended_support_observed
     && v.generation == match e.generation_class {
         GenerationClass::Current => 0,
@@ -340,22 +346,40 @@ pub fn previous_generation_delta(
         GenerationClass::Unknown => 2,
     }
     && v.has_base == rates.base_rate_per_hour.is_some()
-    && v.base_rate == rates.base_rate_per_hour.unwrap_or(0)
+    && v.base_rate == match rates.base_rate_per_hour {
+        Some(value) => value,
+        None => 0,
+    }
     && v.has_premium == rates.premium_rate_per_hour.is_some()
-    && v.premium_rate == rates.premium_rate_per_hour.unwrap_or(0)
+    && v.premium_rate == match rates.premium_rate_per_hour {
+        Some(value) => value,
+        None => 0,
+    }
     && v.has_previous == rates.previous_rate_per_hour.is_some()
-    && v.previous_rate == rates.previous_rate_per_hour.unwrap_or(0)
+    && v.previous_rate == match rates.previous_rate_per_hour {
+        Some(value) => value,
+        None => 0,
+    }
     && v.has_current == rates.current_rate_per_hour.is_some()
-    && v.current_rate == rates.current_rate_per_hour.unwrap_or(0)
+    && v.current_rate == match rates.current_rate_per_hour {
+        Some(value) => value,
+        None => 0,
+    }
     && v.threshold == threshold
 } ))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.check == if check == CheckId::ExtendedSupportPremium { 0u8 } else { 1u8 },
     result.has_lookback == evidence.lookback_hours.is_some(),
-    result.lookback_hours == evidence.lookback_hours.unwrap_or(0),
+    result.lookback_hours == match evidence.lookback_hours {
+        Some(value) => value,
+        None => 0,
+    },
     result.has_running == evidence.observed_running_hours.is_some(),
-    result.running_hours == evidence.observed_running_hours.unwrap_or(0),
+    result.running_hours == match evidence.observed_running_hours {
+        Some(value) => value,
+        None => 0,
+    },
     result.extended == evidence.extended_support_observed,
     result.generation == match evidence.generation_class {
         GenerationClass::Current => 0u8,
@@ -363,13 +387,25 @@ pub fn previous_generation_delta(
         GenerationClass::Unknown => 2u8,
     },
     result.has_base == rates.base_rate_per_hour.is_some(),
-    result.base_rate == rates.base_rate_per_hour.unwrap_or(0),
+    result.base_rate == match rates.base_rate_per_hour {
+        Some(value) => value,
+        None => 0,
+    },
     result.has_premium == rates.premium_rate_per_hour.is_some(),
-    result.premium_rate == rates.premium_rate_per_hour.unwrap_or(0),
+    result.premium_rate == match rates.premium_rate_per_hour {
+        Some(value) => value,
+        None => 0,
+    },
     result.has_previous == rates.previous_rate_per_hour.is_some(),
-    result.previous_rate == rates.previous_rate_per_hour.unwrap_or(0),
+    result.previous_rate == match rates.previous_rate_per_hour {
+        Some(value) => value,
+        None => 0,
+    },
     result.has_current == rates.current_rate_per_hour.is_some(),
-    result.current_rate == rates.current_rate_per_hour.unwrap_or(0),
+    result.current_rate == match rates.current_rate_per_hour {
+        Some(value) => value,
+        None => 0,
+    },
     result.threshold == threshold,
 ))]
 #[must_use]

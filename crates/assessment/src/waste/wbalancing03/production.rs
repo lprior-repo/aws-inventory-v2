@@ -1,16 +1,16 @@
 use super::subject_key;
 use super::{
     Assessment, AwsSource, BatchError, CheckId, Decision, Interval, PriceDate, Provenance, Quote,
-    Request, ResourceKind, SCALE, Subject, Unit, UnpricedReason, consume_batch, evaluate_at,
-    policy, validate,
+    Request, ResourceKind, SCALE, Subject, Unit, UnpricedReason, Validated, consume_batch,
+    evaluate_at, policy, validate,
 };
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
     FactError, Finding, FindingLog, ReasonCode, StableId,
 };
 use crate::evidence::view::{
-    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder, ViewError,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::prices::p01::Money;
 use crate::prices::p01::{
@@ -56,31 +56,13 @@ pub struct ProductionPrice {
     source_sha256: [u8; 32],
 }
 
-pub fn resolve_price(
-    request: Request,
-    index: &PriceIndex,
+fn matching_offer<'a>(
+    index: &'a PriceIndex,
     sku: &str,
     region: &str,
-    at: ProductionPriceDate,
-) -> Result<ProductionPrice, UnpricedReason> {
-    let validated = validate(request).map_err(|_| UnpricedReason::PriceEvidenceMismatch)?;
-    if index.partition() != Partition::Aws || region_id(region) != validated.subject.region {
-        return Err(UnpricedReason::PriceRegionMismatch);
-    }
-    if index.region().as_str() != region {
-        return Err(UnpricedReason::PriceSkuRegionMismatch);
-    }
-    if at > index.source_date() {
-        return Err(UnpricedReason::PriceDateMismatch);
-    }
-    let expected_service = match validated.request.check {
-        CheckId::UnattachedTargetGroup => return Err(UnpricedReason::FreeResource),
-        CheckId::UnusedCapacityReservation => "AWSELB",
-    };
-    let quantity = validated
-        .quantity
-        .ok_or(UnpricedReason::PriceEvidenceMismatch)?;
-    let offer = index
+    expected_service: &str,
+) -> Result<&'a crate::prices::p02::SkuOffer, UnpricedReason> {
+    index
         .products()
         .binary_search_by(|offer| offer.sku().cmp(sku))
         .ok()
@@ -99,44 +81,39 @@ pub fn resolve_price(
                     .iter()
                     .any(|(key, value)| key == "usagetype" && value.ends_with("LoadBalancerUsage"))
         })
-        .ok_or(UnpricedReason::WrongSku)?;
-    let mut dated_rate = None;
-    let mut saw_dated_rate = false;
-    let mut saw_on_demand = false;
-    let mut saw_unit = false;
-    let mut saw_currency = false;
-    for indexed in offer.rates_at(at) {
-        saw_dated_rate = true;
-        if indexed.term_type() != "OnDemand" {
-            continue;
-        }
-        saw_on_demand = true;
-        let Some(rate) = indexed.as_rate() else {
-            continue;
-        };
-        if rate.unit() != ProductionUnit::Hours {
-            continue;
-        }
-        saw_unit = true;
-        if rate.amount().currency() != Currency::USD {
-            continue;
-        }
-        saw_currency = true;
-        if dated_rate.replace(rate).is_some() {
-            return Err(UnpricedReason::PriceRejected);
-        }
+        .ok_or(UnpricedReason::WrongSku)
+}
+
+fn validate_price_request(
+    request: &Request,
+    index: &PriceIndex,
+    region: &str,
+    at: ProductionPriceDate,
+) -> Result<(Validated, &'static str), UnpricedReason> {
+    let validated = validate(request).map_err(|_| UnpricedReason::PriceEvidenceMismatch)?;
+    if index.partition() != Partition::Aws || region_id(region) != validated.subject.region {
+        return Err(UnpricedReason::PriceRegionMismatch);
     }
-    let rate = dated_rate.ok_or(if !saw_dated_rate {
-        UnpricedReason::PriceDateMismatch
-    } else if !saw_on_demand {
-        UnpricedReason::PriceRejected
-    } else if !saw_unit {
-        UnpricedReason::PriceUnitMismatch
-    } else if !saw_currency {
-        UnpricedReason::PriceCurrencyMismatch
-    } else {
-        UnpricedReason::PriceRejected
-    })?;
+    if index.region().as_str() != region {
+        return Err(UnpricedReason::PriceSkuRegionMismatch);
+    }
+    if at > index.source_date() {
+        return Err(UnpricedReason::PriceDateMismatch);
+    }
+    let expected_service = match validated.request.check {
+        CheckId::UnattachedTargetGroup => return Err(UnpricedReason::FreeResource),
+        CheckId::UnusedCapacityReservation => "AWSELB",
+    };
+    Ok((validated, expected_service))
+}
+
+fn production_price(
+    request: &Request,
+    validated: &Validated,
+    index: &PriceIndex,
+    quantity: i128,
+    rate: crate::prices::p01::Rate,
+) -> Result<ProductionPrice, UnpricedReason> {
     let priced = price_quantity(
         rate,
         UsageQuantity::new(ProductionUnit::Hours, DecimalScaled::from_scaled(quantity))
@@ -158,6 +135,84 @@ pub fn resolve_price(
         rate_date: rate.rate_date(),
         source_sha256: *index.source_sha256(),
     })
+}
+
+pub fn resolve_price(
+    request: Request,
+    index: &PriceIndex,
+    sku: &str,
+    region: &str,
+    at: ProductionPriceDate,
+) -> Result<ProductionPrice, UnpricedReason> {
+    let (validated, expected_service) = validate_price_request(&request, index, region, at)?;
+    let quantity = validated
+        .quantity
+        .ok_or(UnpricedReason::PriceEvidenceMismatch)?;
+    let offer = matching_offer(index, sku, region, expected_service)?;
+    let scan = scan_dated_rates(offer, at)?;
+    let rate = scan.selected.ok_or(scan.missing_reason())?;
+    production_price(&request, &validated, index, quantity, rate)
+}
+
+#[derive(Default)]
+struct DatedRateScan {
+    selected: Option<crate::prices::p01::Rate>,
+    saw_dated_rate: bool,
+    saw_on_demand: bool,
+    saw_unit: bool,
+    saw_currency: bool,
+}
+
+impl DatedRateScan {
+    fn missing_reason(&self) -> UnpricedReason {
+        if !self.saw_dated_rate {
+            return UnpricedReason::PriceDateMismatch;
+        }
+        if !self.saw_on_demand {
+            return UnpricedReason::PriceRejected;
+        }
+        if !self.saw_unit {
+            return UnpricedReason::PriceUnitMismatch;
+        }
+        if !self.saw_currency {
+            return UnpricedReason::PriceCurrencyMismatch;
+        }
+        UnpricedReason::PriceRejected
+    }
+
+    fn observe(&mut self, indexed: &crate::prices::p02::IndexedRate) -> Result<(), UnpricedReason> {
+        self.saw_dated_rate = true;
+        if indexed.term_type() != "OnDemand" {
+            return Ok(());
+        }
+        self.saw_on_demand = true;
+        let Some(rate) = indexed.as_rate() else {
+            return Ok(());
+        };
+        if rate.unit() != ProductionUnit::Hours {
+            return Ok(());
+        }
+        self.saw_unit = true;
+        if rate.amount().currency() != Currency::USD {
+            return Ok(());
+        }
+        self.saw_currency = true;
+        if self.selected.replace(rate).is_some() {
+            return Err(UnpricedReason::PriceRejected);
+        }
+        Ok(())
+    }
+}
+
+fn scan_dated_rates(
+    offer: &crate::prices::p02::SkuOffer,
+    at: ProductionPriceDate,
+) -> Result<DatedRateScan, UnpricedReason> {
+    let mut scan = DatedRateScan::default();
+    for indexed in offer.rates_at(at) {
+        scan.observe(indexed)?;
+    }
+    Ok(scan)
 }
 
 fn identity_hash(identity: &str) -> u64 {
@@ -191,7 +246,7 @@ fn price_provenance(source_sha256: &[u8; 32]) -> Provenance {
     Provenance::AwsPrice(head | 1)
 }
 
-fn quote_of(price: ProductionPrice) -> Quote {
+fn quote_of(price: &ProductionPrice) -> Quote {
     Quote {
         check: price.identity.check,
         subject: price.identity.subject,
@@ -212,8 +267,13 @@ fn quote_of(price: ProductionPrice) -> Quote {
     }
 }
 
+#[must_use]
 pub fn consume(request: Request, price: Result<ProductionPrice, UnpricedReason>) -> Assessment {
-    evaluate_at(request, price.map(quote_of), current_epoch_ms())
+    evaluate_at(
+        &request,
+        &price.map(|price| quote_of(&price)),
+        current_epoch_ms(),
+    )
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -287,13 +347,24 @@ fn unit_name(unit: Unit) -> Option<&'static str> {
     }
 }
 
-fn publish(
-    assessment: Assessment,
-    account: &str,
-    region: &str,
-    resource_id: &str,
-    evidence_reference: EvidenceReference,
-) -> Result<SavingsPublication, PublicationError> {
+struct PricedDetails {
+    subject: Subject,
+    interval: Interval,
+    source: AwsSource,
+    unit: Unit,
+    usd_micros: u64,
+}
+
+struct PublicationIdentity {
+    resource: ResourceKey,
+    scope: ScopeKey,
+    evidence_source: &'static str,
+}
+
+fn priced_details(
+    assessment: &Assessment,
+    context: &PublicationContext<'_>,
+) -> Result<PricedDetails, PublicationError> {
     let Decision::Priced(component) = assessment.decision else {
         return Err(PublicationError::NotPriced);
     };
@@ -305,16 +376,16 @@ fn publish(
     ) else {
         return Err(PublicationError::NotPriced);
     };
-    if account_identity(account) != subject.account {
+    if account_identity(context.account) != subject.account {
         return Err(PublicationError::AccountMismatch);
     }
-    if resource_identity(resource_id) != subject.resource {
+    if resource_identity(context.resource_id) != subject.resource {
         return Err(PublicationError::ResourceMismatch);
     }
-    if region_id(region) != subject.region {
+    if region_id(context.region) != subject.region {
         return Err(PublicationError::RegionMismatch);
     }
-    if EvidenceReference::from_bytes(assessment.evidence_reference) != evidence_reference {
+    if EvidenceReference::from_bytes(assessment.evidence_reference) != context.evidence_reference {
         return Err(PublicationError::EvidenceReferenceMismatch);
     }
     if component.currency != *b"USD" {
@@ -335,7 +406,22 @@ fn publish(
     let usd_micros = scaled_usd
         .checked_div(scaled_per_micro)
         .ok_or(PublicationError::AmountOverflow)?;
-    let amount_text = usd_amount_text(usd_micros);
+    Ok(PricedDetails {
+        subject,
+        interval,
+        source,
+        unit,
+        usd_micros,
+    })
+}
+
+fn publication_identity(
+    subject: &Subject,
+    source: AwsSource,
+    account: &str,
+    region: &str,
+    resource_id: &str,
+) -> Result<PublicationIdentity, PublicationError> {
     let account_id = AccountId::parse(account).map_err(|_| PublicationError::InvalidIdentity)?;
     let inventory_region =
         InventoryRegion::parse(region).map_err(|_| PublicationError::InvalidIdentity)?;
@@ -343,7 +429,6 @@ fn publish(
     if !ResourceId::is_valid(resource_id) {
         return Err(PublicationError::InvalidIdentity);
     }
-    let subject_key = resource_id;
     let resource = ResourceKey {
         account: account_id.clone(),
         region: inventory_region.clone(),
@@ -360,54 +445,34 @@ fn publish(
         None,
     )
     .map_err(|_| PublicationError::InvalidIdentity)?;
-    let period = policy(assessment.id).lookback_ms;
-    let observed_at_ms = interval.end_ms;
-    let scope_id = format!("aws/{account}");
-    let context = EvidenceContext::known(Eligibility::Eligible, scope_id.as_bytes())?;
-    let envelope = Envelope::new(
-        context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        observed_at_ms,
-        1000,
-        AmountBasis::Gross { usd_micros },
-    )?;
-    let rule_version = format!(
-        "1:{}:{}:{}",
-        subject.scope,
-        unit_name(unit).ok_or(PublicationError::InvalidIdentity)?,
-        region
-    );
-    let finding = Finding::new(
-        assessment.id.as_str().as_bytes(),
-        rule_version.as_bytes(),
-        subject_key.as_bytes(),
-        evidence_source.as_bytes(),
-        evidence_reference,
-        period,
-        envelope,
-    )?;
-    let mut findings = FindingLog::new();
-    findings.record(&finding)?;
-    let recorded = findings
-        .entries()
-        .first()
-        .ok_or(PublicationError::UnboundEvidence)?;
+    Ok(PublicationIdentity {
+        resource,
+        scope,
+        evidence_source,
+    })
+}
 
+fn publication_view<'a>(
+    resource: &'a ResourceKey,
+    scope: &'a ScopeKey,
+    recorded: &'a Finding,
+    evidence_source: &'a str,
+    observed_at_ms: u64,
+) -> Result<AssessmentView<'a>, PublicationError> {
     let coverage = [ResourceCoverageEvidence::new(
-        &resource,
+        resource,
         Eligibility::Eligible,
         true,
         evidence_source.as_bytes(),
     )];
     let scopes = [ScopeOutcomeEvidence::new(
-        &scope,
+        scope,
         ScopeOutcome::Complete,
         evidence_source.as_bytes(),
     )];
     let projected = [recorded];
-    let links = [(&resource, evidence_source.as_bytes())];
-    let bindings = [FindingResourceBinding::new(recorded, &resource)];
+    let links = [(resource, evidence_source.as_bytes())];
+    let bindings = [FindingResourceBinding::new(recorded, resource)];
     let mut builder = ViewBuilder::new();
     builder.add_section_with_finding_resources(
         SectionInput {
@@ -431,7 +496,73 @@ fn publish(
         },
         &bindings,
     )?;
-    let view = builder.finish();
+    Ok(builder.finish())
+}
+
+fn record_finding(
+    assessment: &Assessment,
+    details: &PricedDetails,
+    identity: &PublicationIdentity,
+    context: &PublicationContext<'_>,
+) -> Result<(FindingLog, Finding), PublicationError> {
+    let observed_at_ms = details.interval.end_ms;
+    let scope_id = format!("aws/{}", context.account);
+    let evidence_context = EvidenceContext::known(Eligibility::Eligible, scope_id.as_bytes())?;
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: evidence_context,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
+            usd_micros: details.usd_micros,
+        },
+    })?;
+    let rule_version = format!(
+        "1:{}:{}:{}",
+        details.subject.scope,
+        unit_name(details.unit).ok_or(PublicationError::InvalidIdentity)?,
+        context.region
+    );
+    let finding = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: assessment.id.as_str().as_bytes(),
+        rule_version: rule_version.as_bytes(),
+        subject_key: context.resource_id.as_bytes(),
+        evidence_source: identity.evidence_source.as_bytes(),
+        evidence_reference: context.evidence_reference,
+        period: policy(assessment.id).lookback_ms,
+        envelope,
+    })?;
+    let mut findings = FindingLog::new();
+    findings.record(&finding)?;
+    Ok((findings, finding))
+}
+
+fn publish(
+    assessment: &Assessment,
+    context: &PublicationContext<'_>,
+) -> Result<SavingsPublication, PublicationError> {
+    let details = priced_details(assessment, context)?;
+    let amount_text = usd_amount_text(details.usd_micros);
+    let identity = publication_identity(
+        &details.subject,
+        details.source,
+        context.account,
+        context.region,
+        context.resource_id,
+    )?;
+    let (findings, finding) = record_finding(assessment, &details, &identity, context)?;
+    let recorded = findings
+        .entries()
+        .first()
+        .ok_or(PublicationError::UnboundEvidence)?;
+    let view = publication_view(
+        &identity.resource,
+        &identity.scope,
+        recorded,
+        identity.evidence_source,
+        details.interval.end_ms,
+    )?;
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let safe_report = share_view(&view, &policy)?;
     let finding_view = view
@@ -446,15 +577,15 @@ fn publish(
     )?;
     let finding_id = recommendation.finding_id();
     if finding_id != finding.stable_id()
-        || recommendation.evidence_reference() != evidence_reference
+        || recommendation.evidence_reference() != context.evidence_reference
     {
         return Err(PublicationError::UnboundEvidence);
     }
     let csv = encode_savings_csv(&view, &safe_report, &[recommendation])?;
     Ok(SavingsPublication {
         finding_id,
-        resource,
-        usd_micros,
+        resource: identity.resource,
+        usd_micros: details.usd_micros,
         csv,
     })
 }
@@ -462,18 +593,9 @@ fn publish(
 pub fn consume_and_publish(
     request: Request,
     price: Result<ProductionPrice, UnpricedReason>,
-    account: &str,
-    region: &str,
-    resource_id: &str,
-    evidence_reference: EvidenceReference,
+    context: &PublicationContext<'_>,
 ) -> Result<SavingsPublication, PublicationError> {
-    publish(
-        consume(request, price),
-        account,
-        region,
-        resource_id,
-        evidence_reference,
-    )
+    publish(&consume(request, price), context)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -506,7 +628,48 @@ pub struct BatchPublication {
     pub publications: Vec<SavingsPublication>,
 }
 
-#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
+fn validate_duplicate_contexts<'d>(
+    input_order: &[(&Request, &PublicationContext<'d>)],
+    input_index: &mut usize,
+    assessment: &Assessment,
+    context: &PublicationContext<'d>,
+) -> Result<(), BatchPublicationError> {
+    while let Some(&(duplicate, duplicate_context)) = input_order.get(*input_index) {
+        let key = (
+            duplicate.check,
+            subject_key(duplicate.evidence.subject.as_ref()),
+        );
+        let row = (assessment.id, subject_key(assessment.subject.as_ref()));
+        if key != row {
+            break;
+        }
+        if duplicate_context != context {
+            return Err(BatchPublicationError::ConflictingContext);
+        }
+        *input_index = input_index.saturating_add(1);
+    }
+    Ok(())
+}
+
+fn publish_assessment<'d>(
+    assessment: &Assessment,
+    context: &PublicationContext<'d>,
+    publications: &mut Vec<SavingsPublication>,
+) -> Result<(), BatchPublicationError> {
+    if !matches!(assessment.decision, Decision::Priced(_)) {
+        return Ok(());
+    }
+    let publication = publish(assessment, context)?;
+    if publications
+        .iter()
+        .any(|previous: &SavingsPublication| previous.finding_id == publication.finding_id)
+    {
+        return Err(BatchPublicationError::ConflictingFindingIdentity);
+    }
+    publications.push(publication);
+    Ok(())
+}
+
 pub fn consume_batch_and_publish(
     requests: &[Request],
     prices: &[Result<ProductionPrice, UnpricedReason>],
@@ -518,48 +681,21 @@ pub fn consume_batch_and_publish(
     let assessments = consume_batch(requests, prices)?;
     let mut publications =
         crate::try_vec_exact(assessments.len(), BatchPublicationError::AllocationFailed)?;
-    let mut input_order = (0..requests.len()).collect::<Vec<_>>();
-    input_order.sort_by_key(|&index| {
-        let request = requests[index];
-        (request.check, subject_key(request.evidence.subject))
+    let mut input_order = requests.iter().zip(contexts).collect::<Vec<_>>();
+    input_order.sort_by_key(|(request, _)| {
+        (
+            request.check,
+            subject_key(request.evidence.subject.as_ref()),
+        )
     });
     let mut input_index = 0;
     for assessment in &assessments {
-        let first_index = *input_order
-            .get(input_index)
-            .ok_or(BatchPublicationError::ContextCountMismatch)?;
-        let context = *contexts
-            .get(first_index)
-            .ok_or(BatchPublicationError::ContextCountMismatch)?;
-        input_index += 1;
-        while let Some(&duplicate_index) = input_order.get(input_index) {
-            let duplicate = requests[duplicate_index];
-            let key = (duplicate.check, subject_key(duplicate.evidence.subject));
-            let row = (assessment.id, subject_key(assessment.subject));
-            if key != row {
-                break;
-            }
-            if contexts[duplicate_index] != context {
-                return Err(BatchPublicationError::ConflictingContext);
-            }
-            input_index += 1;
-        }
-        if matches!(assessment.decision, Decision::Priced(_)) {
-            let publication = publish(
-                *assessment,
-                context.account,
-                context.region,
-                context.resource_id,
-                context.evidence_reference,
-            )?;
-            if publications
-                .iter()
-                .any(|previous: &SavingsPublication| previous.finding_id == publication.finding_id)
-            {
-                return Err(BatchPublicationError::ConflictingFindingIdentity);
-            }
-            publications.push(publication);
-        }
+        let Some(&(_, context)) = input_order.get(input_index) else {
+            return Err(BatchPublicationError::ContextCountMismatch);
+        };
+        input_index = input_index.saturating_add(1);
+        validate_duplicate_contexts(&input_order, &mut input_index, assessment, context)?;
+        publish_assessment(assessment, context, &mut publications)?;
     }
     Ok(BatchPublication {
         assessments,

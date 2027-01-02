@@ -3,8 +3,8 @@ use super::{
     TestResult, continuation, memory, observation, scope,
 };
 use inventory_assessment::snapshot::s13::{
-    Claim, Committed, LeaseIdentity, Outcome, Page, PageCommitError, QueueState, RestoreManifest,
-    ScopeCheckpoint, ScopeIdentity, ScopeState, Seed, SweepError, claim, commit,
+    Claim, Committed, LeaseIdentity, Outcome, Page, PageCommitError, QueueLimits, QueueState,
+    RestoreManifest, ScopeCheckpoint, ScopeIdentity, ScopeState, Seed, SweepError, claim, commit,
     commit_charged_page, commit_with_children, settle_partial,
 };
 use inventory_core::inventory::{AccountId, DiscoveryContext, ScopeKey, ScopeOutcome};
@@ -193,9 +193,7 @@ fn checkpoint_cannot_be_rebound_to_another_catalog() -> TestResult {
         };
         Ok::<_, Box<dyn std::error::Error>>(QueueState::restore_with_catalog(
             sweep.as_str().as_bytes(),
-            QUEUE_SCOPES,
-            QUEUE_TOKENS,
-            QUEUE_BYTES,
+            QueueLimits::new(QUEUE_SCOPES, QUEUE_TOKENS, QUEUE_BYTES),
             catalog,
             manifest,
             queue.into_scopes(),
@@ -220,9 +218,7 @@ fn charged_queue<'a>(
 ) -> TestResult<QueueState<'a>> {
     let mut queue = QueueState::new_for_catalog(
         sweep.as_str().as_bytes(),
-        QUEUE_SCOPES,
-        QUEUE_TOKENS,
-        QUEUE_BYTES,
+        QueueLimits::new(QUEUE_SCOPES, QUEUE_TOKENS, QUEUE_BYTES),
         catalog,
     )?;
     let Seed { identity, token } = root.seed()?;
@@ -460,7 +456,10 @@ async fn rejected_seed_batch_retries_duplicate_without_replacing_first_seed() ->
         bindings: &[0xc0],
         context: Vec::new(),
     };
-    let mut pure = QueueState::new_with_byte_limit(sweep.as_str().as_bytes(), 1, 0, QUEUE_BYTES)?;
+    let mut pure = QueueState::new_with_byte_limit(
+        sweep.as_str().as_bytes(),
+        QueueLimits::new(1, 0, QUEUE_BYTES),
+    )?;
     for work in [&first, &duplicate] {
         let Seed { identity, token } = work.seed()?;
         pure.seed_with_token(identity, token)?;
@@ -740,7 +739,10 @@ async fn unavailable_child_matches_memory_and_survives_checked_restore() -> Test
         bindings: CHILD_BINDINGS,
         context: Vec::new(),
     };
-    let mut pure = QueueState::new_with_byte_limit(sweep.as_str().as_bytes(), 2, 1, QUEUE_BYTES)?;
+    let mut pure = QueueState::new_with_byte_limit(
+        sweep.as_str().as_bytes(),
+        QueueLimits::new(2, 1, QUEUE_BYTES),
+    )?;
     let Seed { identity, token } = root.seed()?;
     pure.seed_with_token(identity, token)?;
     let pure_claim =
@@ -810,9 +812,7 @@ async fn unavailable_child_matches_memory_and_survives_checked_restore() -> Test
     let checkpoints = pure.into_scopes().collect::<Vec<_>>();
     let mut restored = QueueState::restore_checked(
         sweep.as_str().as_bytes(),
-        2,
-        1,
-        QUEUE_BYTES,
+        QueueLimits::new(2, 1, QUEUE_BYTES),
         manifest,
         checkpoints,
     )?;
@@ -839,9 +839,7 @@ async fn unavailable_child_matches_memory_and_survives_checked_restore() -> Test
     assert!(matches!(
         QueueState::restore_checked(
             sweep.as_str().as_bytes(),
-            2,
-            1,
-            QUEUE_BYTES,
+            QueueLimits::new(2, 1, QUEUE_BYTES),
             RestoreManifest {
                 scopes: &scopes,
                 history_len: 0,
@@ -868,9 +866,7 @@ async fn run_trace(end: End) -> TestResult {
     let store = memory(&account, registry)?;
     let mut queue = QueueState::new_for_catalog(
         sweep.as_str().as_bytes(),
-        QUEUE_SCOPES,
-        QUEUE_TOKENS,
-        QUEUE_BYTES,
+        QueueLimits::new(QUEUE_SCOPES, QUEUE_TOKENS, QUEUE_BYTES),
         catalog,
     )?;
     let root_scope = scope(&account, "ListThings1")?;
@@ -920,9 +916,7 @@ async fn run_trace(end: End) -> TestResult {
     let checkpoints = queue.into_scopes().collect::<Vec<_>>();
     let mut next_queue = QueueState::restore_with_catalog(
         sweep.as_str().as_bytes(),
-        QUEUE_SCOPES,
-        QUEUE_TOKENS,
-        QUEUE_BYTES,
+        QueueLimits::new(QUEUE_SCOPES, QUEUE_TOKENS, QUEUE_BYTES),
         Some(catalog),
         manifest,
         checkpoints.into_iter(),
@@ -998,9 +992,7 @@ fn assert_duplicate_restore_rejected(
     assert!(matches!(
         QueueState::restore_checked(
             sweep.as_str().as_bytes(),
-            1,
-            0,
-            QUEUE_BYTES,
+            QueueLimits::new(1, 0, QUEUE_BYTES),
             RestoreManifest {
                 scopes: &scopes,
                 history_len: 0,
@@ -1291,9 +1283,7 @@ fn restore_partial_pair<'a>(
     let digest = queue.checkpoint_digest();
     Ok(QueueState::restore_with_catalog(
         queue.sweep(),
-        QUEUE_SCOPES,
-        QUEUE_TOKENS,
-        QUEUE_BYTES,
+        QueueLimits::new(QUEUE_SCOPES, QUEUE_TOKENS, QUEUE_BYTES),
         queue.catalog_digest().copied(),
         RestoreManifest {
             scopes: &scopes,

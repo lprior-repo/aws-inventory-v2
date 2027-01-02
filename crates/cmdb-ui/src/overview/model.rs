@@ -23,31 +23,34 @@ pub(crate) struct DeploymentTotals {
 
 impl DeploymentTotals {
     pub fn from_estate(estate: &crate::data::Estate, errored: bool) -> Option<Self> {
-        use crate::data::RecordClass;
-        use inventory_assessment::evidence::estate::EstateDisposition;
-
         if estate.records.is_empty() && (errored || !estate.nodes.is_empty()) {
             return None;
         }
         let mut totals = Self::default();
         for record in estate.records.iter() {
-            match record.disposition {
-                EstateDisposition::Deployed => {
-                    totals.deployed = totals.deployed.saturating_add(1);
-                    if !RecordClass::WithoutBenchmarks.includes(record.disposition, &record.id) {
-                        totals.benchmarks = totals.benchmarks.saturating_add(1);
-                    }
-                }
-                EstateDisposition::Excluded => totals.excluded = totals.excluded.saturating_add(1),
-                EstateDisposition::Unknown => {
-                    totals.unclassified = totals.unclassified.saturating_add(1)
-                }
-                EstateDisposition::Unreadable => {
-                    totals.unreadable = totals.unreadable.saturating_add(1)
-                }
-            }
+            totals.add_record(record);
         }
         Some(totals)
+    }
+
+    fn add_record(&mut self, record: &inventory_assessment::evidence::estate::EstateRecord) {
+        use inventory_assessment::evidence::estate::EstateDisposition;
+
+        match record.disposition {
+            EstateDisposition::Deployed => self.add_deployed(record),
+            EstateDisposition::Excluded => self.excluded = self.excluded.saturating_add(1),
+            EstateDisposition::Unknown => self.unclassified = self.unclassified.saturating_add(1),
+            EstateDisposition::Unreadable => self.unreadable = self.unreadable.saturating_add(1),
+        }
+    }
+
+    fn add_deployed(&mut self, record: &inventory_assessment::evidence::estate::EstateRecord) {
+        use crate::data::RecordClass;
+
+        self.deployed = self.deployed.saturating_add(1);
+        if !RecordClass::WithoutBenchmarks.includes(record.disposition, &record.id) {
+            self.benchmarks = self.benchmarks.saturating_add(1);
+        }
     }
 }
 
@@ -75,6 +78,25 @@ pub(crate) struct OverviewModel {
     pub changed: [usize; CHANGED_BUCKETS],
 }
 
+fn count_history_row(
+    row: &Row,
+    now_ms: i64,
+    first_seen: &mut [usize; FIRST_SEEN_BUCKETS],
+    changed: &mut [usize; CHANGED_BUCKETS],
+) {
+    if let Some(first) = row.first_seen_ms {
+        let bucket = first_seen_bucket(now_ms, first);
+        if let Some(count) = first_seen.get_mut(bucket) {
+            *count = count.saturating_add(1);
+        }
+    }
+    if let Some(bucket) = row_bucket(row, now_ms)
+        && let Some(count) = changed.get_mut(changed_index(bucket))
+    {
+        *count = count.saturating_add(1);
+    }
+}
+
 pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
     let (accounts, accounts_seen, accounts_folded) =
         ranked(rows.iter().map(|row| row.account.as_str()));
@@ -93,17 +115,7 @@ pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
     let mut first_seen = [0_usize; FIRST_SEEN_BUCKETS];
     let mut changed = [0_usize; CHANGED_BUCKETS];
     for row in rows {
-        if let Some(first) = row.first_seen_ms {
-            let bucket = first_seen_bucket(now_ms, first);
-            if let Some(count) = first_seen.get_mut(bucket) {
-                *count = count.saturating_add(1);
-            }
-        }
-        if let Some(bucket) = row_bucket(row, now_ms)
-            && let Some(count) = changed.get_mut(changed_index(bucket))
-        {
-            *count = count.saturating_add(1);
-        }
+        count_history_row(row, now_ms, &mut first_seen, &mut changed);
     }
     let (tags, tag_filters) = ranked_tags(rows)
         .into_iter()

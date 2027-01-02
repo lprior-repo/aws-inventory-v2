@@ -3,7 +3,7 @@ use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
     FactError, Finding, FindingLog, ReasonCode,
 };
-use crate::evidence::view::{AssessmentView, FindingView};
+use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     encode_savings_csv,
@@ -158,43 +158,72 @@ fn current_finding<'data>(
     source: &ObservationProvenance<'_>,
     expected: &Finding,
 ) -> Result<Option<FindingView<'data>>, CurrentProjectionError> {
+    let input = CurrentFindingScan {
+        view,
+        check,
+        source,
+        expected,
+    };
     let mut matched = None;
     for section in view.sections() {
-        for finding in section.findings() {
-            if finding.finding().rule_id() != check.as_str().as_bytes()
-                || finding.finding().subject_key() != source.resource.id.as_str().as_bytes()
-                || finding.resource() != &source.resource
-                || !section.source_links().iter().any(|link| {
-                    link.resource() == finding.resource()
-                        && link.evidence_source() == source.evidence_source
-                })
-                || is_historical(view, *finding)
-            {
-                continue;
-            }
-            let provenance = finding.finding().selected_provenance();
-            if provenance.source() != source.evidence_source
-                || provenance.evidence_reference() != source.evidence_reference
-                || provenance.context() != &source.context
-                || finding.finding().period() != source.period
-            {
-                continue;
-            }
-            if !finding_matches(check, source.resource.id.as_str().as_bytes(), finding)
-                || finding.finding().rule_version() != RULE_VERSION
-                || finding.finding().envelope() != expected.envelope()
-            {
-                return Err(CurrentProjectionError::FindingMismatch);
-            }
-            if matched.replace(*finding).is_some() {
-                return Err(CurrentProjectionError::FindingMismatch);
-            }
-        }
+        scan_section_findings(section, &input, &mut matched)?;
     }
     Ok(matched)
 }
 
-fn is_historical(view: &AssessmentView<'_>, finding: FindingView<'_>) -> bool {
+#[derive(Clone, Copy)]
+struct CurrentFindingScan<'data, 'source, 'input> {
+    view: &'input AssessmentView<'data>,
+    check: CheckId,
+    source: &'input ObservationProvenance<'source>,
+    expected: &'input Finding,
+}
+
+fn scan_section_findings<'data>(
+    section: &SectionView<'data>,
+    input: &CurrentFindingScan<'data, '_, '_>,
+    matched: &mut Option<FindingView<'data>>,
+) -> Result<(), CurrentProjectionError> {
+    let CurrentFindingScan {
+        view,
+        check,
+        source,
+        expected,
+    } = *input;
+    for finding in section.findings() {
+        if finding.finding().rule_id() != check.as_str().as_bytes()
+            || finding.finding().subject_key() != source.resource.id.as_str().as_bytes()
+            || finding.resource() != &source.resource
+            || !section.source_links().iter().any(|link| {
+                link.resource() == finding.resource()
+                    && link.evidence_source() == source.evidence_source
+            })
+            || is_historical(view, finding)
+        {
+            continue;
+        }
+        let provenance = finding.finding().selected_provenance();
+        if provenance.source() != source.evidence_source
+            || provenance.evidence_reference() != source.evidence_reference
+            || provenance.context() != &source.context
+            || finding.finding().period() != source.period
+        {
+            continue;
+        }
+        if !finding_matches(check, source.resource.id.as_str().as_bytes(), finding)
+            || finding.finding().rule_version() != RULE_VERSION
+            || finding.finding().envelope() != expected.envelope()
+        {
+            return Err(CurrentProjectionError::FindingMismatch);
+        }
+        if matched.replace(*finding).is_some() {
+            return Err(CurrentProjectionError::FindingMismatch);
+        }
+    }
+    Ok(())
+}
+
+fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
     view.historical_sections()
         .iter()
         .flat_map(|section| section.findings().iter())
@@ -229,24 +258,24 @@ fn unpriced_finding(
     subject_key: &[u8],
     source: ObservationProvenance<'_>,
 ) -> Result<Finding, FactBuildError> {
-    let envelope = Envelope::new(
-        source.context,
-        CoverageClass::NoCoverage,
-        ReasonCode::FieldAbsent,
-        source.observed_at_ms,
-        source.confidence_permille,
-        AmountBasis::Absent,
-    )
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: source.context,
+        coverage_class: CoverageClass::NoCoverage,
+        reason_code: ReasonCode::FieldAbsent,
+        observed_at_ms: source.observed_at_ms,
+        confidence_permille: source.confidence_permille,
+        amount_basis: AmountBasis::Absent,
+    })
     .map_err(FactBuildError::from)?;
-    Finding::new(
-        check.as_str().as_bytes(),
-        RULE_VERSION,
+    Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: RULE_VERSION,
         subject_key,
-        source.evidence_source,
-        source.evidence_reference,
-        source.period,
+        evidence_source: source.evidence_source,
+        evidence_reference: source.evidence_reference,
+        period: source.period,
         envelope,
-    )
+    })
     .map_err(FactBuildError::from)
 }
 
@@ -472,24 +501,24 @@ fn not_assessed_finding_from_source(
     } else {
         source.confidence_permille
     };
-    let envelope = Envelope::new(
-        source.context,
-        coverage,
-        reason,
-        source.observed_at_ms,
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: source.context,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: source.observed_at_ms,
         confidence_permille,
         amount_basis,
-    )
+    })
     .map_err(FactBuildError::from)?;
-    Finding::new(
-        check.as_str().as_bytes(),
-        RULE_VERSION,
+    Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: RULE_VERSION,
         subject_key,
-        source.evidence_source,
-        source.evidence_reference,
-        source.period,
+        evidence_source: source.evidence_source,
+        evidence_reference: source.evidence_reference,
+        period: source.period,
         envelope,
-    )
+    })
     .map_err(FactBuildError::from)
 }
 

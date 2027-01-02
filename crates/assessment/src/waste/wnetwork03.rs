@@ -800,11 +800,11 @@ fn scope_eq(a: DependencyScope, b: DependencyScope) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (a == b)))]
-fn opt_scope_eq(a: Option<DependencyScope>, b: Option<DependencyScope>) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (*a == *b)))]
+fn opt_scope_eq(a: &Option<DependencyScope>, b: &Option<DependencyScope>) -> bool {
     match a {
         Some(x) => match b {
-            Some(y) => scope_eq(x, y),
+            Some(y) => scope_eq(*x, *y),
             None => false,
         },
         None => b.is_none(),
@@ -847,7 +847,7 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
             Decision::Unknown(UnknownReason::IncompleteSeries)
         } else if observation.subject_scope.is_none() || observation.dependency_scope.is_none() {
             Decision::Unknown(UnknownReason::MissingDependencyScope)
-        } else if !opt_scope_eq(observation.subject_scope, observation.dependency_scope) {
+        } else if !opt_scope_eq(&observation.subject_scope, &observation.dependency_scope) {
             Decision::Unknown(UnknownReason::DependencyScopeMismatch)
         } else if observation.provenance.is_none() {
             Decision::Unknown(UnknownReason::MissingProvenance)

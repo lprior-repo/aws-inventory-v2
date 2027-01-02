@@ -6,7 +6,7 @@ use inventory_core::{
 };
 
 pub(super) fn encode(
-    service: Service<'_>,
+    service: &Service<'_>,
     item: Target,
     overlay: &OperationOverlay,
 ) -> Result<Value, RuntimeCatalogCompileError> {
@@ -19,7 +19,7 @@ pub(super) fn encode(
         .map(|mask| {
             let path_str = mask.path.as_str();
             let (path, target) = model_path::resolve(service, item, path_str)?;
-            validate_map(&service, target)?;
+            validate_map(service, target)?;
             MapKeyExclusion::new(path, mask.key.as_str())
                 .map_err(|_| RuntimeCatalogCompileError::path(path_str))
         })
@@ -51,12 +51,12 @@ fn validate_map(service: &Service<'_>, target: Target) -> Result<(), RuntimeCata
         return Err(RuntimeCatalogCompileError::path("map_exclusions kind"));
     }
     model_path::string_target(
-        *service,
+        service,
         map.map_key()?
             .ok_or_else(|| RuntimeCatalogCompileError::path("map_exclusions key"))?,
     )?;
     let value = model_path::kind(
-        *service,
+        service,
         map.map_value()?
             .ok_or_else(|| RuntimeCatalogCompileError::path("map_exclusions value"))?,
     )?;

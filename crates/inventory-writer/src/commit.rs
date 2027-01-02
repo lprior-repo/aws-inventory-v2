@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use futures_util::{TryStreamExt, stream};
 use inventory_engine::inventory::{StoreError, WorkCommit, WorkCommitResult};
 
@@ -14,7 +12,7 @@ use crate::{
 pub(crate) async fn commit<B: Backend>(
     backend: &B,
     mut batch: Batch,
-    shared: &Arc<Shared>,
+    shared: &Shared,
 ) -> Result<(), &'static str> {
     let pages = batch
         .items

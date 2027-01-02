@@ -3,7 +3,7 @@ use super::{
     ReviewEvidence, ReviewProvenance, RuntimeCatalogError, RuntimeProtocol, ValueRef, list_value,
     map, metadata,
 };
-use crate::catalog::runtime::{PayloadHeaderPolicy, SigningMode};
+use crate::catalog::runtime::{EvidenceStatus, PayloadHeaderPolicy, SigningMode};
 
 pub(super) fn endpoint(
     version: i64,
@@ -36,7 +36,7 @@ pub(super) fn endpoint(
     let exceptions: Box<[EndpointException]> = match fields.get(6)? {
         None | Some(ValueRef::Null) => Box::default(),
         Some(value) => {
-            metadata::bounded(list_value(value)?, endpoint_exception, metadata::MAX_ITEMS)?.into()
+            metadata::bounded(list_value(&value)?, endpoint_exception, metadata::MAX_ITEMS)?.into()
         }
     };
     let mut regions = std::collections::BTreeSet::new();
@@ -66,7 +66,7 @@ pub(super) fn endpoint(
 }
 
 fn endpoint_exception(value: &ValueRef<'_>) -> Result<EndpointException, RuntimeCatalogError> {
-    let fields = metadata::IndexedFields::<4>::new(map(*value)?)?;
+    let fields = metadata::IndexedFields::<4>::new(map(value)?)?;
     let region = match fields.text(1)?.as_str() {
         "aws-global" => "-".to_owned(),
         other => other.to_owned(),
@@ -100,10 +100,10 @@ pub(super) fn review(
         reviewed_on: fields.text(3)?,
         tool_version: fields.text(4)?,
         evidence: ReviewEvidence {
-            machine_reviewed: flag(fields.integer(5)?)?,
-            manually_reviewed: flag(fields.integer(6)?)?,
-            fixture_tested: flag(fields.integer(7)?)?,
-            emulator_tested: flag(fields.integer(8)?)?,
+            machine_reviewed: evidence_status(fields.integer(5)?)?,
+            manually_reviewed: evidence_status(fields.integer(6)?)?,
+            fixture_tested: evidence_status(fields.integer(7)?)?,
+            emulator_tested: evidence_status(fields.integer(8)?)?,
         },
     };
     fields.only_fields(&[1, 2, 3, 4, 5, 6, 7, 8])?;
@@ -132,7 +132,7 @@ pub(super) fn purpose(
                 region_name_path: metadata::id_path(fields.list(3)?)?,
                 opt_in_status_path: match fields.get(4)? {
                     None | Some(ValueRef::Null) => None,
-                    Some(value) => Some(metadata::id_path(list_value(value)?)?),
+                    Some(value) => Some(metadata::id_path(list_value(&value)?)?),
                 },
             })
         }
@@ -159,6 +159,12 @@ pub(super) fn protocol(value: i64) -> Result<RuntimeProtocol, RuntimeCatalogErro
     )
 }
 
-fn flag(value: i64) -> Result<bool, RuntimeCatalogError> {
-    metadata::choose(value, &[(0, false), (1, true)])
+fn evidence_status(value: i64) -> Result<EvidenceStatus, RuntimeCatalogError> {
+    metadata::choose(
+        value,
+        &[
+            (0, EvidenceStatus::NotRecorded),
+            (1, EvidenceStatus::Recorded),
+        ],
+    )
 }

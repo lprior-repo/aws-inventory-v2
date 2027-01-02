@@ -9,14 +9,14 @@ use crate::ir::{MemberIr, OperationIr, ServiceIr, UriSegment};
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
-static CATALOG: std::sync::LazyLock<Result<Vec<u8>, String>> = std::sync::LazyLock::new(|| {
+static CATALOG: std::sync::LazyLock<std::io::Result<Vec<u8>>> = std::sync::LazyLock::new(|| {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
-    std::fs::read(path).map_err(|error| error.to_string())
+    std::fs::read(path)
 });
 
 fn services() -> TestResult<Services<'static>> {
-    let bytes = CATALOG.as_ref().map_err(String::as_str)?;
+    let bytes = CATALOG.as_ref().map_err(std::io::Error::to_string)?;
     Ok(Services::new(Catalog::open(bytes)?)?)
 }
 

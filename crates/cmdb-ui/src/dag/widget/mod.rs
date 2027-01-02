@@ -126,6 +126,12 @@ enum Presentation {
     Evidence,
 }
 
+struct ApplyOptions {
+    mode: Presentation,
+    marks: Marks,
+    keep_camera: bool,
+}
+
 impl Presentation {
     fn relationships(self) -> bool {
         self != Self::Hierarchy
@@ -299,9 +305,11 @@ impl DagView {
         self.apply_dag_with(
             cx,
             builder::from_filtered_relationships(view),
-            Presentation::Relationships,
-            marks,
-            false,
+            ApplyOptions {
+                mode: Presentation::Relationships,
+                marks,
+                keep_camera: false,
+            },
         );
     }
 
@@ -315,9 +323,11 @@ impl DagView {
         self.apply_dag_with(
             cx,
             builder::from_relationship_graph(source),
-            Presentation::Relationships,
-            marks,
-            keep_camera,
+            ApplyOptions {
+                mode: Presentation::Relationships,
+                marks,
+                keep_camera,
+            },
         );
     }
 
@@ -357,17 +367,23 @@ impl DagView {
     }
 
     fn apply_dag(&mut self, cx: &mut Cx, graph: DagGraph, mode: Presentation) {
-        self.apply_dag_with(cx, graph, mode, Marks::default(), false);
+        self.apply_dag_with(
+            cx,
+            graph,
+            ApplyOptions {
+                mode,
+                marks: Marks::default(),
+                keep_camera: false,
+            },
+        );
     }
 
-    fn apply_dag_with(
-        &mut self,
-        cx: &mut Cx,
-        graph: DagGraph,
-        mode: Presentation,
-        marks: Marks,
-        keep_camera: bool,
-    ) {
+    fn apply_dag_with(&mut self, cx: &mut Cx, graph: DagGraph, options: ApplyOptions) {
+        let ApplyOptions {
+            mode,
+            marks,
+            keep_camera,
+        } = options;
         if self.presentation == mode && self.graph == graph && self.marks == marks {
             return;
         }
@@ -400,7 +416,7 @@ impl DagView {
             && self.rect.size.x >= 1.0
             && self.dag.node_count() > 0;
         self.dag = if graph.grid_layout() {
-            DagLayout::grid_for_canvas(&graph, self.rect)
+            DagLayout::grid_for_canvas(&graph, &self.rect)
         } else if self.presentation.relationships() {
             DagLayout::compute_relationship(&graph)
         } else {
@@ -713,7 +729,7 @@ impl Widget for DagView {
             };
         }
         if self.graph.grid_layout() && self.needs_fit && previous_rect.size != self.rect.size {
-            self.dag = DagLayout::grid_for_canvas(&self.graph, self.rect);
+            self.dag = DagLayout::grid_for_canvas(&self.graph, &self.rect);
         }
         self.fit_once();
         self.draw_bg.offset = vec2(f32_of(self.view.offset.x), f32_of(self.view.offset.y));

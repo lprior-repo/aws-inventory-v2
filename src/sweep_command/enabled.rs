@@ -7,20 +7,27 @@ use anyhow::Result;
 use inventory_engine::inventory::{PgStore, ProjectionStore};
 use inventory_graph::falkor::FalkorDb;
 use inventory_sweep::SweepSummary;
+use std::io::Write;
 use tokio_util::sync::CancellationToken;
 
 pub(super) async fn run(options: SweepArgs) -> Result<std::process::ExitCode> {
     if let Err(error) = options.validate() {
-        eprintln!("invalid sweep arguments: {error}");
+        writeln!(
+            &mut std::io::stderr().lock(),
+            "invalid sweep arguments: {error}"
+        )?;
         return Ok(std::process::ExitCode::from(2));
     }
     if let Some(endpoint) = options.graph_url.as_ref().map(|url| url.as_str())
         && let Err(error) = FalkorDb::connect(endpoint, &options.graph_name)
     {
-        eprintln!("invalid sweep arguments: {error}");
+        writeln!(
+            &mut std::io::stderr().lock(),
+            "invalid sweep arguments: {error}"
+        )?;
         return Ok(std::process::ExitCode::from(2));
     }
-    backend::run(&options).await
+    Box::pin(backend::run(&options)).await
 }
 
 async fn finish(
@@ -42,7 +49,10 @@ async fn finish(
         if cancel.is_cancelled() {
             return Err(error);
         }
-        eprintln!("graph projection failed: {error:#}");
+        writeln!(
+            &mut std::io::stderr().lock(),
+            "graph projection failed: {error:#}"
+        )?;
         graph_failed = true;
     }
     let state = store.projection_state().await?;
@@ -78,36 +88,46 @@ fn report(
     writer_synchronous_commit: Option<&str>,
 ) -> Result<std::process::ExitCode> {
     let rebuild_pending = options.rebuild && state.rebuild_required;
-    let code = exit_code(
-        &summary.outcomes,
-        summary.work_remaining,
-        options.drain,
-        attempted,
+    let context = ExitContext {
+        drain: options.drain,
+        projection_attempted: attempted,
         rebuild_pending,
         state,
-    );
+    };
+    let code = exit_code(&summary.outcomes, summary.work_remaining, &context);
     summary::print_summary(summary, writer_synchronous_commit)?;
     Ok(code)
+}
+
+struct ExitContext<'a> {
+    drain: bool,
+    projection_attempted: bool,
+    rebuild_pending: bool,
+    state: &'a inventory_engine::inventory::ProjectionState,
 }
 
 fn exit_code(
     outcomes: &inventory_sweep::ScopeOutcomes,
     work_remaining: u64,
-    drain: bool,
-    projection_attempted: bool,
-    rebuild_pending: bool,
-    state: &inventory_engine::inventory::ProjectionState,
+    context: &ExitContext<'_>,
 ) -> std::process::ExitCode {
+    let ExitContext {
+        drain,
+        projection_attempted,
+        rebuild_pending,
+        state,
+    } = context;
     if work_remaining > 0 {
         return std::process::ExitCode::from(4);
     }
-    if drain && (state.pending > 0 || state.rebuild_required) {
+    if *drain && (state.pending > 0 || state.rebuild_required) {
         return std::process::ExitCode::from(3);
     }
     if !outcomes.is_collection_complete(work_remaining) {
         return std::process::ExitCode::from(2);
     }
-    if rebuild_pending || (projection_attempted && (state.pending > 0 || state.rebuild_required)) {
+    if *rebuild_pending || (*projection_attempted && (state.pending > 0 || state.rebuild_required))
+    {
         return std::process::ExitCode::from(5);
     }
     std::process::ExitCode::SUCCESS
@@ -115,10 +135,27 @@ fn exit_code(
 
 #[cfg(test)]
 mod tests {
-    use super::exit_code;
+    use super::ExitContext;
     use inventory_engine::inventory::ProjectionState;
     use inventory_sweep::ScopeOutcomes;
     use std::process::ExitCode;
+
+    fn exit_code(
+        outcomes: &ScopeOutcomes,
+        work_remaining: u64,
+        drain: bool,
+        projection_attempted: bool,
+        rebuild_pending: bool,
+        state: &ProjectionState,
+    ) -> ExitCode {
+        let context = ExitContext {
+            drain,
+            projection_attempted,
+            rebuild_pending,
+            state,
+        };
+        super::exit_code(outcomes, work_remaining, &context)
+    }
 
     #[test]
     fn given_failed_scope_without_partial_when_drained_then_exit_is_incomplete() {

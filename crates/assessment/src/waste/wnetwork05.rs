@@ -666,7 +666,7 @@ fn price_region_bytes(region: &str) -> Option<[u8; 64]> {
 
 #[cfg(not(any(inventory_verus, flux)))]
 fn price_scope_matches(
-    price: PriceQuote,
+    price: &PriceQuote,
     partition: Partition,
     region: &inventory_core::inventory::Region,
 ) -> bool {
@@ -734,7 +734,7 @@ impl<'a> NetworkObservation<'a> {
             .into_iter()
             .flatten()
         {
-            if !price_scope_matches(quote, snapshot.identity.partition, &resource.key.region) {
+            if !price_scope_matches(&quote, snapshot.identity.partition, &resource.key.region) {
                 return Err(EvidenceError::PriceScopeMismatch);
             }
             if !price_covers_interval(quote, interval) {
@@ -937,7 +937,7 @@ fn native_endpoint_evidence<'a>(
         None | Some(ValueRef::Null) => None,
         Some(ValueRef::List(list)) => {
             let mut count = 0_u64;
-            for item in list.iter()? {
+            for item in list.try_iter()? {
                 let ValueRef::Text(id) = item? else {
                     return Err(EvidenceError::InvalidNativeField("NetworkInterfaceIds"));
                 };
@@ -2212,19 +2212,19 @@ pub fn ipam_interval_hours_detailed(interval: Interval) -> Result<u64, UnknownRe
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
-    observation.endpoint_scope == Some(scope),
+    observation.endpoint_scope == Some(*scope),
     observation.subject is Some,
     observation.subject.unwrap()@.len() > 0,
     ensures
         match result {
-            Ok(()) => endpoint_scope_reason_spec(observation, observation.subject.unwrap(), interval) is None,
-            Err(reason) => endpoint_scope_reason_spec(observation, observation.subject.unwrap(), interval) == Some(reason),
+            Ok(()) => endpoint_scope_reason_spec(*observation, observation.subject.unwrap(), *interval) is None,
+            Err(reason) => endpoint_scope_reason_spec(*observation, observation.subject.unwrap(), *interval) == Some(reason),
         },
 ))]
 fn validate_endpoint_scope(
-    observation: NetworkObservation<'_>,
-    interval: Interval,
-    scope: NetworkScopeEvidence<'_>,
+    observation: &NetworkObservation<'_>,
+    interval: &Interval,
+    scope: &NetworkScopeEvidence<'_>,
 ) -> Result<(), UnknownReason> {
     let Some((account, region, endpoint)) = observation.resource_identity else {
         return Err(UnknownReason::InvalidEndpointScopeEvidence);
@@ -2241,7 +2241,7 @@ fn validate_endpoint_scope(
     if scope.vpc_id.is_empty() {
         return Err(UnknownReason::InvalidEndpointScopeEvidence);
     }
-    if is_zero_digest(scope.evidence_reference) {
+    if is_zero_digest(&scope.evidence_reference) {
         return Err(UnknownReason::MissingScopeEvidenceReference);
     }
     if scope.interval.end_ms < interval.end_ms || scope.interval.start_ms > interval.start_ms {
@@ -2280,26 +2280,32 @@ fn validate_endpoint_scope(
 
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects)]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == zero_digest_spec(digest)))]
-fn is_zero_digest(digest: [u8; 32]) -> bool {
-    let mut index: usize = 0;
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            0 <= index <= 32,
-            forall|k: int| 0 <= k < index ==> digest[k] == 0,
-        decreases 32 - index,
-    ))]
-    while index < 32 {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(index < 32);
-        }
-        if digest[index] != 0 {
-            return false;
-        }
-        index += 1;
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == zero_digest_spec(*digest)))]
+fn is_zero_digest(digest: &[u8; 32]) -> bool {
+    #[cfg(not(inventory_verus))]
+    {
+        digest == &[0; 32]
     }
-    true
+    #[cfg(inventory_verus)]
+    {
+        let mut index: usize = 0;
+        #[cfg_attr(inventory_verus, verus_spec(
+            invariant
+                0 <= index <= 32,
+                forall|k: int| 0 <= k < index ==> digest@[k] == 0,
+            decreases 32 - index,
+        ))]
+        while index < 32 {
+            proof! {
+                assert(index < 32);
+            }
+            if digest[index] != 0 {
+                return false;
+            }
+            index += 1;
+        }
+        true
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -2400,7 +2406,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
                     reason: UnknownReason::MissingEndpointScope,
                 };
             };
-            if let Err(reason) = validate_endpoint_scope(observation, interval, scope) {
+            if let Err(reason) = validate_endpoint_scope(&observation, &interval, &scope) {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(assess_spec(observation) == (Assessment::Unknown { id, reason }));

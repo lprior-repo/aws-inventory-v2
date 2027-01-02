@@ -126,17 +126,17 @@ impl RateQuote {
     }
 
     pub(super) fn paired(
-        binding: QuoteBinding,
+        binding: &QuoteBinding,
         baseline_usd_micros: i128,
         alternative_usd_micros: i128,
-        pricing_scope: [u8; 32],
+        pricing_scope: &[u8; 32],
     ) -> Self {
         Self {
             baseline_usd_micros: Some(baseline_usd_micros),
             alternative_usd_micros: Some(alternative_usd_micros),
             period_days: Some(OBSERVATION_DAYS),
-            binding: Some(binding),
-            pricing_scope: Some(pricing_scope),
+            binding: Some(*binding),
+            pricing_scope: Some(*pricing_scope),
         }
     }
 }
@@ -256,7 +256,7 @@ mod arithmetic_boundary_tests {
 }
 
 fn paired_delta(
-    quote: RateQuote,
+    quote: &RateQuote,
     baseline: u64,
     alternative: u64,
 ) -> Result<i128, NotAssessedReason> {
@@ -288,84 +288,131 @@ fn paired_delta(
         .ok_or(NotAssessedReason::ArithmeticOverflow)
 }
 
-#[must_use]
-pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -> Classification {
+fn endpoint_configuration(evidence: &EndpointEvidence) -> Result<(u64, [u8; 32]), Classification> {
     if evidence.deployed_digest.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingDeployedEndpoint);
+        return Err(Classification::NotAssessed(
+            NotAssessedReason::MissingDeployedEndpoint,
+        ));
     }
     if evidence.period.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingPeriod);
+        return Err(Classification::NotAssessed(
+            NotAssessedReason::MissingPeriod,
+        ));
     }
     if evidence.evidence_reference.is_none() {
-        return Classification::NotAssessed(NotAssessedReason::MissingEvidenceReference);
+        return Err(Classification::NotAssessed(
+            NotAssessedReason::MissingEvidenceReference,
+        ));
     }
     if evidence.kind.is_empty() {
-        return Classification::NotAssessed(NotAssessedReason::MissingEndpointKind);
+        return Err(Classification::NotAssessed(
+            NotAssessedReason::MissingEndpointKind,
+        ));
     }
     if evidence.kind != ELIGIBLE_KIND || evidence.excluded_capacity_floor {
-        return Classification::NotEligible;
+        return Err(Classification::NotEligible);
     }
-    let Some(instance_type) = evidence.instance_type_digest else {
-        return Classification::NotAssessed(NotAssessedReason::MissingInstanceType);
-    };
-    let Some(configured) = evidence.configured_min_replicas else {
-        return Classification::NotAssessed(NotAssessedReason::MissingConfiguredMinimum);
-    };
+    let instance_type = evidence
+        .instance_type_digest
+        .ok_or(Classification::NotAssessed(
+            NotAssessedReason::MissingInstanceType,
+        ))?;
+    let configured = evidence
+        .configured_min_replicas
+        .ok_or(Classification::NotAssessed(
+            NotAssessedReason::MissingConfiguredMinimum,
+        ))?;
+    Ok((configured, instance_type))
+}
+
+fn endpoint_eligibility(check: CheckId, evidence: &EndpointEvidence) -> Result<(), Classification> {
     let required_source = match check {
         CheckId::IdleEndpoint => SignalSource::CloudWatchDailyInvocations,
         CheckId::OversizedInferenceMinimum => SignalSource::CloudWatchDailyP95Concurrency,
     };
     if evidence.source != Some(required_source) {
-        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+        return Err(Classification::NotAssessed(
+            NotAssessedReason::MissingObservation,
+        ));
     }
-    let Some(standby_owner) = evidence.standby_owner else {
-        return Classification::NotAssessed(NotAssessedReason::MissingStandbyOwnership);
-    };
-    if standby_owner {
-        return Classification::NotEligible;
+    if evidence.standby_owner != Some(false) {
+        return if evidence.standby_owner.is_none() {
+            Err(Classification::NotAssessed(
+                NotAssessedReason::MissingStandbyOwnership,
+            ))
+        } else {
+            Err(Classification::NotEligible)
+        };
     }
-    let Some(production_or_scheduled) = evidence.production_or_scheduled else {
-        return Classification::NotAssessed(NotAssessedReason::MissingEndpointEligibility);
-    };
-    if production_or_scheduled {
-        return Classification::NotEligible;
+    if evidence.production_or_scheduled != Some(false) {
+        return if evidence.production_or_scheduled.is_none() {
+            Err(Classification::NotAssessed(
+                NotAssessedReason::MissingEndpointEligibility,
+            ))
+        } else {
+            Err(Classification::NotEligible)
+        };
     }
-    let alternative = match check {
+    Ok(())
+}
+
+fn alternative_replicas(
+    check: CheckId,
+    evidence: &EndpointEvidence,
+    configured: u64,
+) -> Result<u64, Classification> {
+    match check {
         CheckId::IdleEndpoint => {
-            let Some(samples) = evidence.daily_invocations else {
-                return Classification::NotAssessed(NotAssessedReason::MissingObservation);
-            };
-            let Some(idle) = daily_invocations_are_complete_and_zero(&samples) else {
-                return Classification::NotAssessed(NotAssessedReason::MissingObservation);
-            };
-            if !idle {
-                return Classification::NotEligible;
+            let samples = evidence
+                .daily_invocations
+                .ok_or(Classification::NotAssessed(
+                    NotAssessedReason::MissingObservation,
+                ))?;
+            let idle = daily_invocations_are_complete_and_zero(&samples).ok_or(
+                Classification::NotAssessed(NotAssessedReason::MissingObservation),
+            )?;
+            if idle {
+                Ok(0)
+            } else {
+                Err(Classification::NotEligible)
             }
-            0
         }
         CheckId::OversizedInferenceMinimum => {
-            let Some(samples) = evidence.daily_p95_concurrent_requests else {
-                return Classification::NotAssessed(NotAssessedReason::MissingObservation);
-            };
-            let Some(p95) = complete_daily_p95(&samples) else {
-                return Classification::NotAssessed(NotAssessedReason::MissingObservation);
-            };
-            let Some(required) = required_minimum_replicas(p95) else {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            };
+            let samples =
+                evidence
+                    .daily_p95_concurrent_requests
+                    .ok_or(Classification::NotAssessed(
+                        NotAssessedReason::MissingObservation,
+                    ))?;
+            let p95 = complete_daily_p95(&samples).ok_or(Classification::NotAssessed(
+                NotAssessedReason::MissingObservation,
+            ))?;
+            let required = required_minimum_replicas(p95).ok_or(Classification::NotAssessed(
+                NotAssessedReason::ArithmeticOverflow,
+            ))?;
             if configured <= required {
-                return Classification::NotEligible;
+                Err(Classification::NotEligible)
+            } else {
+                Ok(required)
             }
-            required
         }
-    };
+    }
+}
+
+fn classify_quote(
+    evidence: &EndpointEvidence,
+    quote: &RateQuote,
+    configured: u64,
+    alternative: u64,
+    instance_type: &[u8; 32],
+) -> Classification {
     if quote.binding.is_none() || quote.period_days != Some(OBSERVATION_DAYS) {
         return Classification::NotAssessed(NotAssessedReason::MissingQuoteBinding);
     }
     let Some(binding) = quote.binding else {
         return Classification::NotAssessed(NotAssessedReason::MissingQuoteBinding);
     };
-    if binding.instance_type_digest != instance_type
+    if binding.instance_type_digest != *instance_type
         || Some(binding.resource_digest) != evidence.deployed_digest
         || Some(binding.evidence_reference) != evidence.evidence_reference
         || Some(binding.finding_id) != evidence.finding_id
@@ -381,4 +428,20 @@ pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -
         },
         Err(reason) => Classification::NotAssessed(reason),
     }
+}
+
+#[must_use]
+pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -> Classification {
+    let (configured, instance_type) = match endpoint_configuration(evidence) {
+        Ok(configuration) => configuration,
+        Err(classification) => return classification,
+    };
+    if let Err(classification) = endpoint_eligibility(check, evidence) {
+        return classification;
+    }
+    let alternative = match alternative_replicas(check, evidence, configured) {
+        Ok(alternative) => alternative,
+        Err(classification) => return classification,
+    };
+    classify_quote(evidence, &quote, configured, alternative, &instance_type)
 }

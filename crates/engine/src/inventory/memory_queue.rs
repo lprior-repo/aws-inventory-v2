@@ -194,11 +194,14 @@ impl Queue {
     ) -> Result<BTreeSet<OrderKey>, StoreError> {
         let clock_regressed = now < self.high_water_now;
         self.high_water_now = self.high_water_now.max(now);
-        while self
-            .by_expiry
-            .first()
-            .is_some_and(|(deadline, _)| expired_at(*deadline, now))
-        {
+        for _ in 0..self.by_expiry.len() {
+            if !self
+                .by_expiry
+                .first()
+                .is_some_and(|(deadline, _)| expired_at(*deadline, now))
+            {
+                break;
+            }
             let (_, key) = self
                 .by_expiry
                 .pop_first()

@@ -137,10 +137,12 @@ pub fn read_part<R: ChunkReader + 'static>(
     budget: &mut budget::ExportBudget,
 ) -> Result<Vec<OwnedRow>, Refusal> {
     let mut staged = *budget;
-    let rows = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let rows = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         read_part_rows(source, file_id, period, &mut staged)
-    }))
-    .unwrap_or_else(|_| Err(budget::unreadable_part_panic(file_id)))?;
+    })) {
+        Ok(rows) => rows?,
+        Err(_) => return Err(budget::unreadable_part_panic(file_id)),
+    };
     *budget = staged;
     Ok(rows)
 }
@@ -237,9 +239,9 @@ impl ExportRoot {
     fn open(path: &Path) -> std::io::Result<Self> {
         #[cfg(unix)]
         {
-            use rustix::fs::{Mode, OFlags, open};
+            use rustix::fs::{Mode, OFlags};
             Ok(Self {
-                fd: open(
+                fd: rustix::fs::open(
                     path,
                     OFlags::DIRECTORY | OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
                     Mode::empty(),

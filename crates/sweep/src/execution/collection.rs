@@ -10,7 +10,7 @@ use super::{
 };
 use crate::ProgressEvent;
 use crate::control::Progress;
-use crate::metrics::{Accumulators, complete, elapsed_ms};
+use crate::metrics::{Accumulators, elapsed_ms};
 use std::time::Instant;
 pub(super) const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 
@@ -275,7 +275,7 @@ impl Resources {
         let transport = self.report_transport_statistics.then(|| {
             crate::metrics::transport_delta(self.statistics.snapshot(), &self.statistics_baseline)
         });
-        complete(metrics, &self.metrics, self.executor.stats(), transport);
+        crate::metrics::complete(metrics, &self.metrics, self.executor.stats(), transport);
     }
 
     pub(super) fn bootstrap<'a, 'catalog, C: CredentialSource>(

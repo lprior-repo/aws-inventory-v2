@@ -47,12 +47,12 @@ fn running(
     }
 }
 
-fn subject<'a>(identity: Ec2ResourceIdentity<'a>, evidence: Ec2Evidence) -> SubjectEvidence<'a> {
+fn subject<'a>(identity: &Ec2ResourceIdentity<'a>, evidence: &Ec2Evidence) -> SubjectEvidence<'a> {
     SubjectEvidence {
-        identity,
+        identity: *identity,
         evidence_id: "cloudwatch://ec2/i-0abc1234/2026-12",
         billing_period: "2026-12",
-        evidence,
+        evidence: *evidence,
     }
 }
 
@@ -477,7 +477,7 @@ fn conflicting_duplicate_invalidates_prior_priced_output() {
         ..accepted
     };
     let identity = ec2_identity("123456789012", "us-east-1", "i-0abc1234");
-    let subjects = [subject(identity, accepted), subject(identity, rejected)];
+    let subjects = [subject(&identity, &accepted), subject(&identity, &rejected)];
 
     let items = run_slice(&subjects, &T);
     assert_eq!(items.len(), 1);
@@ -496,8 +496,8 @@ fn conflicting_duplicate_is_reported_in_either_order_when_first_record_is_not_ma
     let attached = stopped(Some(100), Some(10), None);
     let identity = ec2_identity("123456789012", "us-east-1", "i-0abc1234");
     let orders = [
-        [subject(identity, empty), subject(identity, attached)],
-        [subject(identity, attached), subject(identity, empty)],
+        [subject(&identity, &empty), subject(&identity, &attached)],
+        [subject(&identity, &attached), subject(&identity, &empty)],
     ];
     for subjects in orders {
         let items = run_slice(&subjects, &T);
@@ -517,7 +517,7 @@ fn conflicting_duplicate_is_reported_in_either_order_when_first_record_is_not_ma
 fn identical_duplicate_evidence_emits_once_and_keeps_unpriced_result() {
     let evidence = stopped(Some(100), Some(10), None);
     let identity = ec2_identity("123456789012", "us-east-1", "i-0abc1234");
-    let subjects = [subject(identity, evidence), subject(identity, evidence)];
+    let subjects = [subject(&identity, &evidence), subject(&identity, &evidence)];
     let items = run_slice(&subjects, &T);
     assert_eq!(items.len(), 1);
     let Some(item) = items.first() else { return };
@@ -532,8 +532,8 @@ fn adverse_call_after_valid_call_has_no_stale_publication() {
     let accepted = stopped(Some(100), Some(10), None);
     let incomplete = stopped(Some(100), None, None);
     let identity = ec2_identity("123456789012", "us-east-1", "i-0abc1234");
-    let good = run_slice(&[subject(identity, accepted)], &T);
-    let adverse = run_slice(&[subject(identity, incomplete)], &T);
+    let good = run_slice(&[subject(&identity, &accepted)], &T);
+    let adverse = run_slice(&[subject(&identity, &incomplete)], &T);
     assert_eq!(good.len(), 1);
     assert_eq!(adverse.len(), 1);
     let (Some(good_item), Some(adverse_item)) = (good.first(), adverse.first()) else {
@@ -549,8 +549,7 @@ fn adverse_call_after_valid_call_has_no_stale_publication() {
     assert_eq!(adverse_item.identity, identity);
 }
 
-#[test]
-fn policy_table_has_two_distinct_ec2_checks_and_lookbacks() {
+fn registered_policy_specs() -> (&'static PolicySpec, &'static PolicySpec) {
     let specs = policy_specs();
     assert_eq!(specs.len(), 2);
     let Some(stopped_spec) = specs
@@ -565,7 +564,12 @@ fn policy_table_has_two_distinct_ec2_checks_and_lookbacks() {
     else {
         panic!("low peak CPU policy is registered");
     };
+    (stopped_spec, running_spec)
+}
 
+#[test]
+fn stopped_policy_table_preserves_ec2_scope_and_remediation() {
+    let (stopped_spec, _) = registered_policy_specs();
     assert_eq!(stopped_spec.eligible_kind, "AWS::EC2::Instance");
     assert_eq!(stopped_spec.required_state, InstanceState::Stopped);
     assert_eq!(
@@ -596,7 +600,11 @@ fn policy_table_has_two_distinct_ec2_checks_and_lookbacks() {
         stopped_spec.remediation,
         "owner reviews attached-resource retention; cleanup guidance does not assert a savings amount"
     );
+}
 
+#[test]
+fn running_policy_table_preserves_telemetry_and_resize_requirements() {
+    let (_, running_spec) = registered_policy_specs();
     assert_eq!(running_spec.eligible_kind, "AWS::EC2::Instance");
     assert_eq!(running_spec.required_state, InstanceState::Running);
     assert_eq!(
@@ -630,13 +638,12 @@ fn policy_table_has_two_distinct_ec2_checks_and_lookbacks() {
 fn run_slice_with_scalar_costs_reports_unbound_prices() {
     let stopped_identity = ec2_identity("123456789012", "us-east-1", "i-stopped");
     let running_identity = ec2_identity("123456789012", "us-east-1", "i-running");
+    let stopped_evidence = stopped(Some(100), Some(10), None);
+    let running_evidence = running(Some(5), Some(40), Some(720), Some(1000), Some(600));
     let subjects = [
-        subject(stopped_identity, stopped(Some(100), Some(10), None)),
-        subject(stopped_identity, stopped(Some(100), Some(10), None)),
-        subject(
-            running_identity,
-            running(Some(5), Some(40), Some(720), Some(1000), Some(600)),
-        ),
+        subject(&stopped_identity, &stopped_evidence),
+        subject(&stopped_identity, &stopped_evidence),
+        subject(&running_identity, &running_evidence),
     ];
     let items = run_slice(&subjects, &T);
     assert_eq!(items.len(), 2);
@@ -682,7 +689,7 @@ fn orphaned_ebs_rate_is_rejected_before_eip_can_price() {
             classify(CheckId::StoppedWithAttachedCharges, &ev, &T),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
-        let items = run_slice(&[subject(identity, ev)], &T);
+        let items = run_slice(&[subject(&identity, &ev)], &T);
         assert_eq!(items.len(), 1);
         let Some(item) = items.first() else { return };
         assert_eq!(
@@ -698,7 +705,7 @@ fn orphaned_ebs_rate_is_rejected_before_eip_can_price() {
 fn downsize_requires_and_names_the_proven_target_type() {
     let identity = ec2_identity("123456789012", "us-east-1", "i-downsize");
     let proven = running(Some(5), Some(40), Some(720), Some(1000), Some(600));
-    let items = run_slice(&[subject(identity, proven)], &T);
+    let items = run_slice(&[subject(&identity, &proven)], &T);
     assert_eq!(items.len(), 1);
     let Some(item) = items.first() else { return };
     assert_eq!(item.classification, Classification::FindingUnpriced);
@@ -716,7 +723,7 @@ fn downsize_requires_and_names_the_proven_target_type() {
             target_instance_type,
             ..proven
         };
-        let next_items = run_slice(&[subject(identity, invalid)], &T);
+        let next_items = run_slice(&[subject(&identity, &invalid)], &T);
         assert_eq!(next_items.len(), 1);
         let Some(present_item) = next_items.first() else {
             return;
@@ -767,7 +774,8 @@ fn protection_blocks_cleanup_guidance_without_claiming_unbound_savings() {
 #[test]
 fn scalar_costs_never_create_public_priced_guidance() {
     let identity = ec2_identity("123456789012", "us-east-1", "i-0small");
-    let subjects = [subject(identity, stopped(Some(5), Some(10), None))];
+    let evidence = stopped(Some(5), Some(10), None);
+    let subjects = [subject(&identity, &evidence)];
     let items = run_slice(&subjects, &T);
     assert_eq!(items.len(), 1);
     let Some(item) = items.first() else { return };
@@ -784,10 +792,8 @@ fn run_slice_ignores_ineligible_resource_kinds() {
         kind: "AWS::RDS::DBInstance",
         resource_id: "db-0abc1234",
     };
-    let items = run_slice(
-        &[subject(wrong_kind, stopped(Some(100), Some(10), None))],
-        &T,
-    );
+    let evidence = stopped(Some(100), Some(10), None);
+    let items = run_slice(&[subject(&wrong_kind, &evidence)], &T);
     assert!(items.is_empty());
 }
 
@@ -795,11 +801,13 @@ fn run_slice_ignores_ineligible_resource_kinds() {
 fn distinct_account_region_and_resource_are_never_collapsed_or_cross_invalidated() {
     let first = ec2_identity("123456789012", "us-east-1", "i-0abc1234");
     let second = ec2_identity("210987654321", "us-west-2", "i-0abc1234");
+    let attached = stopped(Some(100), Some(10), None);
+    let below_threshold = stopped(Some(5), Some(10), None);
     let items = run_slice(
         &[
-            subject(first, stopped(Some(100), Some(10), None)),
-            subject(second, stopped(Some(100), Some(10), None)),
-            subject(first, stopped(Some(5), Some(10), None)),
+            subject(&first, &attached),
+            subject(&second, &attached),
+            subject(&first, &below_threshold),
         ],
         &T,
     );
@@ -833,10 +841,9 @@ fn check_id_strings_are_stable() {
 
 #[test]
 fn over_limit_subject_batch_is_rejected_before_partial_scope_indexing() {
-    let row = subject(
-        ec2_identity("111111111111", "us-east-1", "i-example"),
-        stopped(None, None, None),
-    );
+    let identity = ec2_identity("111111111111", "us-east-1", "i-example");
+    let evidence = stopped(None, None, None);
+    let row = subject(&identity, &evidence);
     let rows = vec![row; crate::waste::batch::MAX_BATCH_ROWS + 1];
     assert!(try_run_slice(&rows, &T).is_err());
     assert!(run_slice(&rows, &T).is_empty());

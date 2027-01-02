@@ -9,16 +9,9 @@ pub struct FleetReport {
     transport: Option<TransportReport>,
     aws_limits: Vec<inventory_sweep::BucketLimit>,
 }
-use inventory_fleet_core::{AccountReport, FleetPlan, FleetTotals, Shard};
+use inventory_fleet_core::FleetPlan;
 impl FleetReport {
-    fn from_ordered_accounts(
-        _: &FleetPlan,
-        _: Shard,
-        _: usize,
-        _: std::time::Instant,
-        _: FleetTotals,
-        _: Vec<AccountReport>,
-    ) -> Self {
+    fn from_ordered_accounts(_: &FleetPlan, _: report::OrderedAccounts) -> Self {
         Self {
             transport: None,
             aws_limits: Vec::new(),
@@ -26,8 +19,21 @@ impl FleetReport {
     }
 }
 mod report {
+    use inventory_fleet_core::{AccountReport, FleetTotals, Shard};
+
+    pub(crate) struct OrderedAccounts {
+        pub shard: Shard,
+        pub selected: usize,
+        pub started: std::time::Instant,
+        pub totals: FleetTotals,
+        pub accounts: Vec<AccountReport>,
+    }
+
     pub(crate) fn elapsed(start: std::time::Instant) -> u64 {
-        u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
+        match u64::try_from(start.elapsed().as_millis()) {
+            Ok(millis) => millis,
+            Err(_) => u64::MAX,
+        }
     }
 }
 

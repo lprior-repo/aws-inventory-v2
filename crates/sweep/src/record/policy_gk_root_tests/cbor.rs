@@ -102,6 +102,21 @@ fn encode(encoder: &mut Encoder<Vec<u8>>, member: Option<&str>, value: &Json) ->
     Ok(())
 }
 
+fn next_entry(decoder: &mut Decoder<'_>, remaining: &mut Option<u64>) -> TestResult<bool> {
+    Ok(match *remaining {
+        Some(0) => false,
+        Some(left) => {
+            *remaining = Some(left.saturating_sub(1));
+            true
+        }
+        None if decoder.datatype()? == Type::Break => {
+            decoder.skip()?;
+            false
+        }
+        None => true,
+    })
+}
+
 fn decode(decoder: &mut Decoder<'_>) -> TestResult<Json> {
     Ok(match decoder.datatype()? {
         Type::Null => {
@@ -123,16 +138,7 @@ fn decode(decoder: &mut Decoder<'_>) -> TestResult<Json> {
         Type::Array | Type::ArrayIndef => {
             let mut items = Vec::new();
             let mut remaining = decoder.array()?;
-            loop {
-                match remaining {
-                    Some(0) => break,
-                    Some(left) => remaining = Some(left.saturating_sub(1)),
-                    None if decoder.datatype()? == Type::Break => {
-                        decoder.skip()?;
-                        break;
-                    }
-                    None => {}
-                }
+            while next_entry(decoder, &mut remaining)? {
                 items.push(decode(decoder)?);
             }
             Json::Array(items)
@@ -140,16 +146,7 @@ fn decode(decoder: &mut Decoder<'_>) -> TestResult<Json> {
         Type::Map | Type::MapIndef => {
             let mut members = Map::new();
             let mut remaining = decoder.map()?;
-            loop {
-                match remaining {
-                    Some(0) => break,
-                    Some(left) => remaining = Some(left.saturating_sub(1)),
-                    None if decoder.datatype()? == Type::Break => {
-                        decoder.skip()?;
-                        break;
-                    }
-                    None => {}
-                }
+            while next_entry(decoder, &mut remaining)? {
                 let name = decoder.str()?.to_owned();
                 let value = decode(decoder)?;
                 assert!(

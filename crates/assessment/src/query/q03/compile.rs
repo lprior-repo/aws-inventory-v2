@@ -12,6 +12,8 @@ use sqlparser::{
 };
 use std::{collections::BTreeSet, ops::ControlFlow};
 
+const EXPR_TRAVERSAL_LIMIT: usize = MAX_AST_NODES.saturating_mul(2).saturating_add(8);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AstLimits {
     pub sql_bytes: usize,
@@ -344,19 +346,29 @@ impl BinaryKind {
 }
 
 fn walk_expr(expr: &ExprPlan, visit: &mut impl FnMut(&ExprPlan)) {
-    visit(expr);
+    let mut stack = vec![expr];
+    for _ in 0..EXPR_TRAVERSAL_LIMIT {
+        let Some(current) = stack.pop() else {
+            break;
+        };
+        visit(current);
+        push_expr_children(&mut stack, current);
+    }
+}
+
+fn push_expr_children<'a>(stack: &mut Vec<&'a ExprPlan>, expr: &'a ExprPlan) {
     match expr {
         ExprPlan::Unary { expression, .. } | ExprPlan::IsNull { expression, .. } => {
-            walk_expr(expression, visit)
+            stack.push(expression)
         }
         ExprPlan::Binary { left, right, .. } => {
-            walk_expr(left, visit);
-            walk_expr(right, visit);
+            stack.push(right);
+            stack.push(left);
         }
         ExprPlan::Function {
             argument: Some(argument),
             ..
-        } => walk_expr(argument, visit),
+        } => stack.push(argument),
         ExprPlan::Column { .. }
         | ExprPlan::Literal(_)
         | ExprPlan::Parameter { .. }
@@ -798,6 +810,19 @@ fn mark_left_join_outputs_nullable(projection: &mut [ProjectionPlan], joins: &[J
     }
 }
 
+fn aggregate_context_bad(
+    selection: Option<&ExprPlan>,
+    joins: &[JoinPlan],
+    group_by: &[ExprPlan],
+) -> bool {
+    selection.is_some_and(contains_aggregate)
+        || joins
+            .iter()
+            .filter_map(|join| join.on.as_ref())
+            .any(contains_aggregate)
+        || group_by.iter().any(contains_aggregate)
+}
+
 fn validate_aggregate_context(
     selection: Option<&ExprPlan>,
     joins: &[JoinPlan],
@@ -805,13 +830,7 @@ fn validate_aggregate_context(
     projection: &[ProjectionPlan],
     order_by: &[OrderPlan],
 ) -> Result<(), QueryReject> {
-    if selection.is_some_and(contains_aggregate)
-        || joins
-            .iter()
-            .filter_map(|join| join.on.as_ref())
-            .any(contains_aggregate)
-        || group_by.iter().any(contains_aggregate)
-    {
+    if aggregate_context_bad(selection, joins, group_by) {
         return Err(QueryReject::UnsupportedAstNode);
     }
     if projection.iter().any(|item| {
@@ -843,19 +862,8 @@ fn validate_grouped_projection(
         return Ok(());
     }
     for item in projection {
-        match &item.expression {
-            ExprPlan::Function { .. } => {
-                if contains_nested_aggregate(&item.expression) {
-                    return Err(QueryReject::InvalidProjection);
-                }
-            }
-            expression if group_by.contains(expression) => {}
-            ExprPlan::Column { .. }
-            | ExprPlan::Literal(_)
-            | ExprPlan::Parameter { .. }
-            | ExprPlan::Unary { .. }
-            | ExprPlan::Binary { .. }
-            | ExprPlan::IsNull { .. } => return Err(QueryReject::InvalidProjection),
+        if !grouped_projection_item_ok(&item.expression, group_by) {
+            return Err(QueryReject::InvalidProjection);
         }
     }
     if order_by.iter().any(|order| {
@@ -868,27 +876,40 @@ fn validate_grouped_projection(
     Ok(())
 }
 
+fn grouped_projection_item_ok(expression: &ExprPlan, group_by: &[ExprPlan]) -> bool {
+    match expression {
+        ExprPlan::Function { .. } => !contains_nested_aggregate(expression),
+        expression if group_by.contains(expression) => true,
+        ExprPlan::Column { .. }
+        | ExprPlan::Literal(_)
+        | ExprPlan::Parameter { .. }
+        | ExprPlan::Unary { .. }
+        | ExprPlan::Binary { .. }
+        | ExprPlan::IsNull { .. } => false,
+    }
+}
+
 fn contains_nested_aggregate(expression: &ExprPlan) -> bool {
+    let mut stack = vec![expression];
+    for _ in 0..EXPR_TRAVERSAL_LIMIT {
+        let Some(current) = stack.pop() else {
+            break;
+        };
+        if nested_aggregate_at(current) {
+            return true;
+        }
+        push_expr_children(&mut stack, current);
+    }
+    false
+}
+
+fn nested_aggregate_at(expression: &ExprPlan) -> bool {
     match expression {
         ExprPlan::Function {
             argument: Some(argument),
             ..
         } => contains_aggregate(argument),
-        ExprPlan::Unary {
-            expression: matched_expression,
-            ..
-        }
-        | ExprPlan::IsNull {
-            expression: matched_expression,
-            ..
-        } => contains_nested_aggregate(matched_expression),
-        ExprPlan::Binary { left, right, .. } => {
-            contains_nested_aggregate(left) || contains_nested_aggregate(right)
-        }
-        ExprPlan::Column { .. }
-        | ExprPlan::Literal(_)
-        | ExprPlan::Parameter { .. }
-        | ExprPlan::Function { .. } => false,
+        _ => false,
     }
 }
 
@@ -1131,21 +1152,18 @@ fn projection_item(
 }
 
 fn default_output_name(expr: &ast::Expr) -> String {
-    if let ast::Expr::Identifier(identifier) = expr {
-        identifier.value.clone()
-    } else if let ast::Expr::CompoundIdentifier(parts) = expr {
-        parts
+    match expr {
+        ast::Expr::Identifier(identifier) => identifier.value.clone(),
+        ast::Expr::CompoundIdentifier(parts) => parts
             .last()
-            .map_or_else(|| "column".to_owned(), |part| part.value.clone())
-    } else if let ast::Expr::Function(function) = expr {
-        function
+            .map_or_else(|| "column".to_owned(), |part| part.value.clone()),
+        ast::Expr::Function(function) => function
             .name
             .0
             .last()
             .and_then(ast::ObjectNamePart::as_ident)
-            .map_or_else(|| "value".to_owned(), |part| part.value.clone())
-    } else {
-        "value".to_owned()
+            .map_or_else(|| "value".to_owned(), |part| part.value.clone()),
+        _ => "value".to_owned(),
     }
 }
 
@@ -1171,31 +1189,42 @@ fn order_target(
     refs: &[(String, RelationSchema)],
     schema: &SnapshotSchema,
 ) -> Result<ExprPlan, QueryReject> {
-    if let ast::Expr::Value(ast::ValueWithSpan {
-        value: ast::Value::Number(number, _),
-        ..
-    }) = expr
-    {
-        number
-            .parse::<usize>()
-            .ok()
-            .and_then(|position| position.checked_sub(1))
-            .and_then(|index| projection.get(index))
-            .map(|item| item.expression.clone())
-            .ok_or(QueryReject::InvalidProjection)
-    } else if let ast::Expr::Identifier(name) = expr {
-        let mut named = projection
-            .iter()
-            .filter(|item| item.output.name.eq_ignore_ascii_case(&name.value));
-        match named.next() {
-            Some(first) if named.all(|item| item.expression == first.expression) => {
-                Ok(first.expression.clone())
-            }
-            Some(_) => Err(QueryReject::UnknownIdentifier),
-            None => compile_expr(expr, refs, schema),
+    match expr {
+        ast::Expr::Value(ast::ValueWithSpan {
+            value: ast::Value::Number(number, _),
+            ..
+        }) => order_position(number, projection),
+        ast::Expr::Identifier(name) => order_identifier(name, expr, projection, refs, schema),
+        _ => compile_expr(expr, refs, schema),
+    }
+}
+
+fn order_position(number: &str, projection: &[ProjectionPlan]) -> Result<ExprPlan, QueryReject> {
+    number
+        .parse::<usize>()
+        .ok()
+        .and_then(|position| position.checked_sub(1))
+        .and_then(|index| projection.get(index))
+        .map(|item| item.expression.clone())
+        .ok_or(QueryReject::InvalidProjection)
+}
+
+fn order_identifier(
+    name: &ast::Ident,
+    expr: &ast::Expr,
+    projection: &[ProjectionPlan],
+    refs: &[(String, RelationSchema)],
+    schema: &SnapshotSchema,
+) -> Result<ExprPlan, QueryReject> {
+    let mut named = projection
+        .iter()
+        .filter(|item| item.output.name.eq_ignore_ascii_case(&name.value));
+    match named.next() {
+        Some(first) if named.all(|item| item.expression == first.expression) => {
+            Ok(first.expression.clone())
         }
-    } else {
-        compile_expr(expr, refs, schema)
+        Some(_) => Err(QueryReject::UnknownIdentifier),
+        None => compile_expr(expr, refs, schema),
     }
 }
 
@@ -1222,7 +1251,10 @@ fn compile_order(
                 Ok(OrderPlan {
                     expression: order_target(&item.expr, projection, refs, schema)?,
                     descending,
-                    nulls_first: item.options.nulls_first.unwrap_or(!descending),
+                    nulls_first: match item.options.nulls_first {
+                        Some(nulls_first) => nulls_first,
+                        None => !descending,
+                    },
                 })
             })
             .collect(),
@@ -1241,11 +1273,10 @@ fn compile_limit(limit: Option<&ast::LimitClause>) -> Result<(Option<usize>, usi
             limit_by,
         } if limit_by.is_empty() => {
             let resolved_limit = literal_usize(value)?;
-            let inner_offset = offset
-                .as_ref()
-                .map(|item_value| literal_usize(&item_value.value))
-                .transpose()?
-                .unwrap_or(0);
+            let inner_offset = match offset {
+                Some(item_value) => literal_usize(&item_value.value)?,
+                None => 0,
+            };
             Ok((Some(resolved_limit), inner_offset))
         }
         ast::LimitClause::OffsetCommaLimit {
@@ -1309,63 +1340,138 @@ fn compile_binary_operator(op: &ast::BinaryOperator) -> Result<BinaryKind, Query
     .ok_or(QueryReject::UnsupportedAstNode)
 }
 
+#[derive(Clone, Copy)]
+enum CompileFrame<'a> {
+    Visit(&'a ast::Expr),
+    Unary(UnaryKind),
+    Binary(BinaryKind),
+    Null(bool),
+    Aggregate(AggregateKind),
+    AggregateArgument(AggregateKind),
+}
+
 fn compile_expr(
     expr: &ast::Expr,
     refs: &[(String, RelationSchema)],
-    schema: &SnapshotSchema,
+    _schema: &SnapshotSchema,
 ) -> Result<ExprPlan, QueryReject> {
-    if let ast::Expr::Identifier(identifier) = expr {
-        resolve_column(None, &identifier.value, refs)
-    } else if let ast::Expr::CompoundIdentifier(parts) = expr
-        && parts.len() == 2
-    {
-        resolve_column(
-            parts.first().map(|part| part.value.as_str()),
-            parts.get(1).map_or("", |part| part.value.as_str()),
-            refs,
-        )
-    } else if let ast::Expr::Value(ast::ValueWithSpan {
-        value: ast::Value::Placeholder(slot),
-        ..
-    }) = expr
-    {
-        compile_parameter(slot)
-    } else if let ast::Expr::Value(value) = expr {
-        compile_literal(&value.value)
-    } else if let ast::Expr::Nested(inner) = expr {
-        compile_expr(inner, refs, schema)
-    } else if let ast::Expr::UnaryOp {
-        op,
-        expr: matched_expr,
-    } = expr
-    {
-        let operator = compile_unary_operator(op)?;
-        Ok(ExprPlan::Unary {
-            operator,
-            expression: Box::new(compile_expr(matched_expr, refs, schema)?),
-        })
-    } else if let ast::Expr::BinaryOp { left, op, right } = expr {
-        let operator = compile_binary_operator(op)?;
-        Ok(ExprPlan::Binary {
-            operator,
-            left: Box::new(compile_expr(left, refs, schema)?),
-            right: Box::new(compile_expr(right, refs, schema)?),
-        })
-    } else if let ast::Expr::IsNull(target) = expr {
-        Ok(ExprPlan::IsNull {
-            expression: Box::new(compile_expr(target, refs, schema)?),
-            negated: false,
-        })
-    } else if let ast::Expr::IsNotNull(target) = expr {
-        Ok(ExprPlan::IsNull {
-            expression: Box::new(compile_expr(target, refs, schema)?),
-            negated: true,
-        })
-    } else if let ast::Expr::Function(function) = expr {
-        compile_aggregate(function, refs, schema)
-    } else {
-        Err(QueryReject::UnsupportedAstNode)
+    let mut stack = crate::try_vec(1, QueryReject::Allocation)?;
+    let mut values = crate::try_vec(1, QueryReject::Allocation)?;
+    stack.push(CompileFrame::Visit(expr));
+    for _ in 0..EXPR_TRAVERSAL_LIMIT {
+        let Some(frame) = stack.pop() else {
+            return values.pop().ok_or(QueryReject::UnsupportedAstNode);
+        };
+        compile_expr_frame(frame, refs, &mut stack, &mut values)?;
     }
+    Err(QueryReject::NestingLimit)
+}
+
+fn compile_expr_frame<'a>(
+    frame: CompileFrame<'a>,
+    refs: &[(String, RelationSchema)],
+    stack: &mut Vec<CompileFrame<'a>>,
+    values: &mut Vec<ExprPlan>,
+) -> Result<(), QueryReject> {
+    match frame {
+        CompileFrame::Visit(expr) => compile_expr_visit(expr, refs, stack, values),
+        CompileFrame::Unary(operator) => {
+            let expression = values.pop().ok_or(QueryReject::UnsupportedAstNode)?;
+            values.push(ExprPlan::Unary {
+                operator,
+                expression: Box::new(expression),
+            });
+            Ok(())
+        }
+        CompileFrame::Binary(operator) => {
+            let right = values.pop().ok_or(QueryReject::UnsupportedAstNode)?;
+            let left = values.pop().ok_or(QueryReject::UnsupportedAstNode)?;
+            values.push(ExprPlan::Binary {
+                operator,
+                left: Box::new(left),
+                right: Box::new(right),
+            });
+            Ok(())
+        }
+        CompileFrame::Null(negated) => {
+            let expression = values.pop().ok_or(QueryReject::UnsupportedAstNode)?;
+            values.push(ExprPlan::IsNull {
+                expression: Box::new(expression),
+                negated,
+            });
+            Ok(())
+        }
+        CompileFrame::Aggregate(function) => {
+            values.push(ExprPlan::Function {
+                function,
+                argument: None,
+            });
+            Ok(())
+        }
+        CompileFrame::AggregateArgument(function) => {
+            let argument = values.pop().ok_or(QueryReject::UnsupportedAstNode)?;
+            values.push(ExprPlan::Function {
+                function,
+                argument: Some(Box::new(argument)),
+            });
+            Ok(())
+        }
+    }
+}
+
+fn push_compile_visit<'a>(stack: &mut Vec<CompileFrame<'a>>, expr: &'a ast::Expr) {
+    stack.push(CompileFrame::Visit(expr));
+}
+
+fn compile_expr_visit<'a>(
+    expr: &'a ast::Expr,
+    refs: &[(String, RelationSchema)],
+    stack: &mut Vec<CompileFrame<'a>>,
+    values: &mut Vec<ExprPlan>,
+) -> Result<(), QueryReject> {
+    match expr {
+        ast::Expr::Identifier(identifier) => {
+            values.push(resolve_column(None, &identifier.value, refs)?);
+        }
+        ast::Expr::CompoundIdentifier(parts) if parts.len() == 2 => {
+            let qualifier = parts.first().map(|part| part.value.as_str());
+            let name = parts.get(1).map_or("", |part| part.value.as_str());
+            values.push(resolve_column(qualifier, name, refs)?);
+        }
+        ast::Expr::Value(ast::ValueWithSpan {
+            value: ast::Value::Placeholder(slot),
+            ..
+        }) => values.push(compile_parameter(slot)?),
+        ast::Expr::Value(value) => values.push(compile_literal(&value.value)?),
+        ast::Expr::Nested(inner) => push_compile_visit(stack, inner),
+        ast::Expr::UnaryOp {
+            op,
+            expr: matched_expr,
+        } => {
+            let operator = compile_unary_operator(op)?;
+            stack.push(CompileFrame::Unary(operator));
+            push_compile_visit(stack, matched_expr);
+        }
+        ast::Expr::BinaryOp { left, op, right } => {
+            let operator = compile_binary_operator(op)?;
+            stack.push(CompileFrame::Binary(operator));
+            push_compile_visit(stack, right);
+            push_compile_visit(stack, left);
+        }
+        ast::Expr::IsNull(target) => {
+            stack.push(CompileFrame::Null(false));
+            push_compile_visit(stack, target);
+        }
+        ast::Expr::IsNotNull(target) => {
+            stack.push(CompileFrame::Null(true));
+            push_compile_visit(stack, target);
+        }
+        ast::Expr::Function(function) => {
+            compile_aggregate(function, stack)?;
+        }
+        _ => return Err(QueryReject::UnsupportedAstNode),
+    }
+    Ok(())
 }
 
 fn resolve_column(
@@ -1375,23 +1481,35 @@ fn resolve_column(
 ) -> Result<ExprPlan, QueryReject> {
     let mut found = None;
     for (source, (alias, relation)) in refs.iter().enumerate() {
-        if qualifier.is_some_and(|item_qualifier| {
-            !alias.eq_ignore_ascii_case(item_qualifier)
-                && !relation.name.eq_ignore_ascii_case(item_qualifier)
-        }) {
+        if !column_source_matches(qualifier, alias, relation) {
             continue;
         }
-        for (column, descriptor) in relation.columns.iter().enumerate() {
-            if !descriptor.name.eq_ignore_ascii_case(name) {
-                continue;
-            }
-            if found.is_some() {
-                return Err(QueryReject::UnknownIdentifier);
-            }
-            found = Some(ExprPlan::Column { source, column });
-        }
+        found = resolve_source_column(found, source, relation, name)?;
     }
     found.ok_or(QueryReject::UnknownIdentifier)
+}
+
+fn column_source_matches(qualifier: Option<&str>, alias: &str, relation: &RelationSchema) -> bool {
+    qualifier.is_none_or(|item_qualifier| {
+        alias.eq_ignore_ascii_case(item_qualifier)
+            || relation.name.eq_ignore_ascii_case(item_qualifier)
+    })
+}
+
+fn resolve_source_column(
+    mut found: Option<ExprPlan>,
+    source: usize,
+    relation: &RelationSchema,
+    name: &str,
+) -> Result<Option<ExprPlan>, QueryReject> {
+    for (column, descriptor) in relation.columns.iter().enumerate() {
+        match (found.is_some(), descriptor.name.eq_ignore_ascii_case(name)) {
+            (true, true) => return Err(QueryReject::UnknownIdentifier),
+            (false, true) => found = Some(ExprPlan::Column { source, column }),
+            _ => {}
+        }
+    }
+    Ok(found)
 }
 
 #[cfg_attr(flux, flux::sig(fn(scalar_type: Option<ScalarType>) -> u8{code: code <= 4}))]
@@ -1466,11 +1584,27 @@ fn compile_literal(value: &ast::Value) -> Result<ExprPlan, QueryReject> {
     Ok(ExprPlan::Literal(scalar))
 }
 
-fn compile_aggregate(
-    function: &ast::Function,
-    refs: &[(String, RelationSchema)],
-    schema: &SnapshotSchema,
-) -> Result<ExprPlan, QueryReject> {
+fn compile_aggregate<'a>(
+    function: &'a ast::Function,
+    stack: &mut Vec<CompileFrame<'a>>,
+) -> Result<(), QueryReject> {
+    let kind = aggregate_kind(function)?;
+    match aggregate_argument(function, kind)? {
+        AggregateArgument::None => stack.push(CompileFrame::Aggregate(kind)),
+        AggregateArgument::Expression(expr) => {
+            stack.push(CompileFrame::AggregateArgument(kind));
+            push_compile_visit(stack, expr);
+        }
+    }
+    Ok(())
+}
+
+enum AggregateArgument<'a> {
+    None,
+    Expression(&'a ast::Expr),
+}
+
+fn aggregate_kind(function: &ast::Function) -> Result<AggregateKind, QueryReject> {
     if function.name.0.len() != 1
         || function.over.is_some()
         || function.filter.is_some()
@@ -1489,10 +1623,14 @@ fn compile_aggregate(
         .ok_or(QueryReject::UnsupportedAstNode)?
         .value
         .to_ascii_lowercase();
-    let Some(kind) = super::decision::authorize_aggregate_function(&name) else {
-        return Err(QueryReject::UnsupportedAstNode);
-    };
-    let argument = match &function.args {
+    super::decision::authorize_aggregate_function(&name).ok_or(QueryReject::UnsupportedAstNode)
+}
+
+fn aggregate_argument(
+    function: &ast::Function,
+    kind: AggregateKind,
+) -> Result<AggregateArgument<'_>, QueryReject> {
+    match &function.args {
         ast::FunctionArguments::List(args)
             if args.clauses.is_empty()
                 && args.duplicate_treatment.is_none()
@@ -1502,22 +1640,18 @@ fn compile_aggregate(
                 Some(ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Wildcard))
                     if kind == AggregateKind::Count =>
                 {
-                    None
+                    Ok(AggregateArgument::None)
                 }
                 Some(ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(expr))) => {
-                    Some(Box::new(compile_expr(expr, refs, schema)?))
+                    Ok(AggregateArgument::Expression(expr))
                 }
-                _ => return Err(QueryReject::UnsupportedAstNode),
+                _ => Err(QueryReject::UnsupportedAstNode),
             }
         }
         ast::FunctionArguments::None
         | ast::FunctionArguments::Subquery(_)
-        | ast::FunctionArguments::List(_) => return Err(QueryReject::UnsupportedAstNode),
-    };
-    Ok(ExprPlan::Function {
-        function: kind,
-        argument,
-    })
+        | ast::FunctionArguments::List(_) => Err(QueryReject::UnsupportedAstNode),
+    }
 }
 
 fn collect_parameter_indices(expr: &ExprPlan) -> BTreeSet<usize> {
@@ -1607,18 +1741,37 @@ fn collect_typed_projection_parameters(
     conflicts: &mut [bool],
 ) {
     for index in collect_parameter_indices(expr) {
-        if !plan.projection.iter().any(|projection| matches!(&projection.expression, ExprPlan::Parameter { index: candidate } if *candidate == index)) { continue; }
-        let inferred = infer_parameter_from_expression(index, plan);
-        if let Some(slot) = types.get_mut(index) {
-            if slot.is_none() {
-                *slot = inferred;
-            } else if inferred.is_some()
-                && *slot != inferred
-                && let Some(conflict) = conflicts.get_mut(index)
-            {
-                *conflict = true;
-            }
-        }
+        update_typed_projection_parameter(index, plan, types, conflicts);
+    }
+}
+
+fn update_typed_projection_parameter(
+    index: usize,
+    plan: &CompiledReadPlan,
+    types: &mut [Option<ScalarType>],
+    conflicts: &mut [bool],
+) {
+    if !plan.projection.iter().any(|projection| {
+        matches!(&projection.expression, ExprPlan::Parameter { index: candidate } if *candidate == index)
+    }) {
+        return;
+    }
+    let inferred = infer_parameter_from_expression(index, plan);
+    let Some(slot) = types.get_mut(index) else {
+        return;
+    };
+    update_inferred_parameter(slot, inferred, conflicts.get_mut(index));
+}
+
+fn update_inferred_parameter(
+    slot: &mut Option<ScalarType>,
+    inferred: Option<ScalarType>,
+    conflict: Option<&mut bool>,
+) {
+    match (slot, inferred, conflict) {
+        (slot, inferred, _) if slot.is_none() => *slot = inferred,
+        (slot, Some(inferred), Some(conflict)) if *slot != Some(inferred) => *conflict = true,
+        _ => {}
     }
 }
 
@@ -1629,24 +1782,9 @@ fn constrain_parameters(
     conflicts: &mut [bool],
 ) {
     match expr {
-        ExprPlan::Unary {
-            operator,
-            expression,
-        } => constrain_expression(
-            expression,
-            Some(operator.operand_type()),
-            plan,
-            types,
-            conflicts,
-        ),
-        ExprPlan::IsNull { expression, .. } => {
-            constrain_expression(expression, None, plan, types, conflicts)
+        ExprPlan::Unary { .. } | ExprPlan::IsNull { .. } | ExprPlan::Binary { .. } => {
+            constrain_expression(expr, None, plan, types, conflicts);
         }
-        ExprPlan::Binary {
-            operator,
-            left,
-            right,
-        } => constrain_binary(*operator, (left, right), plan, types, conflicts),
         ExprPlan::Function {
             function: AggregateKind::Sum,
             argument: Some(argument),
@@ -1663,49 +1801,67 @@ fn infer_plan_type(
     plan: &CompiledReadPlan,
     parameters: &[ScalarType],
 ) -> Result<ScalarType, QueryReject> {
-    match expr {
-        ExprPlan::Column { source, column } => plan
-            .sources
-            .get(*source)
-            .and_then(|item_source| {
-                plan.source_schema
-                    .iter()
-                    .find(|relation| relation.name.eq_ignore_ascii_case(&item_source.relation))
-            })
-            .and_then(|relation| relation.columns.get(*column))
-            .map(|item_column| item_column.scalar_type)
-            .ok_or(QueryReject::UnknownIdentifier),
-        ExprPlan::Literal(value) => value.scalar_type().ok_or(QueryReject::UnsupportedAstNode),
-        ExprPlan::Parameter { index } => parameters
-            .get(*index)
-            .copied()
-            .ok_or(QueryReject::ParameterIndex),
-        ExprPlan::Unary {
-            operator: UnaryKind::Not,
-            ..
+    let mut current = expr;
+    for _ in 0..EXPR_TRAVERSAL_LIMIT {
+        match current {
+            ExprPlan::Column { source, column } => {
+                return plan_column_type(plan, *source, *column);
+            }
+            ExprPlan::Literal(value) => {
+                return value.scalar_type().ok_or(QueryReject::UnsupportedAstNode);
+            }
+            ExprPlan::Parameter { index } => {
+                return parameters
+                    .get(*index)
+                    .copied()
+                    .ok_or(QueryReject::ParameterIndex);
+            }
+            ExprPlan::Unary {
+                operator: UnaryKind::Not,
+                ..
+            }
+            | ExprPlan::IsNull { .. } => return Ok(ScalarType::Boolean),
+            ExprPlan::Unary { expression, .. } => current = expression,
+            ExprPlan::Binary { operator, .. } => return Ok(operator.result_type()),
+            ExprPlan::Function {
+                function: AggregateKind::Count | AggregateKind::Sum,
+                ..
+            } => return Ok(ScalarType::Integer),
+            ExprPlan::Function {
+                argument: Some(argument),
+                ..
+            } => current = argument,
+            ExprPlan::Function { argument: None, .. } => {
+                return Err(QueryReject::UnsupportedAstNode);
+            }
         }
-        | ExprPlan::IsNull { .. } => Ok(ScalarType::Boolean),
-        ExprPlan::Unary { expression, .. } => infer_plan_type(expression, plan, parameters),
-        ExprPlan::Binary { operator, .. } => Ok(operator.result_type()),
-        ExprPlan::Function {
-            function: AggregateKind::Count | AggregateKind::Sum,
-            ..
-        } => Ok(ScalarType::Integer),
-        ExprPlan::Function {
-            argument: Some(argument),
-            ..
-        } => infer_plan_type(argument, plan, parameters),
-        ExprPlan::Function { argument: None, .. } => Err(QueryReject::UnsupportedAstNode),
     }
+    Err(QueryReject::NestingLimit)
 }
 
-fn constrain_binary(
-    operator: BinaryKind,
-    (left, right): (&ExprPlan, &ExprPlan),
+fn plan_column_type(
     plan: &CompiledReadPlan,
-    types: &mut [Option<ScalarType>],
-    conflicts: &mut [bool],
-) {
+    source: usize,
+    column: usize,
+) -> Result<ScalarType, QueryReject> {
+    plan.sources
+        .get(source)
+        .and_then(|item_source| {
+            plan.source_schema
+                .iter()
+                .find(|relation| relation.name.eq_ignore_ascii_case(&item_source.relation))
+        })
+        .and_then(|relation| relation.columns.get(column))
+        .map(|item_column| item_column.scalar_type)
+        .ok_or(QueryReject::UnknownIdentifier)
+}
+
+fn binary_constraint(
+    operator: BinaryKind,
+    left: &ExprPlan,
+    right: &ExprPlan,
+    plan: &CompiledReadPlan,
+) -> Option<ScalarType> {
     let left_type = known_type(left, plan);
     let right_type = known_type(right, plan);
     if operator.is_comparison()
@@ -1713,13 +1869,9 @@ fn constrain_binary(
         && right_type.is_some()
         && left_type != right_type
     {
-        constrain_expression(left, None, plan, types, conflicts);
-        constrain_expression(right, None, plan, types, conflicts);
-        return;
+        return None;
     }
-    let expected = operator.operand_type().or(right_type).or(left_type);
-    constrain_expression(left, expected, plan, types, conflicts);
-    constrain_expression(right, expected, plan, types, conflicts);
+    operator.operand_type().or(right_type).or(left_type)
 }
 
 fn constrain_expression(
@@ -1729,33 +1881,35 @@ fn constrain_expression(
     types: &mut [Option<ScalarType>],
     conflicts: &mut [bool],
 ) {
-    match expr {
-        ExprPlan::Parameter { index } => {
-            constrain_parameter(*index, expected, types, conflicts);
+    let mut stack = vec![(expr, expected)];
+    for _ in 0..EXPR_TRAVERSAL_LIMIT {
+        let Some((current, current_expected)) = stack.pop() else {
+            break;
+        };
+        match current {
+            ExprPlan::Parameter { index } => {
+                constrain_parameter(*index, current_expected, types, conflicts);
+            }
+            ExprPlan::Unary {
+                operator,
+                expression,
+            } => stack.push((expression, Some(operator.operand_type()))),
+            ExprPlan::Binary {
+                operator,
+                left,
+                right,
+            } => {
+                let binary_expected = binary_constraint(*operator, left, right, plan);
+                stack.push((right, binary_expected));
+                stack.push((left, binary_expected));
+            }
+            ExprPlan::IsNull { expression, .. } => stack.push((expression, None)),
+            ExprPlan::Function {
+                argument: Some(argument),
+                ..
+            } => stack.push((argument, current_expected)),
+            ExprPlan::Column { .. } | ExprPlan::Literal(_) | ExprPlan::Function { .. } => {}
         }
-        ExprPlan::Unary {
-            operator,
-            expression,
-        } => constrain_expression(
-            expression,
-            Some(operator.operand_type()),
-            plan,
-            types,
-            conflicts,
-        ),
-        ExprPlan::Binary {
-            operator,
-            left,
-            right,
-        } => constrain_binary(*operator, (left, right), plan, types, conflicts),
-        ExprPlan::IsNull { expression, .. } => {
-            constrain_expression(expression, None, plan, types, conflicts)
-        }
-        ExprPlan::Function {
-            argument: Some(argument),
-            ..
-        } => constrain_expression(argument, expected, plan, types, conflicts),
-        ExprPlan::Column { .. } | ExprPlan::Literal(_) | ExprPlan::Function { .. } => {}
     }
 }
 
@@ -1765,14 +1919,14 @@ fn constrain_parameter(
     types: &mut [Option<ScalarType>],
     conflicts: &mut [bool],
 ) {
-    if let (Some(slot), Some(conflict), Some(present_expected)) =
-        (types.get_mut(index), conflicts.get_mut(index), expected)
-    {
-        if slot.is_none() {
+    match (types.get_mut(index), conflicts.get_mut(index), expected) {
+        (Some(slot), _, Some(present_expected)) if slot.is_none() => {
             *slot = Some(present_expected);
-        } else if *slot != Some(present_expected) {
+        }
+        (Some(slot), Some(conflict), Some(present_expected)) if *slot != Some(present_expected) => {
             *conflict = true;
         }
+        _ => {}
     }
 }
 
@@ -1830,24 +1984,7 @@ fn template_fingerprint(
         hash.update(dependency.relation.as_bytes());
         hash.update(dependency.columns.len().to_le_bytes());
         for column in &dependency.columns {
-            hash.update(column.len().to_le_bytes());
-            hash.update(column.as_bytes());
-            if let Some(descriptor) = plan
-                .source_schema
-                .iter()
-                .find(|relation| relation.name.eq_ignore_ascii_case(&dependency.relation))
-                .and_then(|relation| {
-                    relation
-                        .columns
-                        .iter()
-                        .find(|value| value.name.eq_ignore_ascii_case(column))
-                })
-            {
-                hash.update([
-                    scalar_type_code(Some(descriptor.scalar_type)),
-                    u8::from(descriptor.nullable),
-                ]);
-            }
+            hash_dependency_column(&mut hash, plan, dependency, column);
         }
     }
     hash.update(plan.output_schema.len().to_le_bytes());
@@ -1860,6 +1997,32 @@ fn template_fingerprint(
         ]);
     }
     hash.finalize().into()
+}
+
+fn hash_dependency_column(
+    hash: &mut sha2::Sha256,
+    plan: &CompiledReadPlan,
+    dependency: &PlanDependency,
+    column: &str,
+) {
+    hash.update(column.len().to_le_bytes());
+    hash.update(column.as_bytes());
+    if let Some(descriptor) = plan
+        .source_schema
+        .iter()
+        .find(|relation| relation.name.eq_ignore_ascii_case(&dependency.relation))
+        .and_then(|relation| {
+            relation
+                .columns
+                .iter()
+                .find(|value| value.name.eq_ignore_ascii_case(column))
+        })
+    {
+        hash.update([
+            scalar_type_code(Some(descriptor.scalar_type)),
+            u8::from(descriptor.nullable),
+        ]);
+    }
 }
 
 fn bound_fingerprint(template: &[u8; 32], values: &[Scalar]) -> [u8; 32] {
@@ -1932,29 +2095,39 @@ fn infer_type(
     expr: &ExprPlan,
     refs: &[(String, RelationSchema)],
 ) -> Result<ScalarType, QueryReject> {
-    match expr {
-        ExprPlan::Column { source, column } => refs
-            .get(*source)
-            .and_then(|(_, relation)| relation.columns.get(*column))
-            .map(|item_column| item_column.scalar_type)
-            .ok_or(QueryReject::UnknownIdentifier),
-        ExprPlan::Literal(value) => value.scalar_type().ok_or(QueryReject::UnsupportedAstNode),
-        ExprPlan::Parameter { .. } => Err(QueryReject::UnconstrainedParameter),
-        ExprPlan::Unary {
-            operator: UnaryKind::Not,
-            ..
+    let mut current = expr;
+    for _ in 0..EXPR_TRAVERSAL_LIMIT {
+        match current {
+            ExprPlan::Column { source, column } => {
+                return refs
+                    .get(*source)
+                    .and_then(|(_, relation)| relation.columns.get(*column))
+                    .map(|item_column| item_column.scalar_type)
+                    .ok_or(QueryReject::UnknownIdentifier);
+            }
+            ExprPlan::Literal(value) => {
+                return value.scalar_type().ok_or(QueryReject::UnsupportedAstNode);
+            }
+            ExprPlan::Parameter { .. } => return Err(QueryReject::UnconstrainedParameter),
+            ExprPlan::Unary {
+                operator: UnaryKind::Not,
+                ..
+            }
+            | ExprPlan::IsNull { .. } => return Ok(ScalarType::Boolean),
+            ExprPlan::Unary { expression, .. } => current = expression,
+            ExprPlan::Binary { operator, .. } => return Ok(operator.result_type()),
+            ExprPlan::Function {
+                function: AggregateKind::Count,
+                ..
+            } => return Ok(ScalarType::Integer),
+            ExprPlan::Function {
+                argument: Some(argument),
+                ..
+            } => current = argument,
+            ExprPlan::Function { argument: None, .. } => {
+                return Err(QueryReject::UnsupportedAstNode);
+            }
         }
-        | ExprPlan::IsNull { .. } => Ok(ScalarType::Boolean),
-        ExprPlan::Unary { expression, .. } => infer_type(expression, refs),
-        ExprPlan::Binary { operator, .. } => Ok(operator.result_type()),
-        ExprPlan::Function {
-            function: AggregateKind::Count,
-            ..
-        } => Ok(ScalarType::Integer),
-        ExprPlan::Function {
-            argument: Some(argument),
-            ..
-        } => infer_type(argument, refs),
-        ExprPlan::Function { argument: None, .. } => Err(QueryReject::UnsupportedAstNode),
     }
+    Err(QueryReject::NestingLimit)
 }

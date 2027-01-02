@@ -3,39 +3,58 @@ use super::{Json, TestResult};
 pub(super) fn decode_rpc_body(body: &[u8]) -> TestResult<serde_json::Map<String, Json>> {
     let mut decoder = minicbor::Decoder::new(body);
     let mut fields = serde_json::Map::new();
-    if let Some(count) = decoder.map()? {
-        for _ in 0..count {
-            decode_rpc_field(&mut decoder, &mut fields)?;
-        }
-    } else {
-        loop {
-            if decoder.datatype()? == minicbor::data::Type::Break {
-                decoder.skip()?;
-                break;
+    match decoder.map()? {
+        Some(count) => {
+            for _ in 0..count {
+                decode_rpc_field(&mut decoder, &mut fields)?;
             }
-            decode_rpc_field(&mut decoder, &mut fields)?;
         }
+        None => decode_indefinite_fields(&mut decoder, &mut fields)?,
     }
     Ok(fields)
 }
 
+fn decode_indefinite_fields(
+    decoder: &mut minicbor::Decoder<'_>,
+    fields: &mut serde_json::Map<String, Json>,
+) -> TestResult<()> {
+    let budget = decoder.input().len();
+    for _ in 0..=budget {
+        if decoder.datatype()? == minicbor::data::Type::Break {
+            decoder.skip()?;
+            return Ok(());
+        }
+        decode_rpc_field(decoder, fields)?;
+    }
+    Err("unterminated indefinite-length native RPC input map".into())
+}
+
 fn decode_string_array(decoder: &mut minicbor::Decoder<'_>) -> TestResult<Json> {
-    use minicbor::data::Type;
     let mut items = Vec::new();
-    if let Some(count) = decoder.array()? {
-        for _ in 0..count {
-            items.push(decode_string_item(decoder)?);
-        }
-    } else {
-        loop {
-            if decoder.datatype()? == Type::Break {
-                decoder.skip()?;
-                break;
+    match decoder.array()? {
+        Some(count) => {
+            for _ in 0..count {
+                items.push(decode_string_item(decoder)?);
             }
-            items.push(decode_string_item(decoder)?);
         }
+        None => decode_indefinite_strings(decoder, &mut items)?,
     }
     Ok(Json::Array(items))
+}
+
+fn decode_indefinite_strings(
+    decoder: &mut minicbor::Decoder<'_>,
+    items: &mut Vec<Json>,
+) -> TestResult<()> {
+    let budget = decoder.input().len();
+    for _ in 0..=budget {
+        if decoder.datatype()? == minicbor::data::Type::Break {
+            decoder.skip()?;
+            return Ok(());
+        }
+        items.push(decode_string_item(decoder)?);
+    }
+    Err("unterminated indefinite-length string array in RPC fixture input".into())
 }
 
 fn decode_string_item(decoder: &mut minicbor::Decoder<'_>) -> TestResult<Json> {

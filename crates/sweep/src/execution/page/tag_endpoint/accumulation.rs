@@ -51,12 +51,19 @@ impl Accumulation {
                 "tag page owner differs from trusted parent",
             ));
         }
-        let missing = self.missing || page.coverage() != TagCoverage::Complete;
-        let tags = page.tags().iter().try_fold(self.tags, merge_tag)?;
+        let incomplete = page.coverage() != TagCoverage::Complete;
+        let Accumulation {
+            owner,
+            mut tags,
+            missing: prior_missing,
+        } = self;
+        for pair in page.tags() {
+            merge_tag(&mut tags, pair)?;
+        }
         Ok(Self {
-            owner: self.owner,
+            owner,
             tags,
-            missing,
+            missing: prior_missing || incomplete,
         })
     }
 
@@ -127,7 +134,7 @@ fn sorted_tags(pending: MapRef<'_>) -> Result<Vec<Tag>, SweepError> {
     Ok(tags)
 }
 
-fn merge_tag(mut tags: Vec<Tag>, pair: &Tag) -> Result<Vec<Tag>, SweepError> {
+fn merge_tag(tags: &mut Vec<Tag>, pair: &Tag) -> Result<(), SweepError> {
     match tags.binary_search_by(|known| known.key().cmp(pair.key())) {
         Ok(index) if tags.get(index) == Some(pair) => {}
         Ok(_) => {
@@ -143,7 +150,7 @@ fn merge_tag(mut tags: Vec<Tag>, pair: &Tag) -> Result<Vec<Tag>, SweepError> {
             tags.insert(index, pair.clone());
         }
     }
-    Ok(tags)
+    Ok(())
 }
 
 fn pending_tags(pending: MapRef<'_>) -> Result<Vec<Tag>, SweepError> {
@@ -155,14 +162,14 @@ fn pending_tags(pending: MapRef<'_>) -> Result<Vec<Tag>, SweepError> {
             "tag checkpoint exceeds resource bound",
         ));
     }
-    pairs.iter()?.map(|pair| pending_tag(pair?)).collect()
+    pairs.try_iter()?.map(|pair| pending_tag(&pair?)).collect()
 }
 
-fn pending_tag(pair: ValueRef<'_>) -> Result<Tag, SweepError> {
-    let ValueRef::List(list_pair) = pair else {
+fn pending_tag(pair: &ValueRef<'_>) -> Result<Tag, SweepError> {
+    let ValueRef::List(list_pair) = *pair else {
         return Err(SweepError::Operation("tag checkpoint pair is not a list"));
     };
-    let mut values = list_pair.iter()?;
+    let mut values = list_pair.try_iter()?;
     match (
         values.next().transpose()?,
         values.next().transpose()?,

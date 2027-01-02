@@ -30,7 +30,7 @@ impl<'a> Model<'a> {
             stack: Vec::new(),
             supplied,
         };
-        push_frame(self, root, String::new(), 0, &mut traversal)?;
+        push_frame(self, &root, String::new(), 0, &mut traversal)?;
         walk_required(self, &mut traversal)?;
         Ok(traversal.paths)
     }
@@ -40,31 +40,29 @@ fn walk_required<'a>(
     model: &Model<'a>,
     traversal: &mut Traversal<'a, '_>,
 ) -> Result<(), &'static str> {
-    while !traversal.stack.is_empty() {
-        advance(model, traversal)?;
+    while let Some(frame) = traversal.stack.pop() {
+        drain_frame(model, frame, traversal)?;
     }
     Ok(())
 }
 
-fn advance<'a>(model: &Model<'a>, traversal: &mut Traversal<'a, '_>) -> Result<(), &'static str> {
-    let next = traversal.stack.last_mut().and_then(|frame| {
-        frame
-            .members
-            .next()
-            .map(|(name, member)| (name, member, frame.prefix.clone(), frame.depth))
-    });
-    let Some((name, member, prefix, depth)) = next else {
-        if let Some(frame) = traversal.stack.pop() {
-            traversal.active.remove(frame.id);
-        }
+fn drain_frame<'a>(
+    model: &Model<'a>,
+    mut frame: Frame<'a>,
+    traversal: &mut Traversal<'a, '_>,
+) -> Result<(), &'static str> {
+    let Some((name, member)) = frame.members.next() else {
+        traversal.active.remove(frame.id);
         return Ok(());
     };
-    visit_member(model, name, member, prefix, depth, traversal)
+    let prefix = frame.prefix.clone();
+    let depth = frame.depth;
+    traversal.stack.push(frame);
+    visit_member(model, (name, member), prefix, depth, traversal)
 }
 fn visit_member<'a>(
     model: &Model<'a>,
-    name: &str,
-    member: &'a Value,
+    (name, member): (&str, &'a Value),
     prefix: String,
     depth: usize,
     traversal: &mut Traversal<'a, '_>,
@@ -79,7 +77,7 @@ fn visit_member<'a>(
         let child_depth = depth
             .checked_add(1)
             .ok_or("required input depth overflow")?;
-        push_frame(model, shape, path, child_depth, traversal)?;
+        push_frame(model, &shape, path, child_depth, traversal)?;
     }
     Ok(())
 }
@@ -99,7 +97,7 @@ fn member_shape<'a>(model: &Model<'a>, member: &'a Value) -> Result<ShapeRef<'a>
 
 fn push_frame<'a>(
     model: &Model<'a>,
-    shape: ShapeRef<'a>,
+    shape: &ShapeRef<'a>,
     prefix: String,
     depth: usize,
     traversal: &mut Traversal<'a, '_>,
@@ -107,7 +105,7 @@ fn push_frame<'a>(
     if depth > 32 || !traversal.active.insert(shape.id) {
         return Ok(());
     }
-    push_resolved_frame(model, &shape, prefix, depth, traversal)
+    push_resolved_frame(model, shape, prefix, depth, traversal)
 }
 
 fn push_resolved_frame<'a>(

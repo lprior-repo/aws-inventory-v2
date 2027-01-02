@@ -96,7 +96,7 @@ fn image_references<'a>(
     let ValueRef::List(mappings) = field(map, fields.mappings).ok_or(())? else {
         return Err(());
     };
-    for mapping in mappings.iter().map_err(|_| ())? {
+    for mapping in mappings.try_iter().map_err(|_| ())? {
         let ValueRef::Map(map_mapping) = mapping.map_err(|_| ())? else {
             return Err(());
         };

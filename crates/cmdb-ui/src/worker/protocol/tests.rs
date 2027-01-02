@@ -6,8 +6,10 @@
 use super::*;
 use crate::data::{Counts, Estate, Graph};
 
+type BoxError = Box<dyn std::error::Error>;
+
 #[test]
-fn portable_rejection_discards_a_previously_queued_successful_estate() -> Result<(), String> {
+fn portable_rejection_discards_a_previously_queued_successful_estate() -> Result<(), BoxError> {
     let revisions = Revisions::default();
     let revision = revisions.refresh()?;
     let events = current_events(
@@ -54,7 +56,7 @@ fn portable_rejection_discards_a_previously_queued_successful_estate() -> Result
 }
 
 #[test]
-fn portable_rejection_is_absorbing_for_later_page_success() -> Result<(), String> {
+fn portable_rejection_is_absorbing_for_later_page_success() -> Result<(), BoxError> {
     let revisions = Revisions::default();
     let revision = revisions.refresh()?;
     let events = current_events(
@@ -111,7 +113,7 @@ fn portable_rejection_is_absorbing_for_later_page_success() -> Result<(), String
 
 #[test]
 fn given_new_page_and_newer_selection_when_draining_then_access_status_uses_graph_fence_without_resurrecting_old_graph()
--> Result<(), String> {
+-> Result<(), BoxError> {
     let revisions = Revisions::default();
     let page = revisions.refresh()?;
     let selection = revisions.expand()?;
@@ -189,7 +191,7 @@ fn given_harness_graph_when_draining_then_current_graph_payload_is_preserved() {
 }
 
 #[test]
-fn returning_to_the_same_filter_does_not_append_the_old_revision() -> Result<(), String> {
+fn returning_to_the_same_filter_does_not_append_the_old_revision() -> Result<(), BoxError> {
     let revisions = Revisions::default();
     let old = revisions.refresh()?;
     revisions.refresh()?;
@@ -220,7 +222,7 @@ fn returning_to_the_same_filter_does_not_append_the_old_revision() -> Result<(),
 
 #[test]
 fn given_refresh_and_plain_expansion_when_explorer_load_in_flight_then_its_revision_stays_current()
--> Result<(), String> {
+-> Result<(), BoxError> {
     let revisions = Revisions::default();
     let explore = revisions.explore()?;
     let _refresh = revisions.refresh()?;
@@ -230,7 +232,8 @@ fn given_refresh_and_plain_expansion_when_explorer_load_in_flight_then_its_revis
 }
 
 #[test]
-fn given_second_explorer_load_when_first_answers_then_first_is_superseded() -> Result<(), String> {
+fn given_second_explorer_load_when_first_answers_then_first_is_superseded() -> Result<(), BoxError>
+{
     let revisions = Revisions::default();
     let first = revisions.explore()?;
     let second = revisions.explore()?;
@@ -241,7 +244,7 @@ fn given_second_explorer_load_when_first_answers_then_first_is_superseded() -> R
 
 #[tokio::test]
 async fn new_refresh_interrupts_initial_work_without_waiting_for_an_io_timeout()
--> Result<(), String> {
+-> Result<(), BoxError> {
     let revisions = Revisions::default();
     let initial = revisions.while_current(Scope::Page, 0, std::future::pending::<()>());
     let refresh = async {
@@ -259,14 +262,15 @@ async fn new_refresh_interrupts_initial_work_without_waiting_for_an_io_timeout()
 }
 
 #[tokio::test]
-async fn new_selection_interrupts_the_old_graph_but_keeps_the_page_loading() -> Result<(), String> {
+async fn new_selection_interrupts_the_old_graph_but_keeps_the_page_loading() -> Result<(), BoxError>
+{
     let revisions = Revisions::default();
     let page = revisions.refresh()?;
     let graph = revisions.while_current(Scope::Graph, page, std::future::pending::<()>());
     let load = revisions.while_current(Scope::Page, page, async {
         let selected = revisions.expand()?;
         tokio::task::yield_now().await;
-        Ok::<_, String>(selected)
+        Ok::<_, BoxError>(selected)
     });
     let (prior, current) = tokio::time::timeout(std::time::Duration::from_secs(1), async {
         tokio::join!(graph, load)
@@ -314,7 +318,7 @@ fn shared_estate() -> Output {
 }
 
 #[test]
-fn failed_refresh_discards_surrounding_estate_and_page_results() -> Result<(), String> {
+fn failed_refresh_discards_surrounding_estate_and_page_results() -> Result<(), BoxError> {
     let revisions = Revisions::default();
     let old = revisions.refresh()?;
     let current = revisions.refresh()?;
@@ -342,7 +346,7 @@ fn failed_refresh_discards_surrounding_estate_and_page_results() -> Result<(), S
 }
 
 #[test]
-fn an_obsolete_failure_does_not_erase_the_estate_of_a_successful_filter() -> Result<(), String> {
+fn an_obsolete_failure_does_not_erase_the_estate_of_a_successful_filter() -> Result<(), BoxError> {
     let revisions = Revisions::default();
     let old = revisions.refresh()?;
     let current = revisions.refresh()?;
@@ -389,7 +393,7 @@ fn paired(events: &[WorkerEvent], expected: &str) -> bool {
 }
 
 #[test]
-fn a_class_switch_waits_for_its_page_and_replaces_the_old_queued_estate() -> Result<(), String> {
+fn a_class_switch_waits_for_its_page_and_replaces_the_old_queued_estate() -> Result<(), BoxError> {
     let revisions = Revisions::default();
     let deployed = revisions.refresh()?;
     let filtered = revisions.refresh()?;
@@ -412,7 +416,7 @@ fn a_class_switch_waits_for_its_page_and_replaces_the_old_queued_estate() -> Res
 }
 
 #[test]
-fn superseded_filter_or_cancelled_class_change_reuses_committed_estate_once() -> Result<(), String>
+fn superseded_filter_or_cancelled_class_change_reuses_committed_estate_once() -> Result<(), BoxError>
 {
     for switch_back in [false, true] {
         let revisions = Revisions::default();
@@ -431,7 +435,7 @@ fn superseded_filter_or_cancelled_class_change_reuses_committed_estate_once() ->
 }
 
 #[test]
-fn a_failed_or_rejected_refresh_purges_pending_estate_across_drains() -> Result<(), String> {
+fn a_failed_or_rejected_refresh_purges_pending_estate_across_drains() -> Result<(), BoxError> {
     for portable in [false, true] {
         let revisions = Revisions::default();
         let first = revisions.refresh()?;

@@ -240,25 +240,29 @@ impl<'a> CanonicalGraph<'a> {
 }
 
 fn check_limits(nodes: usize, edges: usize, evidence: usize) -> Result<(), GraphError> {
-    if !decision::bounds_admitted(nodes, edges, evidence) {
-        return Err(if nodes > MAX_GRAPH_NODES {
-            GraphError::NodeLimitExceeded {
-                actual: nodes,
-                limit: MAX_GRAPH_NODES,
-            }
-        } else if edges > MAX_GRAPH_EDGES {
-            GraphError::EdgeLimitExceeded {
-                actual: edges,
-                limit: MAX_GRAPH_EDGES,
-            }
-        } else {
-            GraphError::EvidenceLimitExceeded {
-                actual: evidence,
-                limit: MAX_GRAPH_EVIDENCE,
-            }
-        });
+    if decision::bounds_admitted(nodes, edges, evidence) {
+        return Ok(());
     }
-    Ok(())
+    Err(limit_error(nodes, edges, evidence))
+}
+
+fn limit_error(nodes: usize, edges: usize, evidence: usize) -> GraphError {
+    if nodes > MAX_GRAPH_NODES {
+        return GraphError::NodeLimitExceeded {
+            actual: nodes,
+            limit: MAX_GRAPH_NODES,
+        };
+    }
+    if edges > MAX_GRAPH_EDGES {
+        return GraphError::EdgeLimitExceeded {
+            actual: edges,
+            limit: MAX_GRAPH_EDGES,
+        };
+    }
+    GraphError::EvidenceLimitExceeded {
+        actual: evidence,
+        limit: MAX_GRAPH_EVIDENCE,
+    }
 }
 
 fn reserve_refs<'a, T>(capacity: usize) -> Result<Vec<&'a T>, GraphError> {

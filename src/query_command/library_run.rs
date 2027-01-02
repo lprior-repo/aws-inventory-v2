@@ -1,7 +1,8 @@
 use super::decision::{self, Reason};
 use inventory_assessment::query::{
     library::{
-        InventoryLibrary, LibraryRunError, Question, inventory_snapshot_schema,
+        InventoryLibrary, InventoryRunOptions, LibraryRunError, Question,
+        inventory_snapshot_schema,
         projection::{CapturedInventory, CapturedProjection, ProjectionError, Subject},
     },
     q03::{self, ColumnSchema, EvalRow, QueryBudget, QueryOutcome, QueryProvenance},
@@ -96,10 +97,12 @@ pub(crate) async fn run_library(
             subject,
             question,
             &bound_projection,
-            account.map(AccountId::as_str),
-            region.map(Region::as_str),
-            budget,
-            cancel,
+            &InventoryRunOptions::new(
+                account.map(AccountId::as_str),
+                region.map(Region::as_str),
+                budget,
+                cancel,
+            ),
         )
         .await
         .map_err(|error| match error {

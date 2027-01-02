@@ -20,7 +20,10 @@ mod resolved_endpoints;
 pub(crate) mod routing;
 mod scheduler;
 mod shared;
-pub use shared::{AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig, SweepTarget};
+pub use shared::{
+    AccountSweepSummary, ResumeMode, SharedSweep, SharedSweepConfig, SharedSweepInput,
+    SharedSweepQuota, SweepTarget,
+};
 #[cfg(test)]
 pub(crate) mod test_catalog;
 #[cfg(test)]

@@ -16,29 +16,7 @@ pub(super) fn field(
 ) -> Result<(CatalogKey, Value), CompileError> {
     let mut fields = BTreeMap::new();
     if let Some(length) = traits.get(LENGTH) {
-        let object = length.as_object().ok_or_else(|| invalid(LENGTH))?;
-        if object
-            .keys()
-            .any(|key| !matches!(key.as_str(), "min" | "max" | "unit"))
-        {
-            return Err(invalid(LENGTH));
-        }
-        let counted = match object.get("unit").map(Json::as_str) {
-            None => true,
-            Some(Some("bytes")) => false,
-            Some(_) => return Err(invalid(LENGTH)),
-        };
-        let min = bound(length, "min")?;
-        let max = bound(length, "max")?;
-        if matches!((min, max), (Some(present_min), Some(present_max)) if present_min > present_max)
-        {
-            return Err(invalid(LENGTH));
-        }
-        for (id, value) in [(1, min), (2, max)] {
-            if let Some(present_value) = value.filter(|_| counted) {
-                fields.insert(Key::Field(FieldId::new(id)?), Value::Int(present_value));
-            }
-        }
+        length_fields(length, &mut fields)?;
     }
     if let Some(pattern) = traits.get(PATTERN) {
         let inner_pattern = pattern
@@ -63,6 +41,32 @@ pub(super) fn field(
     ))
 }
 
+fn length_fields(length: &Json, fields: &mut BTreeMap<Key, Value>) -> Result<(), CompileError> {
+    let object = length.as_object().ok_or_else(|| invalid(LENGTH))?;
+    if object
+        .keys()
+        .any(|key| !matches!(key.as_str(), "min" | "max" | "unit"))
+    {
+        return Err(invalid(LENGTH));
+    }
+    let counted = match object.get("unit").map(Json::as_str) {
+        None => true,
+        Some(Some("bytes")) => false,
+        Some(_) => return Err(invalid(LENGTH)),
+    };
+    let min = bound(length, "min")?;
+    let max = bound(length, "max")?;
+    if matches!((min, max), (Some(present_min), Some(present_max)) if present_min > present_max) {
+        return Err(invalid(LENGTH));
+    }
+    for (id, value) in [(1, min), (2, max)] {
+        if let Some(present_value) = value.filter(|_| counted) {
+            fields.insert(Key::Field(FieldId::new(id)?), Value::Int(present_value));
+        }
+    }
+    Ok(())
+}
+
 fn integer_range(
     range: Option<&Json>,
     fields: &mut BTreeMap<Key, Value>,
@@ -71,29 +75,46 @@ fn integer_range(
         return Ok(());
     };
     let resolved_range = present_range.as_object().ok_or_else(|| invalid(RANGE))?;
-    let mut min = None;
-    let mut max = None;
+    let mut bounds = RangeBounds::default();
     for (name, id) in [("min", 4), ("max", 5)] {
-        let Some(bound) = resolved_range.get(name) else {
-            continue;
-        };
-        if let Some(value) = bound.as_i64() {
-            fields.insert(Key::Field(FieldId::new(id)?), Value::Int(value));
-            if name == "min" {
-                min = Some(value);
-            } else {
-                max = Some(value);
-            }
-        } else if bound.is_number() {
-            fields.insert(Key::Field(FieldId::new(6)?), Value::Bool(true));
-        } else {
-            return Err(invalid(RANGE));
+        if let Some(bound) = resolved_range.get(name) {
+            record_range_bound(name, id, bound, fields, &mut bounds)?;
         }
     }
-    if matches!((min, max), (Some(present_min), Some(present_max)) if present_min > present_max) {
+    if matches!((bounds.min, bounds.max), (Some(present_min), Some(present_max)) if present_min > present_max)
+    {
         return Err(invalid(RANGE));
     }
     Ok(())
+}
+
+#[derive(Default)]
+struct RangeBounds {
+    min: Option<i64>,
+    max: Option<i64>,
+}
+
+fn record_range_bound(
+    name: &str,
+    id: u32,
+    bound: &Json,
+    fields: &mut BTreeMap<Key, Value>,
+    bounds: &mut RangeBounds,
+) -> Result<(), CompileError> {
+    if let Some(value) = bound.as_i64() {
+        fields.insert(Key::Field(FieldId::new(id)?), Value::Int(value));
+        if name == "min" {
+            bounds.min = Some(value);
+        } else {
+            bounds.max = Some(value);
+        }
+        return Ok(());
+    }
+    if bound.is_number() {
+        fields.insert(Key::Field(FieldId::new(6)?), Value::Bool(true));
+        return Ok(());
+    }
+    Err(invalid(RANGE))
 }
 
 fn bound(length: &Json, key: &str) -> Result<Option<i64>, CompileError> {

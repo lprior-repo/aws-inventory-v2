@@ -47,9 +47,11 @@ fn missing_deployed_digest_blocks_pricing_then_same_subject_recovers_through_con
                 &view,
                 &rejected,
                 &rejected_recs[0],
-                None,
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: None,
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             )
             .expect("missing identity cannot create savings input")
             .is_none()
@@ -110,9 +112,11 @@ fn mismatched_deployed_digest_is_rejected_then_same_subject_recovers() {
                 &view,
                 &rejected,
                 &rejected_recs[0],
-                None,
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: None,
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             )
             .expect("mismatched identity cannot create savings input")
             .is_none()
@@ -219,35 +223,42 @@ fn valid_then_rejected_then_recovered_publishes_no_stale_result() {
             assert!(rejected.publication().is_empty());
             assert_eq!(rejected.priced_total_monthly_savings(), 0);
             let rejected_recs = current_recommendations(&view, &rejected);
-            if let Some(present_reason) = reason {
-                assert_eq!(
-                    rejected.items()[0].classification,
-                    Classification::NotAssessed(present_reason)
-                );
-                assert_eq!(rejected_recs.len(), 1);
-                assert_eq!(
-                    rejected_recs[0].outcome,
-                    SavingsOutcome::NotPriced { reason: present_reason }
-                );
-                assert!(
-                    savings_input(
-                        &view,
-                        &rejected,
-                        &rejected_recs[0],
-                        None,
-                        "USD",
-                        BillingPeriod::Monthly,
-                    )
-                    .expect("explicit unpriced reason is not a CSV savings row")
-                    .is_none()
-                );
-            } else {
+            let Some(present_reason) = reason else {
                 assert_eq!(
                     rejected.items()[0].classification,
                     Classification::NotEligible
                 );
                 assert!(rejected_recs.is_empty());
-            }
+                let recovered = assess_dynamodb(&view, &request(vec![valid_input.clone()], rates));
+                assert_eq!(recovered, valid);
+                assert_eq!(current_recommendations(&view, &recovered), valid_recs);
+                continue;
+            };
+            assert_eq!(
+                rejected.items()[0].classification,
+                Classification::NotAssessed(present_reason)
+            );
+            assert_eq!(rejected_recs.len(), 1);
+            assert_eq!(
+                rejected_recs[0].outcome,
+                SavingsOutcome::NotPriced {
+                    reason: present_reason
+                }
+            );
+            assert!(
+                savings_input(
+                    &view,
+                    &rejected,
+                    &rejected_recs[0],
+                    &SavingsTerms {
+                        amount: None,
+                        currency: "USD",
+                        billing_period: BillingPeriod::Monthly,
+                    },
+                )
+                .expect("explicit unpriced reason is not a CSV savings row")
+                .is_none()
+            );
 
             let recovered = assess_dynamodb(&view, &request(vec![valid_input.clone()], rates));
             assert_eq!(recovered, valid);
@@ -281,24 +292,24 @@ fn unknown_selected_scope_blocks_dynamodb_pricing_and_recovers_for_both_policy_i
         let valid_refs: Vec<_> = valid_findings.iter().collect();
         let valid_view = view_for(&valid_refs, &keys).expect("known-scope view");
 
-        let envelope = Envelope::new(
-            EvidenceContext::unknown_scope(Eligibility::Eligible),
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::unknown_scope(Eligibility::Eligible),
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        })
         .expect("valid unknown-scope evidence envelope");
-        let unknown_finding = Finding::new(
-            check.finding_rule_id(),
-            b"1",
-            subject.as_bytes(),
-            SOURCE,
-            valid_input.binding.evidence_reference,
-            valid_input.binding.period,
+        let unknown_finding = Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: b"1",
+            subject_key: subject.as_bytes(),
+            evidence_source: SOURCE,
+            evidence_reference: valid_input.binding.evidence_reference,
+            period: valid_input.binding.period,
             envelope,
-        )
+        })
         .expect("unknown-scope finding");
         let unknown_findings = [unknown_finding];
         let unknown_refs: Vec<_> = unknown_findings.iter().collect();
@@ -321,9 +332,11 @@ fn unknown_selected_scope_blocks_dynamodb_pricing_and_recovers_for_both_policy_i
                 &unknown_view,
                 &accepted,
                 &accepted_recommendations[0],
-                Some("0.007300"),
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: Some("0.007300"),
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             ),
             Err(SavingsInputError::InvalidAmount)
         );
@@ -355,9 +368,11 @@ fn unknown_selected_scope_blocks_dynamodb_pricing_and_recovers_for_both_policy_i
                 &unknown_view,
                 &rejected,
                 &rejected_recommendations[0],
-                None,
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: None,
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             ),
             Err(SavingsInputError::InvalidAmount)
         );
@@ -408,25 +423,25 @@ fn default_resource_scope_cannot_publish_dynamodb_savings_for_either_policy() {
             }
         );
 
-        let default_envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::DefaultResource, b"aws/123456789012")
+        let default_envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::DefaultResource, b"aws/123456789012")
                 .expect("valid default-resource context"),
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        })
         .expect("valid default-resource envelope");
-        let default_finding = Finding::new(
-            check.finding_rule_id(),
-            b"1",
-            subject.as_bytes(),
-            SOURCE,
-            valid_input.binding.evidence_reference,
-            valid_input.binding.period,
-            default_envelope,
-        )
+        let default_finding = Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: b"1",
+            subject_key: subject.as_bytes(),
+            evidence_source: SOURCE,
+            evidence_reference: valid_input.binding.evidence_reference,
+            period: valid_input.binding.period,
+            envelope: default_envelope,
+        })
         .expect("default-resource finding");
         let default_findings = [default_finding];
         let default_refs: Vec<_> = default_findings.iter().collect();
@@ -453,9 +468,11 @@ fn default_resource_scope_cannot_publish_dynamodb_savings_for_either_policy() {
                 &default_view,
                 &rejected,
                 &rejected_recommendations[0],
-                None,
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: None,
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             ),
             Err(SavingsInputError::InvalidAmount)
         );
@@ -464,9 +481,11 @@ fn default_resource_scope_cannot_publish_dynamodb_savings_for_either_policy() {
                 &default_view,
                 &accepted,
                 &accepted_recommendations[0],
-                Some("0.007300"),
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: Some("0.007300"),
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             ),
             Err(SavingsInputError::InvalidAmount)
         );
@@ -600,9 +619,11 @@ fn conflicting_duplicate_write_evidence_is_rejected_through_consumer_and_recover
             &view,
             &conflicted,
             &conflicted_recommendations[0],
-            None,
-            "USD",
-            BillingPeriod::Monthly,
+            &SavingsTerms {
+                amount: None,
+                currency: "USD",
+                billing_period: BillingPeriod::Monthly,
+            },
         )
         .expect("conflicting evidence cannot reach savings publication")
         .is_none()
@@ -684,9 +705,11 @@ fn consumer_publishes_only_priced_and_reports_explicit_unpriced_reasons() {
                 &mixed_view,
                 &mixed,
                 recommendation,
-                None,
-                "USD",
-                BillingPeriod::Monthly,
+                &SavingsTerms {
+                    amount: None,
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly,
+                },
             )
             .expect("unpriced recommendation has an explicit reason, not savings")
             .is_none()

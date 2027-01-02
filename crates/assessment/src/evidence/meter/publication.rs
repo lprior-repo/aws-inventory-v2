@@ -127,10 +127,7 @@ impl<'frame> IdlePublication<'frame> {
         if watermark_ms > committed_ms {
             return Ok(Some(rows));
         }
-        if frame.window == period.window
-            && frame.lag_bound_ms == period.lag_bound_ms
-            && idle_rows_match(&rows, &self.committed_rows)
-        {
+        if committed_period_matches(frame, period, &rows, &self.committed_rows) {
             return Ok(None);
         }
         Err(PublicationError::WatermarkConflict { watermark_ms })
@@ -179,6 +176,17 @@ impl<'frame> IdlePublication<'frame> {
 
 fn is_idle(row: &FrameSeriesEvidence<'_>) -> bool {
     row.evidence.status == SeriesStatus::IdleZero
+}
+
+fn committed_period_matches(
+    frame: &MeterFrame,
+    period: &PublicationPeriod,
+    classified: &[FrameSeriesEvidence<'_>],
+    committed: &[PublishedIdleRow<'_>],
+) -> bool {
+    frame.window == period.window
+        && frame.lag_bound_ms == period.lag_bound_ms
+        && idle_rows_match(classified, committed)
 }
 
 fn idle_rows_match(

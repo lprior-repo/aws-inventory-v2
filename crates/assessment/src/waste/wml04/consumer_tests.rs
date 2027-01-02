@@ -90,26 +90,26 @@ fn fixture_finding(
     evidence_id: u8,
     period: u64,
 ) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
-        crate::evidence::fact::EvidenceContext::known(
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: crate::evidence::fact::EvidenceContext::known(
             crate::evidence::fact::Eligibility::Eligible,
             b"aws/123456789012",
         )?,
-        crate::evidence::fact::CoverageClass::Fresh,
-        crate::evidence::fact::ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    Ok(Finding::new(
-        check.finding_rule_id(),
-        b"2",
-        b"i-0abc1234",
-        b"cloudwatch://lookback",
-        EvidenceReference::from_bytes([evidence_id; 32]),
+        coverage_class: crate::evidence::fact::CoverageClass::Fresh,
+        reason_code: crate::evidence::fact::ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
+    Ok(Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: check.finding_rule_id(),
+        rule_version: b"2",
+        subject_key: b"i-0abc1234",
+        evidence_source: b"cloudwatch://lookback",
+        evidence_reference: EvidenceReference::from_bytes([evidence_id; 32]),
         period,
         envelope,
-    )?)
+    })?)
 }
 
 fn deployed_digest() -> [u8; 32] {
@@ -164,8 +164,8 @@ fn bound_rate_offer(
     };
     let price = price_ec2_hours(&index, query)?;
     Ok(OnDemandRate::from_ec2_quote(
-        price,
-        finding,
+        &price,
+        &finding,
         "g5.xlarge",
         usage_hours,
     )?)
@@ -214,26 +214,30 @@ fn live_report_projection_and_evidence_recovery() -> Result<(), Box<dyn Error>> 
             let evidence = gpu_evidence();
             let rate = bound_rate(finding, 223)?;
             let priced = project_savings_row(
-                CheckId::GpuInferenceHeadroom,
                 view,
                 safe,
-                finding,
-                evidence,
-                rate,
-                1_000_000,
+                &(
+                    CheckId::GpuInferenceHeadroom,
+                    finding,
+                    evidence,
+                    rate,
+                    1_000_000,
+                ),
             )?;
             assert!(priced.contains("275.308441,USD,monthly,"));
             let unobserved = project_savings_row(
-                CheckId::GpuInferenceHeadroom,
                 view,
                 safe,
-                finding,
-                WorkloadEvidence {
-                    gpu_utilization_observed: false,
-                    ..gpu_evidence()
-                },
-                rate,
-                1_000_000,
+                &(
+                    CheckId::GpuInferenceHeadroom,
+                    finding,
+                    WorkloadEvidence {
+                        gpu_utilization_observed: false,
+                        ..gpu_evidence()
+                    },
+                    rate,
+                    1_000_000,
+                ),
             );
             assert!(matches!(
                 unobserved,
@@ -242,13 +246,15 @@ fn live_report_projection_and_evidence_recovery() -> Result<(), Box<dyn Error>> 
                 ))
             ));
             let below_threshold = project_savings_row(
-                CheckId::GpuInferenceHeadroom,
                 view,
                 safe,
-                finding,
-                evidence,
-                rate,
-                i128::MAX,
+                &(
+                    CheckId::GpuInferenceHeadroom,
+                    finding,
+                    evidence,
+                    rate,
+                    i128::MAX,
+                ),
             );
             assert!(matches!(
                 below_threshold,
@@ -257,13 +263,15 @@ fn live_report_projection_and_evidence_recovery() -> Result<(), Box<dyn Error>> 
                 ))
             ));
             let recovered = project_savings_row(
-                CheckId::GpuInferenceHeadroom,
                 view,
                 safe,
-                finding,
-                evidence,
-                rate,
-                1_000_000,
+                &(
+                    CheckId::GpuInferenceHeadroom,
+                    finding,
+                    evidence,
+                    rate,
+                    1_000_000,
+                ),
             )?;
             assert_eq!(recovered, priced);
             Ok(())
@@ -281,13 +289,15 @@ fn endpoint_projection_without_ec2_identity_requires_sagemaker_binding()
         17,
         |view, safe, finding| {
             let priced = project_savings_row(
-                CheckId::IdleAsyncEndpoint,
                 view,
                 safe,
-                finding,
-                endpoint_evidence(),
-                OnDemandRate::unbound(Some(12_345_670_000)),
-                1,
+                &(
+                    CheckId::IdleAsyncEndpoint,
+                    finding,
+                    endpoint_evidence(),
+                    OnDemandRate::unbound(Some(12_345_670_000)),
+                    1,
+                ),
             );
             assert!(matches!(
                 priced,
@@ -297,29 +307,33 @@ fn endpoint_projection_without_ec2_identity_requires_sagemaker_binding()
             ));
             assert!(matches!(
                 project_savings_row(
-                    CheckId::IdleAsyncEndpoint,
                     view,
                     safe,
-                    finding,
-                    endpoint_evidence(),
-                    OnDemandRate::unbound(Some(12_345_670_000)),
-                    1_000_000,
+                    &(
+                        CheckId::IdleAsyncEndpoint,
+                        finding,
+                        endpoint_evidence(),
+                        OnDemandRate::unbound(Some(12_345_670_000)),
+                        1_000_000,
+                    ),
                 ),
                 Err(SavingsProjectionError::NotPriced(
                     Classification::NotAssessed(NotAssessedReason::MissingRateBinding)
                 ))
             ));
             let missing_interval = project_savings_row(
-                CheckId::IdleAsyncEndpoint,
                 view,
                 safe,
-                finding,
-                WorkloadEvidence {
-                    lookback_hours: None,
-                    ..endpoint_evidence()
-                },
-                OnDemandRate::unbound(Some(12_345_670_000)),
-                1,
+                &(
+                    CheckId::IdleAsyncEndpoint,
+                    finding,
+                    WorkloadEvidence {
+                        lookback_hours: None,
+                        ..endpoint_evidence()
+                    },
+                    OnDemandRate::unbound(Some(12_345_670_000)),
+                    1,
+                ),
             );
             assert!(matches!(
                 missing_interval,
@@ -328,16 +342,18 @@ fn endpoint_projection_without_ec2_identity_requires_sagemaker_binding()
                 ))
             ));
             let active = project_savings_row(
-                CheckId::IdleAsyncEndpoint,
                 view,
                 safe,
-                finding,
-                WorkloadEvidence {
-                    observed_invocations: Some(1),
-                    ..endpoint_evidence()
-                },
-                OnDemandRate::unbound(Some(12_345_670_000)),
-                1_000_000,
+                &(
+                    CheckId::IdleAsyncEndpoint,
+                    finding,
+                    WorkloadEvidence {
+                        observed_invocations: Some(1),
+                        ..endpoint_evidence()
+                    },
+                    OnDemandRate::unbound(Some(12_345_670_000)),
+                    1_000_000,
+                ),
             );
             assert!(matches!(
                 active,
@@ -348,13 +364,15 @@ fn endpoint_projection_without_ec2_identity_requires_sagemaker_binding()
             assert!(priced.is_err());
             assert!(matches!(
                 project_savings_row(
-                    CheckId::GpuInferenceHeadroom,
                     view,
                     safe,
-                    finding,
-                    endpoint_evidence(),
-                    bound_rate(finding, 223)?,
-                    1_000_000,
+                    &(
+                        CheckId::GpuInferenceHeadroom,
+                        finding,
+                        endpoint_evidence(),
+                        bound_rate(finding, 223)?,
+                        1_000_000,
+                    ),
                 ),
                 Err(SavingsProjectionError::FindingRuleMismatch)
             ));
@@ -379,13 +397,15 @@ fn foreign_finding_is_rejected() -> Result<(), Box<dyn Error>> {
                 |_, _, foreign| {
                     assert!(matches!(
                         project_savings_row(
-                            CheckId::GpuInferenceHeadroom,
                             view,
                             safe,
-                            foreign,
-                            gpu_evidence(),
-                            OnDemandRate::unbound(Some(12_345_670_000)),
-                            1_000_000,
+                            &(
+                                CheckId::GpuInferenceHeadroom,
+                                foreign,
+                                gpu_evidence(),
+                                OnDemandRate::unbound(Some(12_345_670_000)),
+                                1_000_000,
+                            ),
                         ),
                         Err(SavingsProjectionError::NotCurrentFinding)
                     ));
@@ -451,13 +471,15 @@ fn sub_micro_bound_price_projects_floored_amount() -> Result<(), Box<dyn Error>>
             const SUB_MICRO: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{"SKU":{"sku":"SKU","productFamily":"Compute Instance","attributes":{"servicecode":"AmazonEC2","instanceType":"g5.xlarge","operatingSystem":"Linux","platform":"NA","regionCode":"us-east-1","tenancy":"Shared","licenseModel":"No License required"}}},"terms":{"OnDemand":{"SKU":{"SKU.TERM":{"sku":"SKU","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"SKU.TERM.HOURLY":{"rateCode":"SKU.TERM.HOURLY","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000012345"}}}}}}}}"#;
             let rate = bound_rate_offer(finding, 223, SUB_MICRO)?;
             let priced = project_savings_row(
-                CheckId::GpuInferenceHeadroom,
                 view,
                 safe,
-                finding,
-                gpu_evidence(),
-                rate,
-                1,
+                &(
+                    CheckId::GpuInferenceHeadroom,
+                    finding,
+                    gpu_evidence(),
+                    rate,
+                    1,
+                ),
             )?;
             assert!(priced.contains("0.000275,USD,monthly,"));
             Ok(())
@@ -474,13 +496,15 @@ fn overflowing_bound_rate_has_no_price() -> Result<(), Box<dyn Error>> {
         17,
         |view, safe, finding| {
             let result = project_savings_row(
-                CheckId::GpuInferenceHeadroom,
                 view,
                 safe,
-                finding,
-                gpu_evidence(),
-                OnDemandRate::unbound(Some(i128::MAX)),
-                1,
+                &(
+                    CheckId::GpuInferenceHeadroom,
+                    finding,
+                    gpu_evidence(),
+                    OnDemandRate::unbound(Some(i128::MAX)),
+                    1,
+                ),
             );
             assert!(matches!(
                 result,

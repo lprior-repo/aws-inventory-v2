@@ -19,7 +19,7 @@ pub(super) use daemon::daemon;
 pub(super) async fn run(options: FleetRunArgs) -> Result<ExitCode> {
     let cancel = CancellationToken::new();
     let mut timings = CollectionTimings::default();
-    let result = with_signal(&cancel, execute(options, &cancel, &mut timings)).await?;
+    let result = with_signal(&cancel, Box::pin(execute(options, &cancel, &mut timings))).await?;
     let code = collection_code(&result.report, cancel.is_cancelled());
     crate::command_output::write_report(&result.report)?;
     crate::command_output::write_aws_throttling(
@@ -103,7 +103,14 @@ async fn execute(
     let handle = writer.as_ref().map(Writer::handle);
     let collect_started = std::time::Instant::now();
     let result = match validate_store_catalog(&store, &full_catalog, &options, cancel).await {
-        Ok(()) => collect(&plan, catalog, &store, shard, options, handle, cancel).await,
+        Ok(()) => {
+            let context = FleetContext {
+                plan: &plan,
+                catalog,
+                store: &store,
+            };
+            collect(&context, shard, &options, handle, cancel).await
+        }
         Err(error) => Err(error),
     };
     timings.collect_ms = elapsed_ms(collect_started);
@@ -241,15 +248,22 @@ async fn validate_store_catalog(
     Ok(())
 }
 
+struct FleetContext<'a, 'catalog> {
+    plan: &'a FleetPlan,
+    catalog: &'a RuntimeCatalog<'catalog>,
+    store: &'a PgStore,
+}
+
 async fn collect(
-    plan: &FleetPlan,
-    catalog: &RuntimeCatalog<'_>,
-    store: &PgStore,
+    context: &FleetContext<'_, '_>,
     shard: Shard,
-    options: FleetRunArgs,
+    options: &FleetRunArgs,
     writer: Option<WriterHandle>,
     cancel: &CancellationToken,
 ) -> Result<inventory_fleet::FleetReport> {
+    let plan = context.plan;
+    let catalog = context.catalog;
+    let store = context.store;
     let resume = match options.resume {
         FleetResume::Fresh => ResumeMode::Fresh,
         FleetResume::IfPresent => ResumeMode::IfPresent,
@@ -262,8 +276,8 @@ async fn collect(
         RunnerOptions {
             resume,
             shard,
-            endpoint: options.endpoint,
-            ca_bundle: options.ca_bundle,
+            endpoint: options.endpoint.clone(),
+            ca_bundle: options.ca_bundle.clone(),
             retain_target_credentials: 0,
             writer,
             quota_state_entries: usize::try_from(options.quota_state_entries)?,

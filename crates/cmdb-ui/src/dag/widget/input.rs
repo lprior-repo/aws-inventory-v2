@@ -5,7 +5,7 @@ use makepad_widgets::{
 };
 
 use super::{DagEdgeAction, DagOpenAction, DagSelectAction, DagView, DragState};
-use crate::dag::motion::scroll_zoom_factor;
+use crate::dag::motion::{PanRelease, scroll_zoom_factor};
 use crate::dag::view::ViewTransform;
 
 const CLICK_SLOP: f64 = 4.0;
@@ -28,7 +28,16 @@ pub(super) fn handle_event(view: &mut DagView, cx: &mut Cx, event: &Event) {
             update_hover(view, cx, fe.abs);
         }
         Hit::FingerHoverOut(_) => leave(view, cx),
-        Hit::FingerScroll(fs) => scroll(view, cx, event, fs.scroll, fs.abs, area),
+        Hit::FingerScroll(fs) => scroll(
+            view,
+            cx,
+            ScrollInput {
+                event,
+                delta: fs.scroll,
+                abs: fs.abs,
+                area,
+            },
+        ),
         Hit::KeyDown(ke) if ke.key_code == KeyCode::Escape => view.clear_focus(cx),
         Hit::KeyFocus(_)
         | Hit::KeyFocusLost(_)
@@ -111,9 +120,7 @@ fn release(view: &mut DagView, cx: &mut Cx, fe: &FingerUpEvent) {
         view.camera.finish_pan(
             &fe.device,
             drag.velocity,
-            drag.moved,
-            fe.time - drag.last_time,
-            view.reduced_motion,
+            &PanRelease::new(drag.moved, fe.time - drag.last_time, view.reduced_motion),
         );
         if view.camera.is_active() {
             view.kick(cx);
@@ -159,22 +166,29 @@ fn leave(view: &mut DagView, cx: &mut Cx) {
     }
 }
 
-fn scroll(view: &mut DagView, cx: &mut Cx, event: &Event, scroll: DVec2, abs: DVec2, area: Area) {
-    let owned = matches!(event, Event::Scroll(se)
-        if cx.is_scroll_owner(se, area, Vec2Index::Y, true)
-            || cx.is_scroll_owner(se, area, Vec2Index::X, true));
+struct ScrollInput<'a> {
+    event: &'a Event,
+    delta: DVec2,
+    abs: DVec2,
+    area: Area,
+}
+
+fn scroll(view: &mut DagView, cx: &mut Cx, input: ScrollInput<'_>) {
+    let owned = matches!(input.event, Event::Scroll(se)
+        if cx.is_scroll_owner(se, input.area, Vec2Index::Y, true)
+            || cx.is_scroll_owner(se, input.area, Vec2Index::X, true));
     if !owned {
         return;
     }
-    let Some(factor) = scroll_zoom_factor(scroll) else {
+    let Some(factor) = scroll_zoom_factor(input.delta) else {
         return;
     };
-    let floor = ViewTransform::zoom_floor(view.rect, view.dag.width(), view.dag.height());
+    let floor = ViewTransform::zoom_floor(&view.rect, view.dag.width(), view.dag.height());
     if view.reduced_motion {
-        view.view = view.bounded(view.view.zoomed_within(factor, abs, view.rect, floor));
+        view.view = view.bounded(view.view.zoomed_within(factor, input.abs, view.rect, floor));
         view.redraw(cx);
     } else {
-        view.camera.zoom_within(view.view, factor, abs, floor);
+        view.camera.zoom_within(view.view, factor, input.abs, floor);
         view.kick(cx);
     }
 }

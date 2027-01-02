@@ -17,7 +17,7 @@ use inventory_read::{
         NativeFilter, NativePageBudget, NativeReadContract, NativeReadError, NativeReadOptions,
         NativeReader, NativeSnapshot,
     },
-    pg::{ScopeOutcomeFilter, StoredScopeOutcome},
+    pg::{MAX_SCOPE_OPERATIONS, ScopeOutcomeFilter, StoredScopeOutcome},
 };
 use sha2::{Digest, Sha256};
 use std::{path::Path, time::Duration};
@@ -45,6 +45,19 @@ const RESOURCE_PAGE: NativePageBudget = NativePageBudget {
 };
 const MAX_RESOURCE_BYTES: usize = 33_554_432;
 const MAX_DETAIL_PAGE_BYTES: usize = 67_108_864;
+
+const fn max_pages(max_rows: usize, page_rows: usize) -> usize {
+    match max_rows.checked_div(page_rows) {
+        Some(pages) => match pages.checked_add(1) {
+            Some(pages) => pages,
+            None => usize::MAX,
+        },
+        None => usize::MAX,
+    }
+}
+
+const MAX_RESOURCE_PAGES: usize = decision::MAX_SOURCE_RECORDS.saturating_add(1);
+const MAX_SCOPE_PAGES: usize = max_pages(MAX_SCOPES, MAX_PAGE_LIMIT);
 
 pub(crate) type Read<T> = anyhow::Result<Result<T, Refusal>>;
 
@@ -162,44 +175,91 @@ async fn read_records(
     snapshot: &mut NativeSnapshot,
 ) -> Result<Result<Vec<(ResourceKey, Record)>, Refusal>, NativeReadError> {
     let filter = NativeFilter::default();
-    let mut records = Vec::new();
-    let (mut count, mut bytes) = (0_usize, 0_usize);
+    let mut accumulated = DetailAccumulator::default();
     let mut after: Option<ResourceKey> = None;
-    loop {
+    for _ in 0..MAX_RESOURCE_PAGES {
         let page = snapshot
             .page(&filter, after.as_ref(), RESOURCE_PAGE)
             .await?;
         let keys = page.rows.into_iter().map(|row| row.key).collect::<Vec<_>>();
-        let mut pending = vec![keys.as_slice()];
-        while let Some(chunk) = pending.pop() {
-            let mut details = match snapshot
-                .details(&filter, chunk, MAX_RESOURCE_BYTES, MAX_DETAIL_PAGE_BYTES)
-                .await
-            {
-                Ok(details) => details,
-                Err(NativeReadError::ResourceBudget) if chunk.len() > 1 => {
-                    let (first, second) = chunk.split_at(chunk.len() / 2);
-                    pending.extend([second, first]);
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
-            if details.len() != chunk.len() {
-                return Err(NativeReadError::View(inventory_read::StoreError::StoredRow));
-            }
-            details.sort_unstable_by(|left, right| left.key.cmp(&right.key));
-            for resource in details {
-                match decision::read_step(count, bytes, resource.record.as_bytes().len()) {
-                    Ok(next) => (count, bytes) = next,
-                    Err(_) => return Ok(Err(too_large(count))),
-                }
-                records.push((resource.key, resource.record));
-            }
+        match read_detail_chunks(snapshot, &filter, &keys, &mut accumulated).await {
+            Ok(()) => {}
+            Err(DetailRead::Refusal) => return Ok(Err(too_large(accumulated.count))),
+            Err(DetailRead::Native(error)) => return Err(error),
         }
         match page.next {
             Some(next) => after = Some(next),
-            None => return Ok(Ok(records)),
+            None => return Ok(Ok(accumulated.records)),
         }
+    }
+    Ok(Err(too_large(accumulated.count)))
+}
+
+#[derive(Default)]
+struct DetailAccumulator {
+    count: usize,
+    bytes: usize,
+    records: Vec<(ResourceKey, Record)>,
+}
+
+enum DetailRead {
+    Refusal,
+    Native(NativeReadError),
+}
+
+async fn read_detail_chunks(
+    snapshot: &mut NativeSnapshot,
+    filter: &NativeFilter,
+    keys: &[ResourceKey],
+    accumulated: &mut DetailAccumulator,
+) -> Result<(), DetailRead> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let mut pending = vec![keys];
+    for _ in 0..keys.len().saturating_mul(2) {
+        let Some(chunk) = pending.pop() else {
+            return Ok(());
+        };
+        let mut details = match snapshot
+            .details(filter, chunk, MAX_RESOURCE_BYTES, MAX_DETAIL_PAGE_BYTES)
+            .await
+        {
+            Ok(details) => details,
+            Err(NativeReadError::ResourceBudget) if chunk.len() > 1 => {
+                let (first, second) = chunk.split_at(chunk.len() / 2);
+                pending.extend([second, first]);
+                continue;
+            }
+            Err(error) => return Err(DetailRead::Native(error)),
+        };
+        if details.len() != chunk.len() {
+            return Err(DetailRead::Native(NativeReadError::View(
+                inventory_read::StoreError::StoredRow,
+            )));
+        }
+        details.sort_unstable_by(|left, right| left.key.cmp(&right.key));
+        if accumulated.append(details).is_err() {
+            return Err(DetailRead::Refusal);
+        }
+    }
+    if pending.is_empty() {
+        Ok(())
+    } else {
+        Err(DetailRead::Refusal)
+    }
+}
+
+impl DetailAccumulator {
+    fn append(&mut self, details: Vec<inventory_read::StoredResource>) -> Result<(), ()> {
+        for resource in details {
+            let next =
+                decision::read_step(self.count, self.bytes, resource.record.as_bytes().len())
+                    .map_err(|_| ())?;
+            (self.count, self.bytes) = next;
+            self.records.push((resource.key, resource.record));
+        }
+        Ok(())
     }
 }
 
@@ -217,25 +277,43 @@ async fn read_rows(
     plans: &Plans,
     account: Option<&AccountId>,
 ) -> Result<Result<Vec<StoredScopeOutcome>, Refusal>, NativeReadError> {
-    let roots = plans.root_operations();
+    let roots = plans
+        .root_operations()
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut rows = Vec::new();
+    for operations in roots.chunks(MAX_SCOPE_OPERATIONS) {
+        let remaining = MAX_SCOPES.saturating_sub(rows.len());
+        match read_operation_scopes(snapshot, account, operations, remaining).await? {
+            Ok(mut current) => rows.append(&mut current),
+            Err(refusal) => return Ok(Err(refusal)),
+        }
+    }
+    rows.sort_unstable_by(|left, right| left.scope_key.cmp(&right.scope_key));
+    Ok(Ok(rows))
+}
+
+async fn read_operation_scopes(
+    snapshot: &mut NativeSnapshot,
+    account: Option<&AccountId>,
+    operations: &[super::scopes::Operation],
+    remaining: usize,
+) -> Result<Result<Vec<StoredScopeOutcome>, Refusal>, NativeReadError> {
     let filter = ScopeOutcomeFilter {
         account,
         region: None,
-        operations: &[],
+        operations,
         roots_only: true,
     };
     let mut rows = Vec::new();
     let mut after: Option<Box<[u8]>> = None;
-    loop {
+    for _ in 0..MAX_SCOPE_PAGES {
         let page = snapshot
             .latest_scope_outcomes(&filter, after.as_deref(), MAX_PAGE_LIMIT)
             .await?;
-        rows.extend(
-            page.rows
-                .into_iter()
-                .filter(|row| roots.contains(&(row.service.clone(), row.operation.clone()))),
-        );
-        if decision::over(rows.len(), MAX_SCOPES) {
+        rows.extend(page.rows);
+        if decision::over(rows.len(), remaining) {
             return Ok(Err(too_many_scopes()));
         }
         match page.next {
@@ -243,26 +321,31 @@ async fn read_rows(
             None => return Ok(Ok(rows)),
         }
     }
+    Ok(Err(too_many_scopes()))
 }
 
 fn history_invalid(error: impl std::fmt::Display) -> Refusal {
     refuse(Reason::HistoryInvalid, error.to_string())
 }
 
+pub(crate) struct HistoryContext<'a> {
+    pub catalog: &'a RuntimeCatalog<'a>,
+    pub plans: &'a Plans,
+    pub account: Option<&'a AccountId>,
+    pub cancel: &'a CancellationToken,
+}
+
 pub(crate) fn read_history(
     dir: &Path,
     as_of_local_ms: i64,
     identity: &SnapshotIdentity<'_>,
-    catalog: &RuntimeCatalog<'_>,
-    plans: &Plans,
-    account: Option<&AccountId>,
-    cancel: &CancellationToken,
+    context: &HistoryContext<'_>,
 ) -> Result<Source, Refusal> {
     let paths = asof_sql_command::selected_snapshot_paths(dir).map_err(history_invalid)?;
     let index = asof_sql_command::build_history(identity, &paths, 0).map_err(history_invalid)?;
     index
         .with_as_of_bytes(identity, as_of_local_ms, |_, snapshot, bytes| {
-            read_snap(snapshot, bytes, catalog, plans, account, cancel)
+            read_snap(snapshot, bytes, context)
         })
         .map_err(history_invalid)?
         .ok_or_else(|| {
@@ -289,10 +372,7 @@ fn snap_key(row: &q01::ResourceRow<'_>) -> Result<ResourceKey, Refusal> {
 fn read_snap(
     snapshot: &snap::Snapshot<'_>,
     bytes: &[u8],
-    catalog: &RuntimeCatalog<'_>,
-    plans: &Plans,
-    account: Option<&AccountId>,
-    cancel: &CancellationToken,
+    context: &HistoryContext<'_>,
 ) -> Result<Source, Refusal> {
     let scope = q01::Scope {
         partition: snapshot.identity().partition.as_str(),
@@ -303,13 +383,18 @@ fn read_snap(
     let (mut count, mut size) = (0_usize, 0_usize);
     let mut after = None;
     for _ in 0..=decision::MAX_SOURCE_RECORDS {
-        let page = q01::query(snapshot, catalog, scope, after, q01::MAX_PAGE_SIZE, cancel)
-            .map_err(|error| match error {
-                q01::RelationError::Query(q01::QueryError::ResourceLimit) => too_large(count),
-                q01::RelationError::Cancelled | q01::RelationError::Query(_) => {
-                    history_invalid(error)
-                }
-            })?;
+        let page = q01::query(
+            snapshot,
+            context.catalog,
+            scope,
+            after,
+            q01::MAX_PAGE_SIZE,
+            context.cancel,
+        )
+        .map_err(|error| match error {
+            q01::RelationError::Query(q01::QueryError::ResourceLimit) => too_large(count),
+            q01::RelationError::Cancelled | q01::RelationError::Query(_) => history_invalid(error),
+        })?;
         for row in page.resources() {
             (count, size) =
                 decision::read_step(count, size, row.record.len()).map_err(|_| too_large(count))?;
@@ -333,7 +418,7 @@ fn read_snap(
         operation: entry.operation().clone(),
         outcome: entry.outcome(),
     });
-    let rows = snapshot_rows(entries, plans, account);
+    let rows = snapshot_rows(entries, context.plans, context.account);
     if decision::over(rows.len(), MAX_SCOPES) {
         return Err(too_many_scopes());
     }

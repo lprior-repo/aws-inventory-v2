@@ -1,31 +1,26 @@
 use std::collections::BTreeMap;
 
-use super::model::{ReviewedCatalog, Signal};
+use super::model::{ReviewedCatalog, ReviewedRow, Signal};
 
 pub(super) fn reviewed_parents(
     reviewed: &ReviewedCatalog,
     type_names: &[&str],
 ) -> BTreeMap<String, Option<String>> {
-    let mut parents = BTreeMap::new();
-    for row in &reviewed.resource_types {
-        if row.list_model_validation.as_deref() != Some("reviewed_parent_model") {
-            continue;
-        }
-        let family = row.type_name.split("::").nth(1).unwrap_or_default();
-        let mut candidate = None;
-        for pointer in &row.primary_identifier {
-            let Some(property) = pointer.rsplit('/').next() else {
-                continue;
-            };
-            let key = normalize(stem(property));
-            candidate = same_family(type_names, family, &key, Some(&row.type_name));
-            if candidate.is_some() {
-                break;
-            }
-        }
-        parents.insert(row.type_name.clone(), candidate);
-    }
-    parents
+    reviewed
+        .resource_types
+        .iter()
+        .filter(|row| row.list_model_validation.as_deref() == Some("reviewed_parent_model"))
+        .map(|row| (row.type_name.clone(), reviewed_parent(row, type_names)))
+        .collect()
+}
+
+fn reviewed_parent(row: &ReviewedRow, type_names: &[&str]) -> Option<String> {
+    let family = family(&row.type_name);
+    row.primary_identifier
+        .iter()
+        .filter_map(|pointer| pointer.rsplit('/').next())
+        .map(|property| normalize(stem(property)))
+        .find_map(|key| same_family(type_names, family, &key, Some(&row.type_name)))
 }
 
 pub(super) fn infer(
@@ -34,11 +29,21 @@ pub(super) fn infer(
     type_names: &[&str],
     global: &BTreeMap<String, Vec<String>>,
 ) -> Vec<Signal> {
-    let family = type_name.split("::").nth(1).unwrap_or_default();
+    let family = family(type_name);
     properties
         .iter()
         .map(|property| signal(property, type_name, family, type_names, global))
         .collect()
+}
+
+fn family(type_name: &str) -> &str {
+    let Some((_, rest)) = type_name.split_once("::") else {
+        return "";
+    };
+    let Some((family, _)) = rest.split_once("::") else {
+        return rest;
+    };
+    family
 }
 
 fn signal(

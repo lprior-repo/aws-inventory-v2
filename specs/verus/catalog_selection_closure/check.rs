@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use std::io::Write as _;
 
 use std::{
     collections::BTreeSet,
@@ -11,6 +12,11 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
 
 struct Scratch(PathBuf);
 impl Scratch {
@@ -34,7 +40,12 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("temporary proof cleanup failed: {error}");
+            if let Err(output_error) = writeln!(
+                std::io::stderr().lock(),
+                "temporary proof cleanup failed: {error}"
+            ) {
+                panic!("failed printing to stderr: {output_error}");
+            }
         }
     }
 }
@@ -159,21 +170,28 @@ const PROOF_CONTROLS: [(&str, &str, &str, &str, &str); 3] = [
     ),
 ];
 
+fn receipt_text<'a>(line: &'a str, tlc: bool) -> Result<Option<&'a str>> {
+    if tlc {
+        let Some(text) = line.trim_start().strip_prefix("<<\"CATALOG\",") else {
+            return Ok(None);
+        };
+        return text
+            .split_once(">>")
+            .map(|(text, _)| Some(text))
+            .ok_or_else(|| "missing TLC receipt terminator".into());
+    }
+    if !line.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+        return Ok(None);
+    }
+    Ok(Some(line))
+}
+
 fn rows(output: &str, tlc: bool) -> Result<Vec<(u8, u8)>> {
     let mut out = Vec::new();
     for line in output.lines() {
-        let text = if tlc {
-            let Some(text) = line.trim_start().strip_prefix("<<\"CATALOG\",") else {
-                continue;
-            };
-            text.split_once(">>")
-                .ok_or("missing TLC receipt terminator")?
-                .0
-        } else {
-            if !line.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-                continue;
-            }
-            line
+        let text = receipt_text(line, tlc)?;
+        let Some(text) = text else {
+            continue;
         };
         let (key, value) = text.split_once(',').ok_or("missing receipt comma")?;
         out.push((key.trim().parse()?, value.trim().parse()?));
@@ -335,10 +353,13 @@ fn check(root: &Path) -> Result<()> {
             common |= witnesses.contains(&(usize::from(key), value));
         }
         require(common, &format!("{variant}: no exact common witness"))?;
-        println!(
+        if let Err(error) = writeln!(
+            std::io::stdout().lock(),
             "{variant}: {} mismatches and shared TLC witness",
             witnesses.len()
-        );
+        ) {
+            panic!("failed printing to stdout: {error}");
+        }
     }
     let proof = fs::read_to_string(work.join("closure.rs"))?;
     for (label, before, after, antecedent, new_antecedent) in PROOF_CONTROLS {
@@ -353,7 +374,7 @@ fn check(root: &Path) -> Result<()> {
             fault.contains("`bit_vector` assertion not satisfied"),
             &fault,
         )?;
-        println!("Verus rejects {label}");
+        emit(format_args!("Verus rejects {label}"));
     }
 
     let raw_path = work.join("receipts.txt");
@@ -363,19 +384,26 @@ fn check(root: &Path) -> Result<()> {
         .split_ascii_whitespace()
         .next()
         .ok_or("missing receipts SHA")?;
-    println!("16 exact native/TLC/Verus pairs; 151 distinct TLC states");
-    println!("native/Verus receipt SHA256 {digest}");
+    emit(format_args!(
+        "16 exact native/TLC/Verus pairs; 151 distinct TLC states"
+    ));
+    emit(format_args!("native/Verus receipt SHA256 {digest}"));
     Ok(())
 }
 fn entry() -> Result<()> {
     let mut args = env::args_os().skip(1);
-    let root = PathBuf::from(args.next().unwrap_or_else(|| ".".into()));
+    let root = match args.next() {
+        Some(root) => PathBuf::from(root),
+        None => PathBuf::from("."),
+    };
     require(args.next().is_none(), "usage: check [repo root]")?;
     check(&root.canonicalize()?)
 }
 fn main() -> ExitCode {
     if let Err(error) = entry() {
-        eprintln!("{error}");
+        if let Err(output_error) = writeln!(std::io::stderr().lock(), "{error}") {
+            panic!("failed printing to stderr: {output_error}");
+        }
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

@@ -150,27 +150,33 @@ async fn list_stack_resources(
         .map_err(|_| ConfigComparisonError::CloudFormationOperation("ListStackResources failed"))?;
         append_resource_page(
             &page.record,
-            summaries_member.field,
-            logical.field,
-            physical.field,
+            (summaries_member.field, logical.field, physical.field),
             &mut resources,
             &mut mapped_bytes,
         )?;
         token = next_token(&page.record, token_member.field, &mut seen_tokens)?;
         if token.is_none() {
-            resources.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-            if resources.windows(2).any(|window| {
-                window
-                    .first()
-                    .zip(window.get(1))
-                    .is_some_and(|(left, right)| left.0 == right.0)
-            }) {
-                return Err(ConfigComparisonError::CloudFormationResourceIdentityInvalid);
-            }
-            return Ok(resources.into_boxed_slice());
+            return finish_resource_list(resources);
         }
     }
     Err(ConfigComparisonError::CloudFormationResponseInvalid)
+}
+
+type IdentifiedResource = (String, Option<ResourceId>);
+
+fn finish_resource_list(
+    mut resources: Vec<IdentifiedResource>,
+) -> Result<Box<[IdentifiedResource]>, ConfigComparisonError> {
+    resources.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    if resources.windows(2).any(|window| {
+        window
+            .first()
+            .zip(window.get(1))
+            .is_some_and(|(left, right)| left.0 == right.0)
+    }) {
+        return Err(ConfigComparisonError::CloudFormationResourceIdentityInvalid);
+    }
+    Ok(resources.into_boxed_slice())
 }
 
 fn authorize_capture_plans(runtime: &RuntimeCatalog<'_>) -> Result<(), ConfigComparisonError> {
@@ -272,9 +278,11 @@ fn has_next_token(plan: &inventory_core::catalog::runtime::CallablePlan<'_>) -> 
 
 fn append_resource_page(
     record: &Record,
-    summaries_field: inventory_core::record::FieldId,
-    logical_field: inventory_core::record::FieldId,
-    physical_field: inventory_core::record::FieldId,
+    (summaries_field, logical_field, physical_field): (
+        inventory_core::record::FieldId,
+        inventory_core::record::FieldId,
+        inventory_core::record::FieldId,
+    ),
     resources: &mut Vec<(String, Option<ResourceId>)>,
     mapped_bytes: &mut usize,
 ) -> Result<(), ConfigComparisonError> {
@@ -292,7 +300,10 @@ fn append_resource_page(
     if count > CloudFormationTemplateCapture::MAX_RESOURCES.saturating_sub(resources.len()) {
         return Err(ConfigComparisonError::CloudFormationResponseInvalid);
     }
-    for summary in summaries.iter().map_err(ConfigComparisonError::Inventory)? {
+    for summary in summaries
+        .try_iter()
+        .map_err(ConfigComparisonError::Inventory)?
+    {
         let ValueRef::Map(map_summary) = summary.map_err(ConfigComparisonError::Inventory)? else {
             return Err(ConfigComparisonError::CloudFormationResponseInvalid);
         };

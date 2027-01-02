@@ -84,19 +84,32 @@ impl Prepared {
         .validate()?;
         let defaults = ExportOptions::default();
         let export = ExportOptions {
-            projection: match options.export_projection.unwrap_or(ReadProjection::Records) {
-                ReadProjection::Headers => ExportProjection::Headers,
-                ReadProjection::Records => ExportProjection::Records,
+            projection: match options.export_projection {
+                Some(ReadProjection::Headers) => ExportProjection::Headers,
+                Some(ReadProjection::Records) | None => ExportProjection::Records,
             },
             page: PageBudget {
-                max_rows: options.export_page_rows.unwrap_or(defaults.page.max_rows),
-                max_bytes: options.export_page_bytes.unwrap_or(defaults.page.max_bytes),
+                max_rows: match options.export_page_rows {
+                    Some(rows) => rows,
+                    None => defaults.page.max_rows,
+                },
+                max_bytes: match options.export_page_bytes {
+                    Some(bytes) => bytes,
+                    None => defaults.page.max_bytes,
+                },
             },
-            max_rows: options.export_max_rows.unwrap_or(defaults.max_rows),
-            max_bytes: options.export_max_bytes.unwrap_or(defaults.max_bytes),
-            max_record_bytes: options
-                .export_max_record_bytes
-                .unwrap_or(defaults.max_record_bytes),
+            max_rows: match options.export_max_rows {
+                Some(rows) => rows,
+                None => defaults.max_rows,
+            },
+            max_bytes: match options.export_max_bytes {
+                Some(bytes) => bytes,
+                None => defaults.max_bytes,
+            },
+            max_record_bytes: match options.export_max_record_bytes {
+                Some(bytes) => bytes,
+                None => defaults.max_record_bytes,
+            },
             ..defaults
         }
         .validate()?;

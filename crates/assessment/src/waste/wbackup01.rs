@@ -1178,46 +1178,40 @@ pub fn classify_old_manual(
     manual: Observed<bool>,
     protection: Observed<ProtectionState>,
 ) -> CoreOutcome {
-    match (created, window_end) {
-        (Observed::Known(c), Observed::Known(w)) => {
-            let age = flux_core::age_days(i128::from(c), i128::from(w));
-            if !flux_core::age_is_admissible(age) {
-                return CoreOutcome::InvalidObservation {
-                    created_at_epoch_day: c,
-                    window_end_epoch_day: w,
-                };
-            }
-            let Ok(age_days) = i64::try_from(age) else {
-                return CoreOutcome::InvalidObservation {
-                    created_at_epoch_day: c,
-                    window_end_epoch_day: w,
-                };
-            };
-            match manual {
-                Observed::Missing | Observed::Partial => CoreOutcome::MissingManualFlag,
-                Observed::Known(false) => CoreOutcome::NotManual,
-                Observed::Known(true) => {
-                    if !flux_core::old_manual_age_meets_threshold(age_days) {
-                        CoreOutcome::BelowAgeThreshold {
-                            observed_age_days: age_days,
-                        }
-                    } else {
-                        match protection {
-                            Observed::Missing | Observed::Partial => {
-                                CoreOutcome::MissingProtectionState
-                            }
-                            Observed::Known(ProtectionState::Unprotected) => {
-                                CoreOutcome::Waste { age_days }
-                            }
-                            Observed::Known(p) => CoreOutcome::ExclusionProtected { state: p },
-                        }
-                    }
-                }
-            }
-        }
-        (Observed::Missing, _) | (Observed::Partial, _) => CoreOutcome::MissingCreationTime,
-        (_, Observed::Missing) => CoreOutcome::MissingWindowEnd,
-        (_, Observed::Partial) => CoreOutcome::MissingWindowEnd,
+    let (Observed::Known(c), Observed::Known(w)) = (created, window_end) else {
+        return match (created, window_end) {
+            (Observed::Missing, _) | (Observed::Partial, _) => CoreOutcome::MissingCreationTime,
+            (_, Observed::Missing) | (_, Observed::Partial) => CoreOutcome::MissingWindowEnd,
+            (Observed::Known(_), Observed::Known(_)) => CoreOutcome::MissingWindowEnd,
+        };
+    };
+    let age = flux_core::age_days(i128::from(c), i128::from(w));
+    if !flux_core::age_is_admissible(age) {
+        return CoreOutcome::InvalidObservation {
+            created_at_epoch_day: c,
+            window_end_epoch_day: w,
+        };
+    }
+    let Ok(age_days) = i64::try_from(age) else {
+        return CoreOutcome::InvalidObservation {
+            created_at_epoch_day: c,
+            window_end_epoch_day: w,
+        };
+    };
+    match manual {
+        Observed::Missing | Observed::Partial => return CoreOutcome::MissingManualFlag,
+        Observed::Known(false) => return CoreOutcome::NotManual,
+        Observed::Known(true) => {}
+    }
+    if !flux_core::old_manual_age_meets_threshold(age_days) {
+        return CoreOutcome::BelowAgeThreshold {
+            observed_age_days: age_days,
+        };
+    }
+    match protection {
+        Observed::Missing | Observed::Partial => CoreOutcome::MissingProtectionState,
+        Observed::Known(ProtectionState::Unprotected) => CoreOutcome::Waste { age_days },
+        Observed::Known(p) => CoreOutcome::ExclusionProtected { state: p },
     }
 }
 
@@ -1232,66 +1226,62 @@ pub fn classify_unreferenced_ebs(
     volume_referenced: Observed<bool>,
     protection: Observed<ProtectionState>,
 ) -> CoreOutcome {
-    match (created, window_end) {
-        (Observed::Known(c), Observed::Known(w)) => {
-            let age = flux_core::age_days(i128::from(c), i128::from(w));
-            if !flux_core::age_is_admissible(age) {
-                return CoreOutcome::InvalidObservation {
-                    created_at_epoch_day: c,
-                    window_end_epoch_day: w,
-                };
-            }
-            let Ok(age_days) = i64::try_from(age) else {
-                return CoreOutcome::InvalidObservation {
-                    created_at_epoch_day: c,
-                    window_end_epoch_day: w,
-                };
+    let (Observed::Known(c), Observed::Known(w)) = (created, window_end) else {
+        return match (created, window_end) {
+            (Observed::Missing, _) | (Observed::Partial, _) => CoreOutcome::MissingCreationTime,
+            (_, Observed::Missing) | (_, Observed::Partial) => CoreOutcome::MissingWindowEnd,
+            (Observed::Known(_), Observed::Known(_)) => CoreOutcome::MissingWindowEnd,
+        };
+    };
+    let age = flux_core::age_days(i128::from(c), i128::from(w));
+    if !flux_core::age_is_admissible(age) {
+        return CoreOutcome::InvalidObservation {
+            created_at_epoch_day: c,
+            window_end_epoch_day: w,
+        };
+    }
+    let Ok(age_days) = i64::try_from(age) else {
+        return CoreOutcome::InvalidObservation {
+            created_at_epoch_day: c,
+            window_end_epoch_day: w,
+        };
+    };
+    if !flux_core::unreferenced_ebs_age_meets_threshold(age_days) {
+        return CoreOutcome::BelowAgeThreshold {
+            observed_age_days: age_days,
+        };
+    }
+    match scope_complete {
+        Observed::Missing => return CoreOutcome::MissingScope,
+        Observed::Partial => return CoreOutcome::PartialScope,
+        Observed::Known(false) => {
+            return CoreOutcome::IncompleteScopeCoverage {
+                window_end_epoch_day: w,
             };
-            if !flux_core::unreferenced_ebs_age_meets_threshold(age_days) {
-                return CoreOutcome::BelowAgeThreshold {
-                    observed_age_days: age_days,
-                };
-            }
-            match scope_complete {
-                Observed::Missing => return CoreOutcome::MissingScope,
-                Observed::Partial => return CoreOutcome::PartialScope,
-                Observed::Known(false) => {
-                    return CoreOutcome::IncompleteScopeCoverage {
-                        window_end_epoch_day: w,
-                    };
-                }
-                Observed::Known(true) => {}
-            }
-            match ami_referenced {
-                Observed::Missing | Observed::Partial => return CoreOutcome::MissingAmIReference,
-                Observed::Known(true) => return CoreOutcome::AmIReferenced,
-                Observed::Known(false) => {}
-            }
-            match volume_referenced {
-                Observed::Missing | Observed::Partial => {
-                    return CoreOutcome::MissingVolumeReference;
-                }
-                Observed::Known(true) => return CoreOutcome::VolumeReferenced,
-                Observed::Known(false) => {}
-            }
-            match protection {
-                Observed::Missing | Observed::Partial => CoreOutcome::MissingProtectionState,
-                Observed::Known(state) => {
-                    let authorized = flux_core::cleanup_authorized(
-                        true,
-                        matches!(state, ProtectionState::Unprotected),
-                    );
-                    if authorized {
-                        CoreOutcome::Waste { age_days }
-                    } else {
-                        CoreOutcome::ExclusionProtected { state }
-                    }
-                }
+        }
+        Observed::Known(true) => {}
+    }
+    match ami_referenced {
+        Observed::Missing | Observed::Partial => return CoreOutcome::MissingAmIReference,
+        Observed::Known(true) => return CoreOutcome::AmIReferenced,
+        Observed::Known(false) => {}
+    }
+    match volume_referenced {
+        Observed::Missing | Observed::Partial => return CoreOutcome::MissingVolumeReference,
+        Observed::Known(true) => return CoreOutcome::VolumeReferenced,
+        Observed::Known(false) => {}
+    }
+    match protection {
+        Observed::Missing | Observed::Partial => CoreOutcome::MissingProtectionState,
+        Observed::Known(state) => {
+            let authorized =
+                flux_core::cleanup_authorized(true, matches!(state, ProtectionState::Unprotected));
+            if authorized {
+                CoreOutcome::Waste { age_days }
+            } else {
+                CoreOutcome::ExclusionProtected { state }
             }
         }
-        (Observed::Missing, _) | (Observed::Partial, _) => CoreOutcome::MissingCreationTime,
-        (_, Observed::Missing) => CoreOutcome::MissingWindowEnd,
-        (_, Observed::Partial) => CoreOutcome::MissingWindowEnd,
     }
 }
 
@@ -1341,9 +1331,9 @@ fn observed_bool_equal(left: Observed<bool>, right: Observed<bool>) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_i128_equal_spec(left, right)))]
-fn observed_i128_equal(left: Observed<i128>, right: Observed<i128>) -> bool {
-    match (left, right) {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_i128_equal_spec(*left, *right)))]
+fn observed_i128_equal(left: &Observed<i128>, right: &Observed<i128>) -> bool {
+    match (*left, *right) {
         (Observed::Known(known_left), Observed::Known(known_right)) => known_left == known_right,
         (Observed::Missing, Observed::Missing) | (Observed::Partial, Observed::Partial) => true,
         _ => false,
@@ -1384,13 +1374,13 @@ fn observed_protection_equal(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == evidence_facts_equal_spec(previous, current)))]
-fn evidence_facts_equal(previous: EvidenceFacts, current: EvidenceFacts) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == evidence_facts_equal_spec(*previous, *current)))]
+fn evidence_facts_equal(previous: &EvidenceFacts, current: &EvidenceFacts) -> bool {
     observed_i64_equal(previous.created_at_epoch_day, current.created_at_epoch_day)
         && observed_i64_equal(previous.window_end_epoch_day, current.window_end_epoch_day)
         && observed_bool_equal(previous.manual, current.manual)
         && observed_protection_equal(previous.protection, current.protection)
-        && observed_i128_equal(previous.size_bytes, current.size_bytes)
+        && observed_i128_equal(&previous.size_bytes, &current.size_bytes)
         && observed_bool_equal(previous.scope_complete, current.scope_complete)
         && observed_bool_equal(previous.ami_referenced, current.ami_referenced)
         && observed_bool_equal(previous.volume_referenced, current.volume_referenced)
@@ -1404,7 +1394,7 @@ pub fn decide_duplicate(
     current: EvidenceFacts,
     already_conflicting: bool,
 ) -> DuplicateDecision {
-    if already_conflicting || evidence_facts_equal(previous, current) {
+    if already_conflicting || evidence_facts_equal(&previous, &current) {
         DuplicateDecision::KeepExisting
     } else {
         DuplicateDecision::MarkConflicting
@@ -1445,9 +1435,9 @@ fn finding_reason_for(check: CheckId) -> FindingReason {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == remediation_for_outcome_spec(check, outcome)))]
-fn remediation_for(check: CheckId, outcome: CoreOutcome) -> Option<Remediation> {
-    match outcome {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == remediation_for_outcome_spec(check, *outcome)))]
+fn remediation_for(check: CheckId, outcome: &CoreOutcome) -> Option<Remediation> {
+    match *outcome {
         CoreOutcome::Waste { .. } => match check {
             CheckId::OldManualDbSnapshot => Some(Remediation::OwnerReviewExpiryAndRetention),
             CheckId::UnreferencedEbsSnapshot => Some(Remediation::OwnerReviewReferenceClosure),
@@ -1471,9 +1461,9 @@ fn remediation_for(check: CheckId, outcome: CoreOutcome) -> Option<Remediation> 
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures effect_matches_outcome_spec(outcome, result)))]
-fn effect_for(outcome: CoreOutcome) -> EconomicEffect {
-    match outcome {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures effect_matches_outcome_spec(*outcome, result)))]
+fn effect_for(outcome: &CoreOutcome) -> EconomicEffect {
+    match *outcome {
         CoreOutcome::Waste { .. } => {
             EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::HygieneOnly)
         }
@@ -1498,9 +1488,9 @@ fn effect_for(outcome: CoreOutcome) -> EconomicEffect {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures disposition_matches_outcome_spec(check, outcome, result)))]
-fn disposition_for(check: CheckId, outcome: CoreOutcome) -> Disposition {
-    match outcome {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures disposition_matches_outcome_spec(check, *outcome, result)))]
+fn disposition_for(check: CheckId, outcome: &CoreOutcome) -> Disposition {
+    match *outcome {
         CoreOutcome::Waste { .. } => Disposition::Finding {
             class: FindingClass::Waste,
             reason: finding_reason_for(check),
@@ -1617,10 +1607,10 @@ pub(crate) fn publication_for(
     let outcome = decide(check, facts);
     PublicationDecision {
         id: check,
-        disposition: disposition_for(check, outcome),
+        disposition: disposition_for(check, &outcome),
         evidence,
-        economic_effect: effect_for(outcome),
-        remediation: remediation_for(check, outcome),
+        economic_effect: effect_for(&outcome),
+        remediation: remediation_for(check, &outcome),
     }
 }
 
@@ -2036,11 +2026,8 @@ pub fn recommendations_for_pack<'data>(
 
 #[cfg(not(inventory_verus))]
 pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
-    use std::collections::{BTreeMap, btree_map::Entry};
-    fn identity(ev: &Wbackup01Evidence) -> (&'static str, &str) {
-        (check_for_kind(ev.kind).as_str(), ev.snapshot_id.as_str())
-    }
-    if crate::waste::bindings::short_distinct(evidences, &identity) {
+    use std::collections::BTreeMap;
+    if crate::waste::bindings::short_distinct(evidences, &identity_of) {
         return evidences.iter().map(evaluate_wbackup01).collect();
     }
     const INLINE: usize = 16;
@@ -2048,58 +2035,98 @@ pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
     let mut inline: [Option<&Wbackup01Evidence>; INLINE] = [None; INLINE];
     let mut results = Vec::with_capacity(evidences.len().min(INLINE));
     for current in evidences {
-        let key = identity(current);
+        let key = identity_of(current);
         let prior = if evidences.len() <= INLINE {
-            let found = inline
-                .iter()
-                .copied()
-                .map_while(std::convert::identity)
-                .enumerate()
-                .find(|(_, row)| identity(row) == key);
-            if found.is_none()
-                && let Some(slot) = inline.get_mut(results.len())
-            {
-                *slot = Some(current);
-            }
-            found
+            inline_prior(&mut inline, &results, current, key)
         } else {
-            match positions.entry(key) {
-                Entry::Vacant(slot) => {
-                    slot.insert((results.len(), current));
-                    None
-                }
-                Entry::Occupied(slot) => Some(*slot.get()),
-            }
+            map_prior(&mut positions, &results, current, key)
         };
         let Some((index, earlier)) = prior else {
             results.push(evaluate_wbackup01(current));
             continue;
         };
-        if let Some(existing) = results.get_mut(index) {
-            let previous = PreviousPublication {
-                index,
-                facts: earlier.facts(),
-                already_conflicting: matches!(
-                    existing.disposition,
-                    Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
-                ),
-            };
-            let provenance_conflict = !previous.already_conflicting
-                && (earlier.evidence_source != current.evidence_source
-                    || earlier.evidence_reference != current.evidence_reference
-                    || earlier.evidence_period != current.evidence_period
-                    || earlier.observed_at_ms != current.observed_at_ms);
-            if provenance_conflict
-                || matches!(
-                    decide_pack_admission(Some(previous), current.facts()),
-                    PackAdmission::MarkConflicting(_)
-                )
-            {
-                *existing = into_check_result(current, &conflicting_publication(existing.id));
-            }
-        }
+        reconcile_prior(&mut results, index, earlier, current);
     }
     results
+}
+
+#[cfg(not(inventory_verus))]
+fn inline_prior<'a>(
+    inline: &mut [Option<&'a Wbackup01Evidence>],
+    results: &[CheckResult],
+    current: &'a Wbackup01Evidence,
+    key: (&'static str, &str),
+) -> Option<(usize, &'a Wbackup01Evidence)> {
+    let found = inline
+        .iter()
+        .copied()
+        .map_while(std::convert::identity)
+        .enumerate()
+        .find(|(_, row)| identity_of(row) == key);
+    if found.is_none()
+        && let Some(slot) = inline.get_mut(results.len())
+    {
+        *slot = Some(current);
+    }
+    found
+}
+
+#[cfg(not(inventory_verus))]
+fn map_prior<'a>(
+    positions: &mut std::collections::BTreeMap<
+        (&'static str, &'a str),
+        (usize, &'a Wbackup01Evidence),
+    >,
+    results: &[CheckResult],
+    current: &'a Wbackup01Evidence,
+    key: (&'static str, &'a str),
+) -> Option<(usize, &'a Wbackup01Evidence)> {
+    use std::collections::btree_map::Entry;
+    match positions.entry(key) {
+        Entry::Vacant(slot) => {
+            slot.insert((results.len(), current));
+            None
+        }
+        Entry::Occupied(slot) => Some(*slot.get()),
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn identity_of(ev: &Wbackup01Evidence) -> (&'static str, &str) {
+    (check_for_kind(ev.kind).as_str(), ev.snapshot_id.as_str())
+}
+
+#[cfg(not(inventory_verus))]
+fn reconcile_prior<'a>(
+    results: &mut [CheckResult],
+    index: usize,
+    earlier: &'a Wbackup01Evidence,
+    current: &'a Wbackup01Evidence,
+) {
+    let Some(existing) = results.get_mut(index) else {
+        return;
+    };
+    let previous = PreviousPublication {
+        index,
+        facts: earlier.facts(),
+        already_conflicting: matches!(
+            existing.disposition,
+            Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        ),
+    };
+    let provenance_conflict = !previous.already_conflicting
+        && (earlier.evidence_source != current.evidence_source
+            || earlier.evidence_reference != current.evidence_reference
+            || earlier.evidence_period != current.evidence_period
+            || earlier.observed_at_ms != current.observed_at_ms);
+    if provenance_conflict
+        || matches!(
+            decide_pack_admission(Some(previous), current.facts()),
+            PackAdmission::MarkConflicting(_)
+        )
+    {
+        *existing = into_check_result(current, &conflicting_publication(existing.id));
+    }
 }
 
 #[cfg(kani)]

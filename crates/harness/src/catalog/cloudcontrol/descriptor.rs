@@ -6,7 +6,7 @@ use crate::HarnessError;
 use crate::catalog::archive::{Entry, handlers};
 use crate::catalog::cloudcontrol::{handler_schema, truthy};
 use crate::catalog::descriptor_doc::{
-    identity_fields, redaction_fields, schema_fields, source_fields,
+    Identity, identity_fields, redaction_fields, schema_fields, source_fields,
 };
 use crate::catalog::json::Json;
 use crate::catalog::rules::{
@@ -29,18 +29,25 @@ struct Parts {
     rules: Vec<Rule>,
 }
 
-pub(super) fn descriptor(
-    service: &str,
-    resource: &str,
-    name: &str,
-    entry: &Entry,
-    schema: &Value,
-    is_new: bool,
-    global: &BTreeSet<String>,
-) -> Result<Json, HarnessError> {
-    eligibility(name, schema)?;
-    let parts = describe((service, resource), name, schema, is_new, global)?;
-    Ok(document_row(service, entry, schema, resource, name, &parts))
+pub(super) struct DescriptorInput<'a> {
+    pub service: &'a str,
+    pub resource: &'a str,
+    pub name: &'a str,
+    pub entry: &'a Entry,
+    pub is_new: bool,
+    pub global: &'a BTreeSet<String>,
+}
+
+pub(super) fn descriptor(input: DescriptorInput<'_>, schema: &Value) -> Result<Json, HarnessError> {
+    eligibility(input.name, schema)?;
+    let parts = describe(
+        (input.service, input.resource),
+        input.name,
+        schema,
+        input.is_new,
+        input.global,
+    )?;
+    Ok(document_row(input, schema, &parts))
 }
 
 fn eligibility(name: &str, schema: &Value) -> Result<(), HarnessError> {
@@ -109,29 +116,22 @@ fn native_kind(service: &str, resource: &str, name: &str) -> String {
     )
 }
 
-fn document_row(
-    service: &str,
-    entry: &Entry,
-    schema: &Value,
-    resource: &str,
-    name: &str,
-    parts: &Parts,
-) -> Json {
+fn document_row(input: DescriptorInput<'_>, schema: &Value, parts: &Parts) -> Json {
     let paths = &parts.paths;
-    let mut entries: Vec<_> = identity_fields(
-        service,
-        resource,
-        name,
-        &parts.kind,
-        false,
-        parts.list_validation,
-    )
+    let mut entries: Vec<_> = identity_fields(Identity {
+        service: input.service,
+        resource: input.resource,
+        name: input.name,
+        kind: &parts.kind,
+        list_requires_model: false,
+        list_validation: parts.list_validation,
+    })
     .collect();
     entries.extend(schema_fields(
         &paths.primary,
         &parts.arns,
-        arn_template(name),
-        arn_identifier_pointer(name, &paths.primary),
+        arn_template(input.name),
+        arn_identifier_pointer(input.name, &paths.primary),
         &parts.name_pointers,
     ));
     entries.extend(redaction_fields(
@@ -139,7 +139,7 @@ fn document_row(
         &paths.sensitive,
         &parts.rules,
     ));
-    entries.extend(source_fields(entry, schema, paths.columns.clone()));
+    entries.extend(source_fields(input.entry, schema, paths.columns.clone()));
     Json::Object(entries)
 }
 

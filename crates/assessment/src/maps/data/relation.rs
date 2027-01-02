@@ -140,19 +140,14 @@ pub(crate) fn observed_data_edge_admitted(
     classification == classify_data_relation_spec(relation, source_store, target_store),
 ))]
 pub(crate) fn classify_data_relation(relation: &str, source_store: bool, target_store: bool) -> u8 {
-    if is_access_relation(relation) {
-        if source_store || target_store {
-            ACCESS_RELATION
-        } else {
-            UNSUPPORTED_RELATION
-        }
-    } else if is_replication_relation(relation) {
-        if source_store && target_store {
-            REPLICATION_RELATION
-        } else {
-            UNSUPPORTED_RELATION
-        }
-    } else {
-        0
+    if is_access_relation(relation) && (source_store || target_store) {
+        return ACCESS_RELATION;
     }
+    if is_replication_relation(relation) && source_store && target_store {
+        return REPLICATION_RELATION;
+    }
+    if is_access_relation(relation) || is_replication_relation(relation) {
+        return UNSUPPORTED_RELATION;
+    }
+    0
 }

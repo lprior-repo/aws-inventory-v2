@@ -1,9 +1,11 @@
 use super::{
     Cow, DiscoveryContext, IdentityContext, IdentityFieldPlan, IdentityTextValidation, Record,
     RecordRead, SweepError, ValueRef, Write, identity_text, map_text, path_value, typed_operand,
-    validate_arn, value_text,
+    validate_arn,
 };
-use inventory_core::{catalog::runtime::ContextSource, record::FieldId};
+use inventory_core::{
+    catalog::runtime::ContextSource, inventory::DiscoveryValueQuery, record::FieldId,
+};
 
 pub(super) struct Fields<'a, 'ctx, 'catalog> {
     pub row: &'a dyn RecordRead,
@@ -104,12 +106,18 @@ impl<'a> Fields<'a, '_, '_> {
             .ok_or(SweepError::Operation(
                 "identity requires durable discovery context",
             ))?
-            .value(service, operation, source, path)
+            .value(&DiscoveryValueQuery {
+                service,
+                operation,
+                branch: None,
+                source,
+                path,
+            })
             .map_err(|_| SweepError::Operation("invalid durable discovery context"))?
             .ok_or(SweepError::Operation(
                 "required discovery ancestor identity is absent",
             ))
-            .and_then(value_text)
+            .and_then(super::super::value_text)
     }
 }
 

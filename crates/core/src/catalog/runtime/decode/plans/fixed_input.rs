@@ -11,8 +11,8 @@ enum Work<'a> {
     Object(Vec<Key>),
 }
 
-pub(super) fn decode(value: ValueRef<'_>) -> Result<BindingValue, RuntimeCatalogError> {
-    let mut work = vec![Work::Read(value, 0)];
+pub(super) fn decode(value: &ValueRef<'_>) -> Result<BindingValue, RuntimeCatalogError> {
+    let mut work = vec![Work::Read(*value, 0)];
     let mut output = Vec::new();
     let mut nodes = 0usize;
     let mut bytes = 0usize;
@@ -117,7 +117,7 @@ fn read<'a>(
         ValueRef::Time(time_value) => Some(BindingValue::Timestamp(time_value)),
         ValueRef::List(values) => {
             let children = values
-                .iter()?
+                .try_iter()?
                 .take(BindingValue::MAX_COLLECTION.saturating_add(1))
                 .collect::<Result<Vec<_>, _>>()?;
             collection(children.len())?;
@@ -132,7 +132,7 @@ fn read<'a>(
         }
         ValueRef::Map(values) => {
             let entries = values
-                .iter()?
+                .try_iter()?
                 .take(BindingValue::MAX_COLLECTION.saturating_add(1))
                 .collect::<Result<Vec<_>, _>>()?;
             collection(entries.len())?;
@@ -429,12 +429,11 @@ mod tests {
     fn decoded(value: Value) -> Result<BindingValue, RuntimeCatalogError> {
         let id = FieldId::new(1)?;
         let record = Record::encode(&Value::Map(BTreeMap::from([(Key::Field(id), value)])))?;
-        decode(
-            record
-                .root()
-                .get_field(id)?
-                .ok_or(RuntimeCatalogError::Capability)?,
-        )
+        let value = record
+            .root()
+            .get_field(id)?
+            .ok_or(RuntimeCatalogError::Capability)?;
+        decode(&value)
     }
 
     #[test]

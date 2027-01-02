@@ -81,15 +81,7 @@ fn write_frame<W: minicbor::encode::Write>(
         .map_err(|_| MeterError::Encode)?;
     for series in &frame.series {
         if clock.is_some() {
-            if series.samples.len() > MAX_POINTS {
-                return Err(MeterError::PointCount(series.samples.len()));
-            }
-            validate_provenance(&series.provenance)?;
-            validate_source_window(
-                &frame.window,
-                &series.provenance.source_id,
-                series.provenance.origin,
-            )?;
+            validate_series(frame, series)?;
         }
         let points = u64::try_from(series.samples.len()).map_err(|_| MeterError::Encode)?;
         encoder
@@ -98,22 +90,54 @@ fn write_frame<W: minicbor::encode::Write>(
             .and_then(|e| e.array(points))
             .map_err(|_| MeterError::Encode)?;
         for sample in &series.samples {
-            if let Some(present_clock) = clock {
-                validated_value_bits(sample.value)?;
-                align_timestamp(TimestampUnit::Millis, sample.timestamp_ms)?;
-                validate_timestamp_unit(series.unit, sample.timestamp_ms)?;
-                validate_sample_timestamp(&frame.window, sample.timestamp_ms, present_clock)?;
-            }
-            let wire_ts = encode_timestamp(series.unit, sample.timestamp_ms);
-            encoder
-                .array(2)
-                .and_then(|e| e.i64(wire_ts))
-                .and_then(|e| e.f64(sample.value))
-                .map_err(|_| MeterError::Encode)?;
+            write_sample(&mut encoder, frame, series, sample, clock)?;
         }
         encode_provenance(&mut encoder, &series.provenance).map_err(|_| MeterError::Encode)?;
     }
     Ok(encoder.into_writer())
+}
+
+fn write_sample<W: minicbor::encode::Write>(
+    encoder: &mut minicbor::Encoder<W>,
+    frame: &MeterFrame,
+    series: &SeriesWire,
+    sample: &Sample,
+    clock: Option<&Clock>,
+) -> Result<(), MeterError> {
+    if let Some(present_clock) = clock {
+        validate_sample(frame, series, sample, present_clock)?;
+    }
+    let wire_ts = encode_timestamp(series.unit, sample.timestamp_ms);
+    encoder
+        .array(2)
+        .and_then(|e| e.i64(wire_ts))
+        .and_then(|e| e.f64(sample.value))
+        .map_err(|_| MeterError::Encode)?;
+    Ok(())
+}
+
+fn validate_series(frame: &MeterFrame, series: &SeriesWire) -> Result<(), MeterError> {
+    if series.samples.len() > MAX_POINTS {
+        return Err(MeterError::PointCount(series.samples.len()));
+    }
+    validate_provenance(&series.provenance)?;
+    validate_source_window(
+        &frame.window,
+        &series.provenance.source_id,
+        series.provenance.origin,
+    )
+}
+
+fn validate_sample(
+    frame: &MeterFrame,
+    series: &SeriesWire,
+    sample: &Sample,
+    clock: &Clock,
+) -> Result<(), MeterError> {
+    validated_value_bits(sample.value)?;
+    align_timestamp(TimestampUnit::Millis, sample.timestamp_ms)?;
+    validate_timestamp_unit(series.unit, sample.timestamp_ms)?;
+    validate_sample_timestamp(&frame.window, sample.timestamp_ms, clock)
 }
 
 fn encode_provenance<W: minicbor::encode::Write>(
@@ -222,6 +246,86 @@ fn decode_origin(decoder: &mut minicbor::Decoder<'_>) -> Result<SampleOrigin, Me
     }
 }
 
+fn decode_scope(decoder: &mut minicbor::Decoder<'_>) -> Result<ResourceScope, MeterError> {
+    match array_len(decoder)? {
+        2 => {
+            if decoder.u8().map_err(|_| MeterError::Decode)? != 0 {
+                return Err(MeterError::Malformed);
+            }
+            Ok(ResourceScope::Known {
+                id: decode_text(decoder)?,
+            })
+        }
+        3 => {
+            if decoder.u8().map_err(|_| MeterError::Decode)? != 1 {
+                return Err(MeterError::Malformed);
+            }
+            Ok(ResourceScope::Unknown {
+                explanation: decode_text(decoder)?,
+                evidence_id: decode_text(decoder)?,
+            })
+        }
+        _ => Err(MeterError::Malformed),
+    }
+}
+
+fn decode_eligibility(
+    decoder: &mut minicbor::Decoder<'_>,
+) -> Result<ResourceEligibility, MeterError> {
+    match array_len(decoder)? {
+        1 => match decoder.u8().map_err(|_| MeterError::Decode)? {
+            0 => Ok(ResourceEligibility::Eligible),
+            1 => Ok(ResourceEligibility::Default),
+            _ => Err(MeterError::Malformed),
+        },
+        3 => {
+            let tag = decoder.u8().map_err(|_| MeterError::Decode)?;
+            let explanation = decode_text(decoder)?;
+            let evidence_id = decode_text(decoder)?;
+            match tag {
+                2 => Ok(ResourceEligibility::Ineligible {
+                    explanation,
+                    evidence_id,
+                }),
+                3 => Ok(ResourceEligibility::Unknown {
+                    explanation,
+                    evidence_id,
+                }),
+                _ => Err(MeterError::Malformed),
+            }
+        }
+        _ => Err(MeterError::Malformed),
+    }
+}
+
+fn decode_completeness(
+    decoder: &mut minicbor::Decoder<'_>,
+) -> Result<SourceCompleteness, MeterError> {
+    match array_len(decoder)? {
+        1 => match decoder.u8().map_err(|_| MeterError::Decode)? {
+            0 => Ok(SourceCompleteness::Complete),
+            _ => Err(MeterError::Malformed),
+        },
+        3 => {
+            let tag = decoder.u8().map_err(|_| MeterError::Decode)?;
+            let explanation = decode_text(decoder)?;
+            let evidence_id = decode_text(decoder)?;
+            match tag {
+                1 => Ok(SourceCompleteness::Partial {
+                    explanation,
+                    evidence_id,
+                }),
+                2 => Ok(SourceCompleteness::Unknown {
+                    explanation,
+                    evidence_id,
+                }),
+                _ => Err(MeterError::Malformed),
+            }
+        }
+        _ => Err(MeterError::Malformed),
+    }
+}
+
 fn decode_provenance(decoder: &mut minicbor::Decoder<'_>) -> Result<SeriesProvenance, MeterError> {
     if array_len(decoder)? != 7 {
         return Err(MeterError::Malformed);
@@ -231,73 +335,9 @@ fn decode_provenance(decoder: &mut minicbor::Decoder<'_>) -> Result<SeriesProven
     let origin = decode_origin(decoder)?;
     let code = decoder.u8().map_err(|_| MeterError::Decode)?;
     let metric_unit = MetricUnit::from_code(code)?;
-    let scope = match array_len(decoder)? {
-        2 => {
-            if decoder.u8().map_err(|_| MeterError::Decode)? != 0 {
-                return Err(MeterError::Malformed);
-            }
-            ResourceScope::Known {
-                id: decode_text(decoder)?,
-            }
-        }
-        3 => {
-            if decoder.u8().map_err(|_| MeterError::Decode)? != 1 {
-                return Err(MeterError::Malformed);
-            }
-            ResourceScope::Unknown {
-                explanation: decode_text(decoder)?,
-                evidence_id: decode_text(decoder)?,
-            }
-        }
-        _ => return Err(MeterError::Malformed),
-    };
-    let eligibility = match array_len(decoder)? {
-        1 => match decoder.u8().map_err(|_| MeterError::Decode)? {
-            0 => ResourceEligibility::Eligible,
-            1 => ResourceEligibility::Default,
-            _ => return Err(MeterError::Malformed),
-        },
-        3 => {
-            let tag = decoder.u8().map_err(|_| MeterError::Decode)?;
-            let explanation = decode_text(decoder)?;
-            let evidence_id = decode_text(decoder)?;
-            match tag {
-                2 => ResourceEligibility::Ineligible {
-                    explanation,
-                    evidence_id,
-                },
-                3 => ResourceEligibility::Unknown {
-                    explanation,
-                    evidence_id,
-                },
-                _ => return Err(MeterError::Malformed),
-            }
-        }
-        _ => return Err(MeterError::Malformed),
-    };
-    let completeness = match array_len(decoder)? {
-        1 => match decoder.u8().map_err(|_| MeterError::Decode)? {
-            0 => SourceCompleteness::Complete,
-            _ => return Err(MeterError::Malformed),
-        },
-        3 => {
-            let tag = decoder.u8().map_err(|_| MeterError::Decode)?;
-            let explanation = decode_text(decoder)?;
-            let evidence_id = decode_text(decoder)?;
-            match tag {
-                1 => SourceCompleteness::Partial {
-                    explanation,
-                    evidence_id,
-                },
-                2 => SourceCompleteness::Unknown {
-                    explanation,
-                    evidence_id,
-                },
-                _ => return Err(MeterError::Malformed),
-            }
-        }
-        _ => return Err(MeterError::Malformed),
-    };
+    let scope = decode_scope(decoder)?;
+    let eligibility = decode_eligibility(decoder)?;
+    let completeness = decode_completeness(decoder)?;
     Ok(SeriesProvenance {
         source_id,
         source_evidence_id,

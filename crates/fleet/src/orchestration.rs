@@ -9,7 +9,13 @@ use inventory_fleet_core::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{FleetReport, report::elapsed};
+use crate::{FleetReport, report::OrderedAccounts, report::elapsed};
+
+pub(crate) struct ExecutionLimits {
+    pub timeout: Duration,
+    pub grace: Duration,
+    pub multiplexed: bool,
+}
 
 mod deadline;
 
@@ -71,7 +77,18 @@ pub async fn run(
     let local = cancel.child_token();
     let mut failure = None;
     let jobs = stream::iter(plan.selected(shard))
-        .map(|target| execute(target, runner, &local, timeout, grace, true))
+        .map(|target| {
+            execute(
+                target,
+                runner,
+                &local,
+                ExecutionLimits {
+                    timeout,
+                    grace,
+                    multiplexed: true,
+                },
+            )
+        })
         .buffer_unordered(usize::from(budget.active_accounts));
     tokio::pin!(jobs);
     while let Some((id, report)) = jobs.next().await {
@@ -94,8 +111,16 @@ pub async fn run(
         return Err(error);
     }
     accounts.sort_unstable_by(|left, right| left.account.cmp(&right.account));
-    let mut report =
-        FleetReport::from_ordered_accounts(plan, shard, selected, started, totals, accounts);
+    let mut report = FleetReport::from_ordered_accounts(
+        plan,
+        OrderedAccounts {
+            shard,
+            selected,
+            started,
+            totals,
+            accounts,
+        },
+    );
     report.transport = runner.transport_report();
     report.aws_limits = runner.aws_limits_report();
     report.aws_limits.sort_unstable_by(|left, right| {
@@ -116,13 +141,19 @@ pub(crate) async fn execute(
     target: &Target,
     runner: &impl AccountRunner,
     parent: &CancellationToken,
-    timeout: Duration,
-    grace: Duration,
-    multiplexed: bool,
+    limits: ExecutionLimits,
 ) -> (inventory_fleet_core::TargetId, AccountReport) {
+    let ExecutionLimits {
+        timeout,
+        grace,
+        multiplexed,
+    } = limits;
     let started = Instant::now();
     if parent.is_cancelled() {
-        return (target.id(), failed(target, CANCELLED_BEFORE_START, started));
+        return (
+            target.id(),
+            failed(target, &CANCELLED_BEFORE_START, started),
+        );
     }
     let cancel = parent.child_token();
     let deadline = match tokio::time::Instant::now().checked_add(timeout) {
@@ -132,7 +163,7 @@ pub(crate) async fn execute(
                 target.id(),
                 failed(
                     target,
-                    RunFailure::failed("account_deadline_overflow"),
+                    &RunFailure::failed("account_deadline_overflow"),
                     started,
                 ),
             );
@@ -160,14 +191,14 @@ pub(crate) async fn execute(
         }
     };
     if let Err(error) = stop_result {
-        return (target.id(), failed(target, error, started));
+        return (target.id(), failed(target, &error, started));
     }
     match work_outcome {
         Ok(mut report) => {
             report.elapsed_ms = elapsed(started);
             (target.id(), report)
         }
-        Err(error) => (target.id(), failed(target, error, started)),
+        Err(error) => (target.id(), failed(target, &error, started)),
     }
 }
 
@@ -239,7 +270,7 @@ where
     Err(RunFailure { outcome, code })
 }
 
-pub(crate) fn failed(target: &Target, error: RunFailure, started: Instant) -> AccountReport {
+fn failed(target: &Target, error: &RunFailure, started: Instant) -> AccountReport {
     AccountReport {
         account: target.account().to_owned(),
         outcome: error.outcome,

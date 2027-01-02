@@ -504,18 +504,19 @@ impl SnapshotSession {
     #[must_use]
     pub fn status(&self) -> SessionStatus {
         if self.progress.blocked {
-            SessionStatus::Incomplete
-        } else if !completion_valid(self.progress) {
-            SessionStatus::InProgress
-        } else if self
+            return SessionStatus::Incomplete;
+        }
+        if !completion_valid(self.progress) {
+            return SessionStatus::InProgress;
+        }
+        if self
             .children
             .iter()
             .all(|child| child.readiness == ChildReadiness::Ready)
         {
-            SessionStatus::Complete
-        } else {
-            SessionStatus::WaitingForChildren
+            return SessionStatus::Complete;
         }
+        SessionStatus::WaitingForChildren
     }
 
     pub fn take_publication(&mut self) -> Result<Option<ChildPublication<'_>>, SnapshotError> {
@@ -835,15 +836,14 @@ fn validate_sweep_request(
     tokens: Option<&RequestTokenPlans>,
 ) -> Result<(), SnapshotError> {
     let Some(present_tokens) = tokens else {
-        let leaves = validate_unplanned_request_map(request, 0)?;
+        let leaves = validate_unplanned_request_map(request)?;
         return if leaves == 0 {
             Err(SnapshotError::InvalidCursor)
         } else {
             Ok(())
         };
     };
-    let mut path = [None; 8];
-    let leaves = validate_sweep_request_map(request, present_tokens, &mut path, 0)?;
+    let leaves = validate_sweep_request_map(request, present_tokens)?;
     if leaves == 0 {
         return Err(SnapshotError::InvalidCursor);
     }
@@ -863,72 +863,187 @@ fn validate_sweep_request(
     Ok(())
 }
 
-fn validate_unplanned_request_map(map: MapRef<'_>, depth: usize) -> Result<usize, SnapshotError> {
-    if depth >= 8 || map.count().map_err(|error| checkpoint_error(&error))? == 0 {
+struct UnplannedWalk<'a> {
+    pending: Vec<(MapRef<'a>, usize)>,
+    leaves: usize,
+}
+
+impl<'a> UnplannedWalk<'a> {
+    fn new(map: MapRef<'a>) -> Result<Self, SnapshotError> {
+        let mut pending = crate::try_vec_exact(8, SnapshotError::Allocation)?;
+        validate_child_shape(map, 0)?;
+        pending.push((map, 0));
+        Ok(Self { pending, leaves: 0 })
+    }
+
+    fn run(mut self) -> Result<usize, SnapshotError> {
+        while let Some((map, depth)) = self.pending.pop() {
+            self.visit(map, depth)?;
+        }
+        Ok(self.leaves)
+    }
+
+    fn visit(&mut self, map: MapRef<'a>, depth: usize) -> Result<(), SnapshotError> {
+        for entry in map.try_iter().map_err(|error| checkpoint_error(&error))? {
+            let (key, value) = entry.map_err(|error| checkpoint_error(&error))?;
+            self.entry(key, value, depth)?;
+        }
+        Ok(())
+    }
+
+    fn entry(
+        &mut self,
+        key: KeyRef<'a>,
+        value: ValueRef<'a>,
+        depth: usize,
+    ) -> Result<(), SnapshotError> {
+        if !matches!(key, KeyRef::Field(_)) {
+            return Err(SnapshotError::InvalidCursor);
+        }
+        match value {
+            ValueRef::Text(text_value) if !text_value.is_empty() => self.count_leaf(),
+            ValueRef::Int(_) | ValueRef::Bool(_) => self.count_leaf(),
+            ValueRef::Map(child) => self.descend(child, depth),
+            ValueRef::Null
+            | ValueRef::Text(_)
+            | ValueRef::Float(_)
+            | ValueRef::Bytes(_)
+            | ValueRef::Time(_)
+            | ValueRef::List(_) => Err(SnapshotError::InvalidCursor),
+        }
+    }
+
+    fn count_leaf(&mut self) -> Result<(), SnapshotError> {
+        self.leaves = self
+            .leaves
+            .checked_add(1)
+            .ok_or(SnapshotError::InvalidCursor)?;
+        Ok(())
+    }
+
+    fn descend(&mut self, child: MapRef<'a>, depth: usize) -> Result<(), SnapshotError> {
+        let next_depth = depth.checked_add(1).ok_or(SnapshotError::InvalidCursor)?;
+        validate_child_shape(child, next_depth)?;
+        self.pending
+            .try_reserve(1)
+            .map_err(|_| SnapshotError::Allocation)?;
+        self.pending.push((child, next_depth));
+        Ok(())
+    }
+}
+
+fn validate_child_shape(child: MapRef<'_>, depth: usize) -> Result<(), SnapshotError> {
+    if depth >= 8 || child.count().map_err(|error| checkpoint_error(&error))? == 0 {
         return Err(SnapshotError::InvalidCursor);
     }
-    map.iter()
-        .map_err(|error| checkpoint_error(&error))?
-        .try_fold(0usize, |leaves, entry| {
+    Ok(())
+}
+
+fn validate_unplanned_request_map(map: MapRef<'_>) -> Result<usize, SnapshotError> {
+    UnplannedWalk::new(map)?.run()
+}
+
+struct SweepWalk<'a, 'b> {
+    plans: &'b RequestTokenPlans,
+    pending: Vec<(MapRef<'a>, usize, [Option<FieldId>; 8])>,
+    leaves: usize,
+}
+
+impl<'a, 'b> SweepWalk<'a, 'b> {
+    fn new(map: MapRef<'a>, plans: &'b RequestTokenPlans) -> Result<Self, SnapshotError> {
+        let mut pending = crate::try_vec_exact(8, SnapshotError::Allocation)?;
+        validate_child_shape(map, 0)?;
+        pending.push((map, 0, [None; 8]));
+        Ok(Self {
+            plans,
+            pending,
+            leaves: 0,
+        })
+    }
+
+    fn run(mut self) -> Result<usize, SnapshotError> {
+        while let Some((map, depth, mut path)) = self.pending.pop() {
+            self.visit(map, depth, &mut path)?;
+        }
+        Ok(self.leaves)
+    }
+
+    fn visit(
+        &mut self,
+        map: MapRef<'a>,
+        depth: usize,
+        path: &mut [Option<FieldId>; 8],
+    ) -> Result<(), SnapshotError> {
+        for entry in map.try_iter().map_err(|error| checkpoint_error(&error))? {
             let (key, value) = entry.map_err(|error| checkpoint_error(&error))?;
-            if !matches!(key, KeyRef::Field(_)) {
+            self.entry(key, value, depth, path)?;
+        }
+        Ok(())
+    }
+
+    fn entry(
+        &mut self,
+        key: KeyRef<'a>,
+        value: ValueRef<'a>,
+        depth: usize,
+        path: &mut [Option<FieldId>; 8],
+    ) -> Result<(), SnapshotError> {
+        let next_depth = prefix(key, depth, path)?;
+        let token = self.token_for(path, next_depth)?;
+        if token.path_len == next_depth {
+            if !token_value_matches(&value, token.value_type) {
                 return Err(SnapshotError::InvalidCursor);
             }
-            let next = match value {
-                ValueRef::Text(text_value) if !text_value.is_empty() => 1,
-                ValueRef::Int(_) | ValueRef::Bool(_) => 1,
-                ValueRef::Map(child) => validate_unplanned_request_map(
-                    child,
-                    depth.checked_add(1).ok_or(SnapshotError::InvalidCursor)?,
-                )?,
-                ValueRef::Null
-                | ValueRef::Text(_)
-                | ValueRef::Float(_)
-                | ValueRef::Bytes(_)
-                | ValueRef::Time(_)
-                | ValueRef::List(_) => return Err(SnapshotError::InvalidCursor),
-            };
-            leaves.checked_add(next).ok_or(SnapshotError::InvalidCursor)
-        })
+            self.leaves = self
+                .leaves
+                .checked_add(1)
+                .ok_or(SnapshotError::InvalidCursor)?;
+            return Ok(());
+        }
+        let ValueRef::Map(child) = value else {
+            return Err(SnapshotError::InvalidCursor);
+        };
+        validate_child_shape(child, next_depth)?;
+        self.pending
+            .try_reserve(1)
+            .map_err(|_| SnapshotError::Allocation)?;
+        self.pending.push((child, next_depth, *path));
+        Ok(())
+    }
+
+    fn token_for(
+        &self,
+        path: &[Option<FieldId>; 8],
+        next_depth: usize,
+    ) -> Result<&RequestTokenPlan, SnapshotError> {
+        let prefix = path.get(..next_depth).ok_or(SnapshotError::InvalidCursor)?;
+        self.plans
+            .entries
+            .iter()
+            .flatten()
+            .find(|token| token.path.starts_with(prefix))
+            .ok_or(SnapshotError::InvalidCursor)
+    }
+}
+
+fn prefix(
+    key: KeyRef<'_>,
+    depth: usize,
+    path: &mut [Option<FieldId>; 8],
+) -> Result<usize, SnapshotError> {
+    let KeyRef::Field(field) = key else {
+        return Err(SnapshotError::InvalidCursor);
+    };
+    let prefix = path.get_mut(..=depth).ok_or(SnapshotError::InvalidCursor)?;
+    *prefix.last_mut().ok_or(SnapshotError::InvalidCursor)? = Some(field);
+    Ok(prefix.len())
 }
 
 fn validate_sweep_request_map(
     map: MapRef<'_>,
-    tokens: &RequestTokenPlans,
-    path: &mut [Option<FieldId>; 8],
-    depth: usize,
+    plans: &RequestTokenPlans,
 ) -> Result<usize, SnapshotError> {
-    if depth >= 8 || map.count().map_err(|error| checkpoint_error(&error))? == 0 {
-        return Err(SnapshotError::InvalidCursor);
-    }
-    map.iter()
-        .map_err(|error| checkpoint_error(&error))?
-        .try_fold(0usize, |leaves, entry| {
-            let (key, value) = entry.map_err(|error| checkpoint_error(&error))?;
-            let KeyRef::Field(field) = key else {
-                return Err(SnapshotError::InvalidCursor);
-            };
-            let prefix = path.get_mut(..=depth).ok_or(SnapshotError::InvalidCursor)?;
-            *prefix.last_mut().ok_or(SnapshotError::InvalidCursor)? = Some(field);
-            let next_depth = prefix.len();
-            let token = tokens
-                .entries
-                .iter()
-                .flatten()
-                .find(|token| token.path.starts_with(prefix))
-                .ok_or(SnapshotError::InvalidCursor)?;
-            let next = if token.path_len == next_depth {
-                if !token_value_matches(&value, token.value_type) {
-                    return Err(SnapshotError::InvalidCursor);
-                }
-                1
-            } else if let ValueRef::Map(child) = value {
-                validate_sweep_request_map(child, tokens, path, next_depth)?
-            } else {
-                return Err(SnapshotError::InvalidCursor);
-            };
-            leaves.checked_add(next).ok_or(SnapshotError::InvalidCursor)
-        })
+    SweepWalk::new(map, plans)?.run()
 }
 
 fn token_value_matches(value: &ValueRef<'_>, token_type: TokenType) -> bool {

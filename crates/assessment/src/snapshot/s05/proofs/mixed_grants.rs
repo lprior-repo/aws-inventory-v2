@@ -1,8 +1,8 @@
 use super::{
     ACCOUNT, CodecError, EdgeSource, Endpoint, EndpointEvidence, KEYS, KIND, OTHER_KIND, REGION,
-    Reference, ReferenceGrantKey, ReferenceGrants, ReferenceOutcome, ReferenceSection,
-    RelationTargetMode, Resolution, ResolutionStatus, ResourceId, assert_evidence_edges, endpoint,
-    observed_text, pinned_snapshot,
+    Reference, ReferenceGrantKey, ReferenceGrants, ReferenceOutcome, ReferenceRelation,
+    ReferenceScope, ReferenceSection, RelationTargetMode, Resolution, ResolutionStatus, ResourceId,
+    assert_evidence_edges, endpoint, observed_text, pinned_snapshot,
 };
 
 #[derive(kani::Arbitrary)]
@@ -51,9 +51,7 @@ fn mixed_exact_reload(claims: Claims) -> Result<(), CodecError> {
         .each_ref()
         .map(|observation| EndpointEvidence::new(observation, &[]));
     let selector = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "v",
@@ -96,10 +94,22 @@ fn mixed_claim_section<'a>(
     unique: Endpoint<'a>,
 ) -> Result<ReferenceSection<'a>, CodecError> {
     let ambiguity = |target| {
-        ReferenceOutcome::ambiguous(source, "uses", EdgeSource::Model, target, candidates, KEYS)
+        ReferenceOutcome::ambiguous(
+            source,
+            &ReferenceRelation::new("uses", EdgeSource::Model),
+            target,
+            candidates,
+            KEYS,
+        )
     };
     let resolved = |target| {
-        ReferenceOutcome::resolved(source, "uses", EdgeSource::Model, target, unique, KEYS)
+        ReferenceOutcome::resolved(
+            source,
+            &ReferenceRelation::new("uses", EdgeSource::Model),
+            target,
+            unique,
+            KEYS,
+        )
     };
     ReferenceSection::new(match claims {
         Claims::Complete => vec![ambiguity(selector.clone())?, resolved(selector)?],

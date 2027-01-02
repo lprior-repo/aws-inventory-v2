@@ -138,8 +138,7 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
                 }
             }
         }
-        connections.abort_all();
-        while connections.join_next().await.is_some() {}
+        connections.shutdown().await;
         Ok::<(), String>(())
     });
 

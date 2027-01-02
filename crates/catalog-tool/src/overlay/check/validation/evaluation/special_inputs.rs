@@ -56,7 +56,7 @@ fn tag_inputs(state: &mut State<'_, '_, '_>) -> BTreeSet<String> {
                 None => provided,
             })
         });
-    shared.unwrap_or_else(BTreeSet::new)
+    shared.unwrap_or_default()
 }
 
 fn parent_valid(state: &TagContext<'_, '_>, parent: &TagEndpointParent) -> bool {

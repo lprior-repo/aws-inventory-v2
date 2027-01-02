@@ -4,7 +4,7 @@ use crate::support::{
 };
 use inventory_assessment::snapshot::s01::{SectionDirectory, SectionKind};
 use inventory_assessment::snapshot::s05::{
-    CodecError, EndpointEvidence, ReferenceOutcome, ReferenceSection,
+    CodecError, EndpointEvidence, ReferenceOutcome, ReferenceRelation, ReferenceSection,
 };
 use inventory_core::inventory::EdgeSource;
 use sha2::{Digest, Sha256};
@@ -126,12 +126,10 @@ fn reload_accepts_nonminimal_padded_header_and_rejects_detached_directory()
     let evidence = records.evidence(&entries)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         from,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         resolved_target,
         endpoint("i-target")?,
-        &evidence,
-        &["evidence-a", "evidence-b"],
+        &(&evidence, &["evidence-a", "evidence-b"]),
     )?;
     let edge_bytes = ReferenceSection::new(vec![outcome])?.encode_to_vec()?;
     let (directory, canonical_file) = committed_snapshot(&entries, &grants, 1, &edge_bytes)?;

@@ -250,9 +250,7 @@ impl PgStore {
         };
         let mut pending = outbox::Pending::default();
         let Some(outcomes) = persist_and_drain(
-            self,
-            tx,
-            prepared,
+            (self, tx, prepared),
             plan,
             &mut pending,
             held.drains,
@@ -292,9 +290,11 @@ enum TerminalMode {
 }
 
 async fn persist_and_drain(
-    store: &PgStore,
-    tx: &mut Transaction<'_, Postgres>,
-    prepared: &batching::Prepared<'_>,
+    (store, tx, prepared): (
+        &PgStore,
+        &mut Transaction<'_, Postgres>,
+        &batching::Prepared<'_>,
+    ),
     plan: &mut locking::Plan,
     pending: &mut outbox::Pending,
     drains: Vec<Drain<'_>>,
@@ -305,14 +305,23 @@ async fn persist_and_drain(
         return Ok(None);
     };
     for drain in drains {
-        let completed =
-            completion::drain(store, tx, drain.sweep, drain.account, drain.at, pending).await?;
+        let completed = completion::drain(
+            store,
+            tx,
+            completion::Completion {
+                sweep: drain.sweep,
+                account: drain.account,
+                at: drain.at,
+            },
+            pending,
+        )
+        .await?;
         let outcome = outcomes
             .get_mut(drain.last_index)
             .ok_or(StoreError::Invalid(
                 "completion result index exceeds batch bounds",
             ))?;
-        completion::add(&mut outcome.stats, completed)?;
+        completion::add(&mut outcome.stats, &completed)?;
     }
     Ok(Some(outcomes))
 }
@@ -324,22 +333,12 @@ async fn persist_batch(
     pending: &mut outbox::Pending,
     mode: TerminalMode,
 ) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
+    let durable = matches!(mode, TerminalMode::Durable);
     let empty_terminal = prepared.empty_terminal();
-    if matches!(mode, TerminalMode::Durable)
-        && (empty_terminal
-            || matches!(prepared.inputs.as_slice(), [input] if input.can_group_terminal()))
-        && !prepared
-            .inputs
-            .iter()
-            .any(|input| input.child_scope_evidence)
-        && prepared
-            .inputs
-            .iter()
-            .all(|input| matches!(input.item, batching::Item::Page(_, _)))
-    {
+    if should_use_empty_terminal_pages(prepared, durable, empty_terminal) {
         return persist_empty_terminal_pages(tx, prepared).await;
     }
-    let mixed_durable = matches!(mode, TerminalMode::Durable) && !empty_terminal;
+    let mixed_durable = durable && !empty_terminal;
     let minimum = store.config.copy_min_rows();
     let has_finishes = mixed_durable
         && prepared
@@ -356,14 +355,9 @@ async fn persist_batch(
         }
         a.can_group_page_writes(minimum) && b.can_group_page_writes(minimum)
     }) {
-        if mixed_durable
-            && run.len() > 1
-            && groupable_page_batch(run, minimum)
-            && let Some(group) = grouped::persist(store, tx, run, pending).await?
+        if let Some(group) =
+            persist_grouped_run((store, tx), run, minimum, mixed_durable, pending).await?
         {
-            if run.len() == prepared.inputs.len() {
-                return Ok(Some(group));
-            }
             outcomes.extend(group);
             continue;
         }
@@ -376,15 +370,55 @@ async fn persist_batch(
             };
             outcomes.push(outcome);
         }
-        if defer_queue {
-            if empty_terminal {
-                queue::advance_empty(tx, prepared).await?;
-            } else {
-                queue::advance_terminal_run(tx, run).await?;
-            }
+        if !defer_queue {
+            continue;
+        }
+        if empty_terminal {
+            queue::advance_empty(tx, prepared).await?;
+        } else {
+            queue::advance_terminal_run(tx, run).await?;
         }
     }
     Ok(Some(outcomes))
+}
+
+fn should_use_empty_terminal_pages(
+    prepared: &batching::Prepared<'_>,
+    durable: bool,
+    empty_terminal: bool,
+) -> bool {
+    if !durable {
+        return false;
+    }
+    if !empty_terminal
+        && !matches!(prepared.inputs.as_slice(), [input] if input.can_group_terminal())
+    {
+        return false;
+    }
+    if prepared
+        .inputs
+        .iter()
+        .any(|input| input.child_scope_evidence)
+    {
+        return false;
+    }
+    prepared
+        .inputs
+        .iter()
+        .all(|input| matches!(input.item, batching::Item::Page(_, _)))
+}
+
+async fn persist_grouped_run(
+    (store, tx): (&PgStore, &mut Transaction<'_, Postgres>),
+    run: &[batching::Input<'_>],
+    minimum: usize,
+    mixed_durable: bool,
+    pending: &mut outbox::Pending,
+) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
+    if !(mixed_durable && run.len() > 1 && groupable_page_batch(run, minimum)) {
+        return Ok(None);
+    }
+    grouped::persist(store, tx, run, pending).await
 }
 
 async fn persist_empty_terminal_pages(
@@ -438,7 +472,8 @@ async fn persist_one(
 ) -> Result<Option<batching::Outcome>, StoreError> {
     let outcome = match input.item {
         batching::Item::Page(item, _) => {
-            let Some(stats) = persist(store, tx, &item.page, &input.direct, plan, pending).await?
+            let Some(stats) =
+                persist((store, tx), &item.page, &input.direct, plan, pending).await?
             else {
                 return Ok(None);
             };
@@ -501,8 +536,7 @@ async fn advance(
 }
 
 async fn persist(
-    store: &PgStore,
-    tx: &mut Transaction<'_, Postgres>,
+    (store, tx): (&PgStore, &mut Transaction<'_, Postgres>),
     page: &PageCommit,
     direct: &[(UnresolvedReference, ResourceId)],
     plan: &mut locking::Plan,

@@ -245,7 +245,7 @@ fn evaluate_with_components(
     };
     consume(
         index,
-        ConsumerInput {
+        &ConsumerInput {
             id,
             observation,
             observation_scope: scope,
@@ -348,7 +348,7 @@ fn evaluate_scope_case(
     let components = specs();
     consume(
         index,
-        ConsumerInput {
+        &ConsumerInput {
             id,
             observation,
             observation_scope,
@@ -589,19 +589,13 @@ fn publication_deduplicates_conflicts_recovers_and_reorders() {
     let id = PolicyId::UnreferencedEndpoint;
     let valid = evaluate(&index, id, "AWS::EC2::VPCEndpoint", observation()).unwrap();
     let mut publication = Publication::new();
-    assert_eq!(
-        publication.publish(valid.clone()),
-        PublishOutcome::Published
-    );
-    assert_eq!(
-        publication.publish(valid.clone()),
-        PublishOutcome::Duplicate
-    );
+    assert_eq!(publication.publish(&valid), PublishOutcome::Published);
+    assert_eq!(publication.publish(&valid), PublishOutcome::Duplicate);
 
     let mut removed = observation();
     removed.deployed = None;
     let rejected = evaluate(&index, id, "AWS::EC2::VPCEndpoint", removed).unwrap();
-    assert_eq!(publication.publish(rejected), PublishOutcome::Conflict);
+    assert_eq!(publication.publish(&rejected), PublishOutcome::Conflict);
     let key = valid.key();
     let conflict = publication.items().get(&key).unwrap();
     assert_eq!(
@@ -610,10 +604,7 @@ fn publication_deduplicates_conflicts_recovers_and_reorders() {
     );
     assert!(conflict.amount.is_none());
     assert!(conflict.provenance.is_none());
-    assert_eq!(
-        publication.publish(valid.clone()),
-        PublishOutcome::Recovered
-    );
+    assert_eq!(publication.publish(&valid), PublishOutcome::Recovered);
     assert!(publication.items().get(&key).unwrap().amount.is_some());
 
     let address = evaluate(
@@ -624,11 +615,11 @@ fn publication_deduplicates_conflicts_recovers_and_reorders() {
     )
     .unwrap();
     let mut forward = Publication::new();
-    forward.publish(valid.clone());
-    forward.publish(address.clone());
+    forward.publish(&valid);
+    forward.publish(&address);
     let mut reverse = Publication::new();
-    reverse.publish(address);
-    reverse.publish(valid);
+    reverse.publish(&address);
+    reverse.publish(&valid);
     assert_eq!(forward.items(), reverse.items());
 }
 
@@ -890,27 +881,27 @@ fn assert_batch_decision(index: &PriceIndex, input: ConsumerInput<'_>, expected:
 
 fn deployed_finding(input: ConsumerInput<'_>, source: &[u8], period: u64) -> Finding {
     let resource = input.networking.resource;
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
             .expect("fixture evidence context"),
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })
     .expect("fixture finding envelope");
-    Finding::new(
-        input.id.as_str().as_bytes(),
-        b"1",
-        resource.id.as_str().as_bytes(),
-        source,
-        input
+    Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: input.id.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: resource.id.as_str().as_bytes(),
+        evidence_source: source,
+        evidence_reference: input
             .evidence_reference(source)
             .expect("fixture component has a stable evidence identifier"),
         period,
         envelope,
-    )
+    })
     .expect("fixture deployed finding")
 }
 

@@ -1,5 +1,6 @@
 use super::FleetLease;
 use crate::inventory::postgres::PgStore;
+use crate::inventory::postgres::lease::LeaseInterval;
 use crate::inventory::{
     ChangeStats, CommitResult, InventoryStore, PageCommit, SchemaRegistry, StoreError, SweepId,
     SweepPlan, SweepSummary, WorkLease, WorkSpec,
@@ -52,7 +53,12 @@ impl InventoryStore for PgFleetStore<'_> {
     ) -> Result<Option<WorkLease>, StoreError> {
         let leases = self
             .store
-            .claim_batch_guarded(sweep, now_ms, lease_ms, 1, Some(&self.lease))
+            .claim_batch_guarded(
+                sweep,
+                LeaseInterval { now_ms, lease_ms },
+                1,
+                Some(&self.lease),
+            )
             .await?;
         Ok(leases.into_iter().next())
     }
@@ -65,7 +71,12 @@ impl InventoryStore for PgFleetStore<'_> {
         limit: u16,
     ) -> Result<Vec<WorkLease>, StoreError> {
         self.store
-            .claim_batch_guarded(sweep, now_ms, lease_ms, limit, Some(&self.lease))
+            .claim_batch_guarded(
+                sweep,
+                LeaseInterval { now_ms, lease_ms },
+                limit,
+                Some(&self.lease),
+            )
             .await
     }
     async fn claim_batch_with_depth(
@@ -76,7 +87,12 @@ impl InventoryStore for PgFleetStore<'_> {
         limit: u16,
     ) -> Result<Vec<WorkLease>, StoreError> {
         self.store
-            .claim_batch_with_depth_guarded(sweep, now_ms, lease_ms, limit, Some(&self.lease))
+            .claim_batch_with_depth_guarded(
+                sweep,
+                LeaseInterval { now_ms, lease_ms },
+                limit,
+                Some(&self.lease),
+            )
             .await
     }
 
@@ -87,7 +103,7 @@ impl InventoryStore for PgFleetStore<'_> {
         lease_ms: i64,
     ) -> Result<Option<WorkLease>, StoreError> {
         self.store
-            .claim_with_depth_guarded(sweep, now_ms, lease_ms, Some(&self.lease))
+            .claim_with_depth_guarded(sweep, LeaseInterval { now_ms, lease_ms }, Some(&self.lease))
             .await
     }
 

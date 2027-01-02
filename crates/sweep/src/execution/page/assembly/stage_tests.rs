@@ -31,11 +31,13 @@ fn root_work(
     let mut work = Vec::new();
     for plan in catalog.plans() {
         draining::append_plan_work(
-            account,
-            home,
-            sweep,
+            &draining::RootScopeInput {
+                account,
+                home,
+                sweep,
+                regions: &[Region::Regional(home.clone())],
+            },
             plan,
-            &[Region::Regional(home.clone())],
             &mut work,
         )?;
     }
@@ -108,93 +110,9 @@ fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, request: &Record) -> 
     let second = lease.token().is_some();
     let mut root = BTreeMap::new();
     if plan.operation_name() == "ListServiceTemplates" {
-        assert_eq!(lease.scope().branch(), None);
-        let name = if second { "two" } else { "one" };
-        root.insert(
-            production_key(&fields, "templates")?,
-            Value::List(vec![Value::Map(BTreeMap::from([
-                (
-                    production_key(&fields, "name")?,
-                    Value::Text(name.to_owned()),
-                ),
-                (
-                    production_key(&fields, "arn")?,
-                    Value::Text(template_arn(name)),
-                ),
-                (
-                    production_key(&fields, "createdAt")?,
-                    Value::Time(Time::new(1, 0)?),
-                ),
-                (
-                    production_key(&fields, "lastModifiedAt")?,
-                    Value::Time(Time::new(1, 0)?),
-                ),
-            ]))]),
-        );
+        insert_template_row(&fields, &mut root, lease, second)?;
     } else {
-        let name = field_text(request, "templateName")?.ok_or("template request binding absent")?;
-        let stage = lease.scope().branch().ok_or("version stage absent")?;
-        let (major, minor, selected_name) = match stage {
-            "majors" => {
-                assert!(
-                    field_text(request, "majorVersion")?.is_none(),
-                    "major discovery accidentally became a minor request"
-                );
-                (
-                    if second { "2" } else { "1" },
-                    "99",
-                    "not-the-requested-template",
-                )
-            }
-            "minors" => (
-                field_text(request, "majorVersion")?.ok_or("minor request major absent")?,
-                if second { "2" } else { "1" },
-                name,
-            ),
-            _ => return Err("undefined stage reached production assembly".into()),
-        };
-        assert_eq!(
-            lease
-                .scope()
-                .parent()
-                .ok_or("stage lost real template parent")?
-                .id
-                .as_str(),
-            template_arn(name)
-        );
-        root.insert(
-            production_key(&fields, "templateVersions")?,
-            Value::List(vec![Value::Map(BTreeMap::from([
-                (
-                    production_key(&fields, "templateName")?,
-                    Value::Text(selected_name.to_owned()),
-                ),
-                (
-                    production_key(&fields, "majorVersion")?,
-                    Value::Text(major.to_owned()),
-                ),
-                (
-                    production_key(&fields, "minorVersion")?,
-                    Value::Text(minor.to_owned()),
-                ),
-                (
-                    production_key(&fields, "status")?,
-                    Value::Text("PUBLISHED".to_owned()),
-                ),
-                (
-                    production_key(&fields, "createdAt")?,
-                    Value::Time(Time::new(1, 0)?),
-                ),
-                (
-                    production_key(&fields, "lastModifiedAt")?,
-                    Value::Time(Time::new(1, 0)?),
-                ),
-                (
-                    production_key(&fields, "arn")?,
-                    Value::Text(format!("{}:{major}.{minor}", template_arn(name))),
-                ),
-            ]))]),
-        );
+        insert_version_row(&fields, &mut root, lease, request, second)?;
     }
     if !second {
         root.insert(
@@ -203,6 +121,133 @@ fn native_page(plan: &CallablePlan<'_>, lease: &WorkLease, request: &Record) -> 
         );
     }
     Ok(Record::encode(&Value::Map(root))?)
+}
+
+fn insert_template_row(
+    fields: &Registry,
+    root: &mut BTreeMap<Key, Value>,
+    lease: &WorkLease,
+    second: bool,
+) -> TestResult {
+    assert_eq!(lease.scope().branch(), None);
+    let name = if second { "two" } else { "one" };
+    root.insert(
+        production_key(fields, "templates")?,
+        Value::List(vec![Value::Map(BTreeMap::from([
+            (
+                production_key(fields, "name")?,
+                Value::Text(name.to_owned()),
+            ),
+            (
+                production_key(fields, "arn")?,
+                Value::Text(template_arn(name)),
+            ),
+            (
+                production_key(fields, "createdAt")?,
+                Value::Time(Time::new(1, 0)?),
+            ),
+            (
+                production_key(fields, "lastModifiedAt")?,
+                Value::Time(Time::new(1, 0)?),
+            ),
+        ]))]),
+    );
+    Ok(())
+}
+
+fn insert_version_row(
+    fields: &Registry,
+    root: &mut BTreeMap<Key, Value>,
+    lease: &WorkLease,
+    request: &Record,
+    second: bool,
+) -> TestResult {
+    let name = field_text(request, "templateName")?.ok_or("template request binding absent")?;
+    let stage = lease.scope().branch().ok_or("version stage absent")?;
+    let selected = selected_version(request, stage, name, second)?;
+    assert_eq!(
+        lease
+            .scope()
+            .parent()
+            .ok_or("stage lost real template parent")?
+            .id
+            .as_str(),
+        template_arn(name)
+    );
+    root.insert(
+        production_key(fields, "templateVersions")?,
+        Value::List(vec![Value::Map(BTreeMap::from([
+            (
+                production_key(fields, "templateName")?,
+                Value::Text(selected.name.to_owned()),
+            ),
+            (
+                production_key(fields, "majorVersion")?,
+                Value::Text(selected.major.to_owned()),
+            ),
+            (
+                production_key(fields, "minorVersion")?,
+                Value::Text(selected.minor.to_owned()),
+            ),
+            (
+                production_key(fields, "status")?,
+                Value::Text("PUBLISHED".to_owned()),
+            ),
+            (
+                production_key(fields, "createdAt")?,
+                Value::Time(Time::new(1, 0)?),
+            ),
+            (
+                production_key(fields, "lastModifiedAt")?,
+                Value::Time(Time::new(1, 0)?),
+            ),
+            (
+                production_key(fields, "arn")?,
+                Value::Text(format!(
+                    "{}:{}.{}",
+                    template_arn(name),
+                    selected.major,
+                    selected.minor
+                )),
+            ),
+        ]))]),
+    );
+    Ok(())
+}
+
+struct SelectedVersion<'a> {
+    major: &'a str,
+    minor: &'a str,
+    name: &'a str,
+}
+
+fn selected_version<'a>(
+    request: &'a Record,
+    stage: &str,
+    name: &'a str,
+    second: bool,
+) -> TestResult<SelectedVersion<'a>> {
+    let version = if second { "2" } else { "1" };
+    let selected = match stage {
+        "majors" => {
+            assert!(
+                field_text(request, "majorVersion")?.is_none(),
+                "major discovery accidentally became a minor request"
+            );
+            SelectedVersion {
+                major: version,
+                minor: "99",
+                name: "not-the-requested-template",
+            }
+        }
+        "minors" => SelectedVersion {
+            major: field_text(request, "majorVersion")?.ok_or("minor request major absent")?,
+            minor: version,
+            name,
+        },
+        _ => return Err("undefined stage reached production assembly".into()),
+    };
+    Ok(selected)
 }
 
 async fn apply_page<S: InventoryStore>(

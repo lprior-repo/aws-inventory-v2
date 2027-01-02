@@ -207,12 +207,9 @@ pub(super) fn date_on_or_before(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(
-    as_of_year: i32,
-    as_of_ordinal: u16,
-    milestone_year: i32,
-    milestone_ordinal: u16,
-    horizon_year: i32,
-    horizon_ordinal: u16,
+    as_of: (i32[@as_of_year], u16[@as_of_ordinal]),
+    milestone: (i32[@milestone_year], u16[@milestone_ordinal]),
+    horizon: (i32[@horizon_year], u16[@horizon_ordinal]),
 ) -> bool[
     (as_of_year < milestone_year
         || (as_of_year == milestone_year && as_of_ordinal <= milestone_ordinal))
@@ -221,27 +218,19 @@ pub(super) fn date_on_or_before(
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (
-        (as_of_year < milestone_year
-            || (as_of_year == milestone_year && as_of_ordinal <= milestone_ordinal))
-        && (milestone_year < horizon_year
-            || (milestone_year == horizon_year && milestone_ordinal <= horizon_ordinal))
+        (as_of.0 < milestone.0
+            || (as_of.0 == milestone.0 && as_of.1 <= milestone.1))
+        && (milestone.0 < horizon.0
+            || (milestone.0 == horizon.0 && milestone.1 <= horizon.1))
     ),
 ))]
 pub(super) fn date_within_horizon(
-    as_of_year: i32,
-    as_of_ordinal: u16,
-    milestone_year: i32,
-    milestone_ordinal: u16,
-    horizon_year: i32,
-    horizon_ordinal: u16,
+    as_of: (i32, u16),
+    milestone: (i32, u16),
+    horizon: (i32, u16),
 ) -> bool {
-    date_on_or_before(as_of_year, as_of_ordinal, milestone_year, milestone_ordinal)
-        && date_on_or_before(
-            milestone_year,
-            milestone_ordinal,
-            horizon_year,
-            horizon_ordinal,
-        )
+    date_on_or_before(as_of.0, as_of.1, milestone.0, milestone.1)
+        && date_on_or_before(milestone.0, milestone.1, horizon.0, horizon.1)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

@@ -129,12 +129,14 @@ fn assert_source_fields(
         .map(|item| crate::resource_projection::project(root, item))
         .collect::<Result<Vec<_>, _>>()?;
     let ancestries = crate::execution::page::child::contexts::contexts(
-        root,
         &projected,
-        request,
-        &resolved_response,
-        &inventory_core::inventory::DiscoveryContext::empty(),
-        scope,
+        &crate::execution::page::child::PageSources::new(
+            root,
+            request,
+            &resolved_response,
+            &inventory_core::inventory::DiscoveryContext::empty(),
+            scope,
+        ),
     )?;
     assert_eq!(ancestries.len(), 2);
     for ((item, current_projected), ancestry) in items.iter().zip(&projected).zip(&ancestries) {
@@ -287,6 +289,51 @@ fn expect_child_rows(
     Ok(())
 }
 
+struct TemplateAclPage<'a> {
+    expected: &'a mut BTreeSet<String>,
+    edges: &'a mut BTreeSet<(String, String, String)>,
+}
+
+fn template_acl_body(
+    operation: &str,
+    plan: &CallablePlan<'_>,
+    request: &inventory_core::record::Record,
+    wire: &http::Request<bytes::Bytes>,
+    second: bool,
+    expected: &mut TemplateAclPage<'_>,
+) -> TestResult<Json> {
+    match operation {
+        "ListConnectors" => Ok(
+            json!({"Connectors":[{"Arn":"arn:aws:pca-connector-ad:us-east-1:123456789012:connector/11111111-1111-1111-1111-111111111111"}]}),
+        ),
+        "ListTemplates" => {
+            let parent = bound(plan, request)?;
+            assert_parent(wire, &parent)?;
+            page(
+                json!({"Templates":[{"Arn":format!("{parent}/template/{}", if second { "22222222-2222-2222-2222-222222222222" } else { "11111111-1111-1111-1111-111111111111" })}]}),
+                "NextToken",
+                second,
+            )
+        }
+        "ListTemplateGroupAccessControlEntries" => {
+            let parent = bound(plan, request)?;
+            assert_parent(wire, &parent)?;
+            let sid = if second { "S-1-5-21-2" } else { "S-1-5-21-1" };
+            let id = format!("{}:{}|{}:{}", parent.len(), parent, sid.len(), sid);
+            expected.expected.insert(id.clone());
+            expected
+                .edges
+                .insert((id, parent.clone(), "IN_TEMPLATE".to_owned()));
+            page(
+                json!({"AccessControlEntries":[{"GroupSecurityIdentifier":sid}]}),
+                "NextToken",
+                second,
+            )
+        }
+        _ => Err("unexpected content or write operation scheduled".into()),
+    }
+}
+
 #[tokio::test]
 async fn given_pca_templates_with_shared_group_sid_when_nested_acl_pages_resume_then_template_scoped_entries_do_not_collapse()
 -> TestResult {
@@ -314,34 +361,11 @@ async fn given_pca_templates_with_shared_group_sid_when_nested_acl_pages_resume_
         let (request, wire) = scenario.request(plan, &lease).await?;
         let second = lease.token().is_some();
         assert_cursor(&wire, second)?;
-        let body = match operation.as_str() {
-            "ListConnectors" => {
-                json!({"Connectors":[{"Arn":"arn:aws:pca-connector-ad:us-east-1:123456789012:connector/11111111-1111-1111-1111-111111111111"}]})
-            }
-            "ListTemplates" => {
-                let parent = bound(plan, &request)?;
-                assert_parent(&wire, &parent)?;
-                page(
-                    json!({"Templates":[{"Arn":format!("{parent}/template/{}", if second { "22222222-2222-2222-2222-222222222222" } else { "11111111-1111-1111-1111-111111111111" })}]}),
-                    "NextToken",
-                    second,
-                )?
-            }
-            "ListTemplateGroupAccessControlEntries" => {
-                let parent = bound(plan, &request)?;
-                assert_parent(&wire, &parent)?;
-                let sid = if second { "S-1-5-21-2" } else { "S-1-5-21-1" };
-                let id = format!("{}:{}|{}:{}", parent.len(), parent, sid.len(), sid);
-                expected.insert(id.clone());
-                edges.insert((id, parent.clone(), "IN_TEMPLATE".to_owned()));
-                page(
-                    json!({"AccessControlEntries":[{"GroupSecurityIdentifier":sid}]}),
-                    "NextToken",
-                    second,
-                )?
-            }
-            _ => return Err("unexpected content or write operation scheduled".into()),
+        let mut page_state = TemplateAclPage {
+            expected: &mut expected,
+            edges: &mut edges,
         };
+        let body = template_acl_body(&operation, plan, &request, &wire, second, &mut page_state)?;
         scenario
             .apply(&catalog, plan, lease, &request, body)
             .await?;

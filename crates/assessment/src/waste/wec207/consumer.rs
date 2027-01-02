@@ -1,5 +1,4 @@
-use crate::evidence::view::FindingView;
-use crate::waste::wec_wml_shared::{self, ProjectionPolicy};
+use crate::waste::wec_wml_shared::{self, ProjectionInput, ProjectionPolicy};
 
 use super::{CheckId, Classification, NotAssessedReason};
 
@@ -9,15 +8,15 @@ impl ProjectionPolicy for Policy {
     wec_wml_shared::ec2_projection_methods!();
 
     fn priced_monthly_savings(
-        _check: Self::Check,
+        input: &ProjectionInput<'_, Self>,
         classification: Self::Classification,
-        finding: FindingView<'_>,
-        evidence: Self::Evidence,
     ) -> Result<i128, SavingsProjectionError> {
         let Classification::Priced { monthly_savings } = classification else {
             return Err(SavingsProjectionError::NotPriced(classification));
         };
-        if evidence.deployed_resource_digest != Some(*finding.resource().digest().as_bytes()) {
+        if input.evidence.deployed_resource_digest
+            != Some(*input.finding.resource().digest().as_bytes())
+        {
             return Err(SavingsProjectionError::NotPriced(
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
             ));
@@ -26,15 +25,15 @@ impl ProjectionPolicy for Policy {
     }
 
     fn required_quantity_hours(
-        check: Self::Check,
-        evidence: Self::Evidence,
+        input: &ProjectionInput<'_, Self>,
     ) -> Result<Option<i128>, SavingsProjectionError> {
-        Ok(match check {
-            CheckId::OffHoursNonprodRuntime => evidence
+        Ok(match input.check {
+            CheckId::OffHoursNonprodRuntime => input
+                .evidence
                 .observed_running_hours
-                .zip(evidence.scheduled_window_hours)
+                .zip(input.evidence.scheduled_window_hours)
                 .and_then(|(running, scheduled)| running.checked_sub(scheduled)),
-            CheckId::UnmatchedReservedInstance => evidence.observed_running_hours,
+            CheckId::UnmatchedReservedInstance => input.evidence.observed_running_hours,
         })
     }
 }
@@ -137,23 +136,23 @@ pub(crate) mod consumer_tests {
         evidence_id: u8,
         period: u64,
     ) -> Result<Finding, Box<dyn Error>> {
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )?;
-        Ok(Finding::new(
-            check.finding_rule_id(),
-            b"2",
-            b"i-0abc1234",
-            b"cloudwatch://lookback",
-            EvidenceReference::from_bytes([evidence_id; 32]),
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        })?;
+        Ok(Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: b"2",
+            subject_key: b"i-0abc1234",
+            evidence_source: b"cloudwatch://lookback",
+            evidence_reference: EvidenceReference::from_bytes([evidence_id; 32]),
             period,
             envelope,
-        )?)
+        })?)
     }
 
     fn deployed_digest() -> [u8; 32] {
@@ -203,8 +202,8 @@ pub(crate) mod consumer_tests {
         };
         let price = price_ec2_hours(&index, query)?;
         Ok(OnDemandRate::from_ec2_quote(
-            price,
-            finding,
+            &price,
+            &finding,
             "m5.large",
             usage_hours,
         )?)
@@ -252,23 +251,27 @@ pub(crate) mod consumer_tests {
                 let evidence = off_hours_evidence(161, Some(744), 160);
                 let rate = bound_rate(finding, 1)?;
                 let priced = project_savings_row(
-                    CheckId::OffHoursNonprodRuntime,
                     view,
                     safe,
-                    finding,
-                    evidence,
-                    rate,
-                    1_000_000,
+                    &(
+                        CheckId::OffHoursNonprodRuntime,
+                        finding,
+                        evidence,
+                        rate,
+                        1_000_000,
+                    ),
                 )?;
                 assert!(priced.contains("1.234567,USD,monthly,"));
                 let invalid = project_savings_row(
-                    CheckId::OffHoursNonprodRuntime,
                     view,
                     safe,
-                    finding,
-                    off_hours_evidence(161, None, 160),
-                    rate,
-                    1_000_000,
+                    &(
+                        CheckId::OffHoursNonprodRuntime,
+                        finding,
+                        off_hours_evidence(161, None, 160),
+                        rate,
+                        1_000_000,
+                    ),
                 );
                 assert!(matches!(
                     invalid,
@@ -277,13 +280,15 @@ pub(crate) mod consumer_tests {
                     ))
                 ));
                 let recovered = project_savings_row(
-                    CheckId::OffHoursNonprodRuntime,
                     view,
                     safe,
-                    finding,
-                    evidence,
-                    rate,
-                    1_000_000,
+                    &(
+                        CheckId::OffHoursNonprodRuntime,
+                        finding,
+                        evidence,
+                        rate,
+                        1_000_000,
+                    ),
                 )?;
                 assert_eq!(recovered, priced);
                 Ok(())
@@ -300,13 +305,15 @@ pub(crate) mod consumer_tests {
             |view, safe, finding| {
                 assert!(matches!(
                     project_savings_row(
-                        CheckId::UnmatchedReservedInstance,
                         view,
                         safe,
-                        finding,
-                        unmatched_evidence(None, None, true),
-                        OnDemandRate::unbound(Some(21_880_000)),
-                        1_000_000,
+                        &(
+                            CheckId::UnmatchedReservedInstance,
+                            finding,
+                            unmatched_evidence(None, None, true),
+                            OnDemandRate::unbound(Some(21_880_000)),
+                            1_000_000,
+                        ),
                     ),
                     Err(SavingsProjectionError::NotPriced(_))
                 ));
@@ -317,13 +324,15 @@ pub(crate) mod consumer_tests {
                     18,
                     |_, _, stale| {
                         Ok(project_savings_row(
-                            CheckId::OffHoursNonprodRuntime,
                             view,
                             safe,
-                            stale,
-                            off_hours_evidence(161, Some(744), 160),
-                            OnDemandRate::unbound(Some(12_345_670_000)),
-                            1_000_000,
+                            &(
+                                CheckId::OffHoursNonprodRuntime,
+                                stale,
+                                off_hours_evidence(161, Some(744), 160),
+                                OnDemandRate::unbound(Some(12_345_670_000)),
+                                1_000_000,
+                            ),
                         ))
                     },
                 )?;
@@ -344,13 +353,15 @@ pub(crate) mod consumer_tests {
             17,
             |view, safe, finding| -> Result<String, Box<dyn Error>> {
                 Ok(project_savings_row(
-                    CheckId::OffHoursNonprodRuntime,
                     view,
                     safe,
-                    finding,
-                    off_hours_evidence(161, Some(744), 160),
-                    bound_rate(finding, 1)?,
-                    1_000_000,
+                    &(
+                        CheckId::OffHoursNonprodRuntime,
+                        finding,
+                        off_hours_evidence(161, Some(744), 160),
+                        bound_rate(finding, 1)?,
+                        1_000_000,
+                    ),
                 )?)
             },
         )?;
@@ -362,13 +373,15 @@ pub(crate) mod consumer_tests {
             17,
             |view, safe, finding| -> Result<String, Box<dyn Error>> {
                 Ok(project_savings_row(
-                    CheckId::OffHoursNonprodRuntime,
                     view,
                     safe,
-                    finding,
-                    off_hours_evidence(161, Some(744), 160),
-                    bound_rate(finding, 1)?,
-                    1_000_000,
+                    &(
+                        CheckId::OffHoursNonprodRuntime,
+                        finding,
+                        off_hours_evidence(161, Some(744), 160),
+                        bound_rate(finding, 1)?,
+                        1_000_000,
+                    ),
                 )?)
             },
         )?;
@@ -391,13 +404,15 @@ pub(crate) mod consumer_tests {
                     |_, _, foreign| {
                         assert!(matches!(
                             project_savings_row(
-                                CheckId::OffHoursNonprodRuntime,
                                 view,
                                 safe,
-                                foreign,
-                                off_hours_evidence(161, Some(744), 160),
-                                OnDemandRate::unbound(Some(12_345_670_000)),
-                                1_000_000,
+                                &(
+                                    CheckId::OffHoursNonprodRuntime,
+                                    foreign,
+                                    off_hours_evidence(161, Some(744), 160),
+                                    OnDemandRate::unbound(Some(12_345_670_000)),
+                                    1_000_000,
+                                ),
                             ),
                             Err(SavingsProjectionError::NotCurrentFinding)
                         ));

@@ -32,7 +32,7 @@ pub(super) async fn run(options: ServeArgs) -> Result<ExitCode> {
     sweep_config.validate_transport_overrides()?;
     let shutdown = Shutdown::new();
     let watcher = shutdown::watch(&shutdown)?;
-    let result = async {
+    let result = Box::pin(async {
         let catalog_bytes = read_catalog(&options.catalog)?;
         let (store, catalog) = tokio::select! {
             biased;
@@ -49,7 +49,7 @@ pub(super) async fn run(options: ServeArgs) -> Result<ExitCode> {
         .await;
         store.close().await;
         result
-    }
+    })
     .await;
     crate::command_output::settle(result, watcher.finish("joining serve signal watcher").await)
 }
@@ -268,9 +268,10 @@ fn classify(
 impl Environment for ServeEnv<'_, '_> {
     fn now(&self) -> Millis {
         use std::time::{SystemTime, UNIX_EPOCH};
-        let elapsed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or(std::time::Duration::ZERO);
+        let elapsed = match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(elapsed) => elapsed,
+            Err(_) => std::time::Duration::ZERO,
+        };
         let millis = elapsed.as_millis();
         let millis_u64 = u64::try_from(millis).unwrap_or(u64::MAX);
         Millis::new(millis_u64)
@@ -291,9 +292,10 @@ impl Environment for ServeEnv<'_, '_> {
     async fn sleep_until(&self, until: Millis) -> Wake {
         use std::time::{Duration, SystemTime, UNIX_EPOCH};
         let target_millis = until.get();
-        let elapsed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or(Duration::ZERO);
+        let elapsed = match SystemTime::now().duration_since(UNIX_EPOCH) {
+            Ok(elapsed) => elapsed,
+            Err(_) => Duration::ZERO,
+        };
         let now_millis = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
         let remaining = target_millis.saturating_sub(now_millis);
         tokio::select! {
@@ -357,29 +359,10 @@ impl ServeEnv<'_, '_> {
                 return RunOutcome::NotOwner;
             }
         }
-        let resume = match start {
-            Ok(RunStart::Resume(sweep)) => {
-                info!(
-                    profile = profile.name,
-                    sweep = sweep.as_str(),
-                    "resuming pending sweep"
-                );
-                true
-            }
-            Ok(RunStart::Fresh) => false,
-            Ok(RunStart::Blocked(sweep)) => {
-                info!(
-                    profile = profile.name,
-                    sweep = sweep.as_str(),
-                    "pending sweep has no matching account manifest; deferring"
-                );
-                *profile.blocked.lock().await = Some((sweep, account));
-                return RunOutcome::NotOwner;
-            }
-            Err(e) => {
-                error!(profile = profile.name, error = %e, "planning sweep start");
-                return RunOutcome::Failed;
-            }
+        let resume = match self.resolve_run_start(profile, start, account).await {
+            RunStartResolution::Resume(resume) => resume,
+            RunStartResolution::NotOwner => return RunOutcome::NotOwner,
+            RunStartResolution::Failed => return RunOutcome::Failed,
         };
         *profile.blocked.lock().await = None;
         info!(profile = profile.name, resume, "starting sweep");
@@ -402,6 +385,44 @@ impl ServeEnv<'_, '_> {
         .await;
         classify(&result, &profile.name, self.shutdown.is_requested())
     }
+
+    async fn resolve_run_start<E: std::fmt::Display>(
+        &self,
+        profile: &ProfileConfig,
+        start: Result<RunStart, E>,
+        account: AccountId,
+    ) -> RunStartResolution {
+        match start {
+            Ok(RunStart::Resume(sweep)) => {
+                info!(
+                    profile = profile.name,
+                    sweep = sweep.as_str(),
+                    "resuming pending sweep"
+                );
+                RunStartResolution::Resume(true)
+            }
+            Ok(RunStart::Fresh) => RunStartResolution::Resume(false),
+            Ok(RunStart::Blocked(sweep)) => {
+                info!(
+                    profile = profile.name,
+                    sweep = sweep.as_str(),
+                    "pending sweep has no matching account manifest; deferring"
+                );
+                *profile.blocked.lock().await = Some((sweep, account));
+                RunStartResolution::NotOwner
+            }
+            Err(e) => {
+                error!(profile = profile.name, error = %e, "planning sweep start");
+                RunStartResolution::Failed
+            }
+        }
+    }
+}
+
+enum RunStartResolution {
+    Resume(bool),
+    NotOwner,
+    Failed,
 }
 
 fn matches_deferred(

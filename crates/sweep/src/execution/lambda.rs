@@ -101,7 +101,7 @@ pub(super) fn is_bulk(plan: &CallablePlan<'_>, request: &Record) -> Result<bool,
     if !is_listing(plan) {
         return Ok(false);
     }
-    let all = request.root().iter()?.try_fold(false, |found, entry| {
+    let all = request.root().try_iter()?.try_fold(false, |found, entry| {
         Ok::<_, SweepError>(
             found
                 || matches!(entry?, (KeyRef::Field(field), ValueRef::Text("ALL"))

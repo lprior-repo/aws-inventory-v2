@@ -1511,25 +1511,25 @@ fn report_finding<'a>(
         })
         .ok_or("missing bound price")?;
     let converted_amount_micros = u64::try_from(amount_micros)?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_767_225_600_000,
-        1000,
-        AmountBasis::Gross {
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_767_225_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: converted_amount_micros,
         },
-    )?;
-    Ok(Finding::new(
-        check.finding_rule_id(),
-        b"1",
-        subject.resource_id.as_bytes(),
-        b"aws:network",
-        EvidenceReference::from_bytes(provenance),
-        u64::try_from(input.interval.ok_or("missing interval")?.start_ms)?,
+    })?;
+    Ok(Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: check.finding_rule_id(),
+        rule_version: b"1",
+        subject_key: subject.resource_id.as_bytes(),
+        evidence_source: b"aws:network",
+        evidence_reference: EvidenceReference::from_bytes(provenance),
+        period: u64::try_from(input.interval.ok_or("missing interval")?.start_ms)?,
         envelope,
-    )?)
+    })?)
 }
 
 fn live_network_report<'a>(

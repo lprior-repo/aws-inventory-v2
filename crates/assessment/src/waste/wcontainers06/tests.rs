@@ -759,29 +759,29 @@ mod bridge_tests {
     fn container_finding_with_reference(rule: &[u8], period: u64, reference: [u8; 32]) -> Finding {
         let context =
             EvidenceContext::known(Eligibility::Eligible, SUBJECT_SCOPE).expect("valid scope");
-        let envelope = Envelope::new(
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
             context,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Uncertain { usd_micros: 0 },
-        )
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+        })
         .expect("valid envelope");
         let evidence_source = if rule == RULE_DESIRED {
             CheckId::ExcessDesiredMinimum.finding_source()
         } else {
             CheckId::UnderutilizedEcsMemory.finding_source()
         };
-        Finding::new(
-            rule,
-            b"1",
-            SUBJECT,
+        Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: rule,
+            rule_version: b"1",
+            subject_key: SUBJECT,
             evidence_source,
-            EvidenceReference::from_bytes(reference),
+            evidence_reference: EvidenceReference::from_bytes(reference),
             period,
             envelope,
-        )
+        })
         .expect("valid finding")
     }
 
@@ -821,24 +821,24 @@ mod bridge_tests {
         } else {
             CheckId::UnderutilizedEcsMemory.finding_source()
         };
-        let envelope = Envelope::new(
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
             context,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Uncertain { usd_micros: 0 },
-        )
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+        })
         .expect("valid envelope");
-        Finding::new(
-            rule,
-            b"1",
-            subject,
+        Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: rule,
+            rule_version: b"1",
+            subject_key: subject,
             evidence_source,
-            fixture_evidence_reference(),
+            evidence_reference: fixture_evidence_reference(),
             period,
             envelope,
-        )
+        })
         .expect("valid finding")
     }
 

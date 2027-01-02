@@ -38,24 +38,30 @@ pub enum Category {
 ))]
 pub fn classify_codes(charge_code: u8, reservation_evidence: u8) -> Category {
     if charge_code == 1 {
-        Category::Usage
-    } else if charge_code == 2 {
-        Category::Credit
-    } else if charge_code == 3 {
-        Category::Refund
-    } else if charge_code == 4 {
-        Category::Tax
-    } else if charge_code == 5 && reservation_evidence == 1 {
-        Category::Commitment
-    } else if charge_code == 5 {
-        Category::Fee
-    } else if charge_code == 6 {
-        Category::Discount
-    } else if charge_code == 7 {
-        Category::Commitment
-    } else {
-        Category::Unclassified
+        return Category::Usage;
     }
+    if charge_code == 2 {
+        return Category::Credit;
+    }
+    if charge_code == 3 {
+        return Category::Refund;
+    }
+    if charge_code == 4 {
+        return Category::Tax;
+    }
+    if charge_code == 5 && reservation_evidence == 1 {
+        return Category::Commitment;
+    }
+    if charge_code == 5 {
+        return Category::Fee;
+    }
+    if charge_code == 6 {
+        return Category::Discount;
+    }
+    if charge_code == 7 {
+        return Category::Commitment;
+    }
+    Category::Unclassified
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -84,8 +90,10 @@ fn charge_kind_matches(kind: &str, expected: &str) -> bool {
             expected_bytes@ =~= expected.spec_bytes(),
         decreases kind_bytes.len() - index,
     ))]
-    while index < kind_bytes.len() {
-        if kind_bytes.get(index) != expected_bytes.get(index) {
+    while let (Some(kind_byte), Some(expected_byte)) =
+        (kind_bytes.get(index), expected_bytes.get(index))
+    {
+        if kind_byte != expected_byte {
             #[cfg(inventory_verus)]
             proof! {
                 assert(kind_bytes@[index as int] != expected_bytes@[index as int]);
@@ -276,24 +284,16 @@ mod verification {
         let charge_code: u8 = kani::any();
         let reservation_evidence: u8 = kani::any();
         let result = classify_codes(charge_code, reservation_evidence);
-        if charge_code == 1 {
-            assert_eq!(result, Category::Usage);
-        } else if charge_code == 2 {
-            assert_eq!(result, Category::Credit);
-        } else if charge_code == 3 {
-            assert_eq!(result, Category::Refund);
-        } else if charge_code == 4 {
-            assert_eq!(result, Category::Tax);
-        } else if charge_code == 5 && reservation_evidence == 1 {
-            assert_eq!(result, Category::Commitment);
-        } else if charge_code == 5 {
-            assert_eq!(result, Category::Fee);
-        } else if charge_code == 6 {
-            assert_eq!(result, Category::Discount);
-        } else if charge_code == 7 {
-            assert_eq!(result, Category::Commitment);
-        } else {
-            assert_eq!(result, Category::Unclassified);
+        match charge_code {
+            1 => assert_eq!(result, Category::Usage),
+            2 => assert_eq!(result, Category::Credit),
+            3 => assert_eq!(result, Category::Refund),
+            4 => assert_eq!(result, Category::Tax),
+            5 if reservation_evidence == 1 => assert_eq!(result, Category::Commitment),
+            5 => assert_eq!(result, Category::Fee),
+            6 => assert_eq!(result, Category::Discount),
+            7 => assert_eq!(result, Category::Commitment),
+            _ => assert_eq!(result, Category::Unclassified),
         }
         kani::cover!(
             charge_code == 5 && reservation_evidence == 1,

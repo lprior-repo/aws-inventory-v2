@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 
 verus! {
@@ -18,17 +19,33 @@ fn finish(result: u8, cleanup: u8) -> (out: (u8, u8))
     }
 }
 
-#[verifier::external_body]
+}
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
 fn main() {
     let inputs = ["ok", "invalid", "io"];
     let kinds = ["value", "invalid", "io"];
-    let messages = ["payload", "operation", "cleanup", "operation; cleanup failed: cleanup"];
+    let messages = [
+        "payload",
+        "operation",
+        "cleanup",
+        "operation; cleanup failed: cleanup",
+    ];
     for r in 0..=2 {
         for c in 0..=2 {
             let (kind, message) = finish(r, c);
-            println!("{}|{}|{}|{}", inputs[r as usize], inputs[c as usize],
-                     kinds[kind as usize], messages[message as usize]);
+            emit(format_args!(
+                "{}|{}|{}|{}",
+                inputs[r as usize],
+                inputs[c as usize],
+                kinds[kind as usize],
+                messages[message as usize]
+            ));
         }
     }
-}
 }

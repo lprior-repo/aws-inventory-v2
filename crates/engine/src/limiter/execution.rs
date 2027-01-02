@@ -7,6 +7,7 @@ use super::{
 #[cfg(test)]
 use super::{AtomicU64, Duration, MAX_ATTEMPTS, MAX_DURATION_MS, TimingWindow};
 mod state;
+use super::retry::{AttemptContext, BackoffContext};
 #[cfg(test)]
 use state::Backoff;
 use state::RetryState;
@@ -113,11 +114,19 @@ impl ApiExecutor {
             started: None,
         };
         let mut retries = RetryState::default();
+        let mut result = self
+            .attempt(
+                AttemptContext {
+                    bucket: &bucket,
+                    policy: &policy,
+                    observer,
+                },
+                retries.ordinal(),
+                &mut operation,
+            )
+            .await;
         loop {
-            let error = match self
-                .attempt(&bucket, policy, retries.ordinal(), &mut operation, observer)
-                .await
-            {
+            let error = match result {
                 Ok(value) => return Ok(value),
                 Err(error) => error,
             };
@@ -126,12 +135,25 @@ impl ApiExecutor {
             self.backoff(
                 key,
                 &bucket,
-                nonce,
-                backoff.index,
-                backoff.ceiling_ms,
-                observer,
+                BackoffContext {
+                    nonce,
+                    attempt: backoff.index,
+                    ceiling_ms: backoff.ceiling_ms,
+                    observer,
+                },
             )
             .await?;
+            result = self
+                .attempt(
+                    AttemptContext {
+                        bucket: &bucket,
+                        policy: &policy,
+                        observer,
+                    },
+                    retries.ordinal(),
+                    &mut operation,
+                )
+                .await;
         }
     }
 }

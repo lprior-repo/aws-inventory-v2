@@ -117,7 +117,11 @@ pub fn verify_retirement_impact_authority_and_absence(
     let reference_evidence =
         decision::scope_reference_evidence_for_state(has_relationships, reference_state);
     let scope_complete = decision::retirement_scope_complete(scope_state, reference_evidence);
-    let complete_scopes = if one_scope_relevant && scope_complete { 1usize } else { 0usize };
+    let complete_scopes = if one_scope_relevant && scope_complete {
+        1usize
+    } else {
+        0usize
+    };
     let scope_uncertainty_counts = decision::scope_reference_uncertainty_counts(reference_evidence);
     let ambiguous_count = ambiguous.saturating_add(scope_uncertainty_counts.0);
     let unresolved_count = unresolved.saturating_add(scope_uncertainty_counts.1);
@@ -180,14 +184,14 @@ pub fn verify_retirement_impact_authority_and_absence(
         }
     };
     let result = decision::retirement_impact_decision(
-        decision::RetirementImpactCoverage {
+        &decision::RetirementImpactCoverage {
             mapped,
             snapshot_complete,
             relevant_scopes,
             complete_scopes,
             incompatible_observed_mapping,
         },
-        decision::RetirementImpactCounts {
+        &decision::RetirementImpactCounts {
             impacts,
             ambiguous: ambiguous_count,
             unresolved: unresolved_count,

@@ -73,7 +73,7 @@ pub struct Subject {
     pub region: u64,
 }
 
-fn subject_key(subject: Option<Subject>) -> Option<(ResourceKind, [u64; 5])> {
+fn subject_key(subject: Option<&Subject>) -> Option<(ResourceKind, [u64; 5])> {
     subject.map(|s| (s.kind, [s.scope, s.id, s.account, s.resource, s.region]))
 }
 
@@ -458,7 +458,7 @@ fn admitted_quantity(signal: &Signal) -> Result<Option<i128>, Decision> {
     }
 }
 
-fn validate(request: Request) -> Result<Validated, Decision> {
+fn validate(request: &Request) -> Result<Validated, Decision> {
     let evidence = request.evidence;
     let Some(subject) = evidence.subject else {
         return Err(Decision::Unknown(UnknownReason::MissingSubject));
@@ -515,7 +515,7 @@ fn validate(request: Request) -> Result<Validated, Decision> {
     }
     let quantity = admitted_quantity(&signal)?;
     Ok(Validated {
-        request,
+        request: *request,
         subject,
         interval,
         source,
@@ -573,21 +573,21 @@ fn decide(validated: &Validated, quote: &Result<Quote, UnpricedReason>) -> Asses
 }
 
 fn evaluate_at(
-    request: Request,
-    quote: Result<Quote, UnpricedReason>,
+    request: &Request,
+    quote: &Result<Quote, UnpricedReason>,
     now_ms: Option<u64>,
 ) -> Assessment {
-    match validate(request) {
-        Ok(validated) => match now_ms {
-            Some(now)
-                if interval_fresh(validated.interval.start_ms, validated.interval.end_ms, now) =>
-            {
-                decide(&validated, &quote)
-            }
-            _ => error_assessment(&request, &Decision::Unknown(UnknownReason::StaleInterval)),
-        },
-        Err(decision) => error_assessment(&request, &decision),
+    let validated = match validate(request) {
+        Ok(validated) => validated,
+        Err(decision) => return error_assessment(request, &decision),
+    };
+    let Some(now) = now_ms else {
+        return error_assessment(request, &Decision::Unknown(UnknownReason::StaleInterval));
+    };
+    if !interval_fresh(validated.interval.start_ms, validated.interval.end_ms, now) {
+        return error_assessment(request, &Decision::Unknown(UnknownReason::StaleInterval));
     }
+    decide(&validated, quote)
 }
 
 #[cfg(not(inventory_verus))]
@@ -626,7 +626,7 @@ pub fn consume_batch(
     for (request, price) in requests.iter().zip(prices) {
         rows.push(consume(*request, *price));
     }
-    rows.sort_by_key(|row| (row.id, subject_key(row.subject)));
+    rows.sort_by_key(|row| (row.id, subject_key(row.subject.as_ref())));
     for (previous, current) in rows.iter().zip(rows.iter().skip(1)) {
         if previous.id == current.id && previous.subject == current.subject && previous != current {
             return Err(BatchError::ConflictingEvidence {

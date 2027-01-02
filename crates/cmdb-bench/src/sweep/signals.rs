@@ -1,3 +1,4 @@
+use crate::error::{BenchResult, text};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 pub(super) struct Shutdown {
@@ -6,7 +7,7 @@ pub(super) struct Shutdown {
     cancel: CancellationToken,
 }
 impl Shutdown {
-    pub(super) fn new() -> Result<Self, String> {
+    pub(super) fn new() -> BenchResult<Self> {
         Ok(Self {
             interrupt: signal(SignalKind::interrupt()).map_err(text)?,
             terminate: signal(SignalKind::terminate()).map_err(text)?,
@@ -18,8 +19,8 @@ impl Shutdown {
     }
     pub(super) async fn run<T>(
         &mut self,
-        operation: impl Future<Output = Result<T, String>>,
-    ) -> Result<T, String> {
+        operation: impl Future<Output = BenchResult<T>>,
+    ) -> BenchResult<T> {
         tokio::pin!(operation);
         let interrupted = tokio::select! {
             biased;
@@ -29,13 +30,10 @@ impl Shutdown {
         };
         self.cancel.cancel();
         match operation.await {
-            Ok(_) => Err(format!("{interrupted}: benchmark cancelled after cleanup")),
-            Err(error) => Err(format!("{interrupted}: {error}")),
+            Ok(_) => Err(format!("{interrupted}: benchmark cancelled after cleanup").into()),
+            Err(error) => Err(format!("{interrupted}: {error}").into()),
         }
     }
-}
-fn text(error: impl std::fmt::Display) -> String {
-    error.to_string()
 }
 #[cfg(test)]
 mod tests {
@@ -43,11 +41,11 @@ mod tests {
     use crate::sweep::collector;
     use futures_util::{StreamExt, stream};
     #[tokio::test]
-    async fn interrupt_and_terminate_cancel_and_reap_the_real_collector() -> Result<(), String> {
+    async fn interrupt_and_terminate_cancel_and_reap_the_real_collector() -> BenchResult {
         exercise("INT").await?;
         exercise("TERM").await
     }
-    async fn exercise(signal: &str) -> Result<(), String> {
+    async fn exercise(signal: &str) -> BenchResult {
         let directory = tempfile::tempdir().map_err(text)?;
         let pid = directory.path().join("pid");
         let mut shutdown = Shutdown::new()?;
@@ -78,14 +76,14 @@ mod tests {
                 .await
                 .map_err(text)?;
             if !status.success() {
-                return Err("send signal failed".to_string());
+                return Err("send signal failed".into());
             }
-            Ok::<_, String>(resolved_ready)
+            Ok::<_, crate::error::BenchError>(resolved_ready)
         };
         let (result, sent) = tokio::join!(shutdown.run(operation), send);
         let resolved_pid = sent?;
         let error = result.err().ok_or("signal did not fail operation")?;
-        assert!(error.contains(signal), "{error}");
+        assert!(error.to_string().contains(signal), "{error}");
         assert!(!std::path::Path::new(&format!("/proc/{resolved_pid}")).exists());
         Ok(())
     }

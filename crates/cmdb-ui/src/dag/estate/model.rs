@@ -4,7 +4,8 @@ use super::layout::{EstateLayout, MAX_ESTATE_NODES, fnv};
 use super::tip::tip_text;
 use crate::age::{now_ms, recently_changed};
 use crate::data::{Estate, Row};
-use inventory_assessment::evidence::estate::EstateDisposition;
+use inventory_assessment::evidence::estate::{EstateDisposition, EstateReason};
+use inventory_deployment::EvidenceSource;
 
 pub(super) const HUB_DEGREE: usize = 10;
 const PALETTE: [u32; 11] = [
@@ -62,7 +63,7 @@ pub fn service_of(kind: &str) -> &str {
 fn short_kind(kind: &str) -> &str {
     kind.strip_prefix("AWS::ApiOnly::")
         .or_else(|| kind.strip_prefix("AWS::"))
-        .unwrap_or(kind)
+        .map_or(kind, |prefix_free| prefix_free)
 }
 
 pub fn fingerprint(estate: &Estate) -> u64 {
@@ -105,7 +106,7 @@ impl EstateModel {
         let rows = estate
             .nodes
             .get(..MAX_ESTATE_NODES)
-            .unwrap_or(&estate.nodes);
+            .map_or(estate.nodes.as_slice(), |rows| rows);
         let index: HashMap<String, usize> = rows
             .iter()
             .enumerate()
@@ -121,72 +122,21 @@ impl EstateModel {
             .collect();
         let layout =
             EstateLayout::compute_bounded(&keys, estate.nodes.len(), &service_rank, &edges);
-        let captions = layout
-            .groups()
-            .iter()
-            .filter_map(|group| {
-                let rank = group.service?;
-                let (name, _) = ranked.get(rank)?;
-                Some(Caption {
-                    text: format!("{name} · {}", group.size),
-                    x: group.centre[0],
-                    y: group.centre[1] + group.radius + 6.0,
-                    rank,
-                })
-            })
-            .collect();
+        let captions = captions(&layout, &ranked);
         let labels: Vec<String> = rows.iter().map(label_of).collect();
-        let hub_labels = rows
-            .iter()
-            .zip(&labels)
-            .enumerate()
-            .filter_map(|(node, (row, label))| {
-                let degree = layout.degree(node);
-                if degree < HUB_DEGREE {
-                    return None;
-                }
-                let unit = if row.kind == "AWS::Tags::SharedTag" {
-                    "resources"
-                } else {
-                    "links"
-                };
-                Some((node, format!("{degree} {unit} · {label}")))
-            })
-            .collect();
-        let kinds: Vec<String> = rows
-            .iter()
-            .map(|row| {
-                let mut kind = String::new();
-                crate::naming::write_friendly_kind(&row.kind, &mut kind);
-                kind
-            })
-            .collect();
-        let tips = rows
-            .iter()
-            .zip(labels.iter().zip(&kinds))
-            .map(|(row, (label, kind))| tip_text(label, kind, &row.account, &row.region))
-            .collect();
+        let hub_labels = hub_labels(rows, &labels, &layout);
+        let kinds = kinds(rows);
+        let tips = tips(rows, &labels, &kinds);
+        let services = services(&ranked);
         Self {
             colors: service_rank.iter().map(|&rank| color_of(rank)).collect(),
-            ranks: service_rank.clone(),
+            ranks: service_rank,
             changed_at: rows.iter().map(|row| row.last_changed_ms).collect(),
             recent: rows
                 .iter()
                 .map(|row| recently_changed(now, row.last_changed_ms))
                 .collect(),
-            services: ranked
-                .iter()
-                .enumerate()
-                .map(|(rank, (name, totals))| ServiceEntry {
-                    name: name.clone(),
-                    count: totals.deployed,
-                    excluded: totals.excluded,
-                    unknown: totals.unknown,
-                    unreadable: totals.unreadable,
-                    explanations: totals.explanations.clone(),
-                    color: color_of(rank),
-                })
-                .collect(),
+            services,
             captions,
             keys: rows.iter().map(|row| row.key.clone()).collect(),
             labels,
@@ -198,7 +148,78 @@ impl EstateModel {
             layout,
         }
     }
+}
 
+fn captions(layout: &EstateLayout, ranked: &[(String, ServiceTotals)]) -> Vec<Caption> {
+    layout
+        .groups()
+        .iter()
+        .filter_map(|group| {
+            let rank = group.service?;
+            let (name, _) = ranked.get(rank)?;
+            Some(Caption {
+                text: format!("{name} · {}", group.size),
+                x: group.centre[0],
+                y: group.centre[1] + group.radius + 6.0,
+                rank,
+            })
+        })
+        .collect()
+}
+
+fn hub_labels(rows: &[Row], labels: &[String], layout: &EstateLayout) -> HashMap<usize, String> {
+    rows.iter()
+        .zip(labels)
+        .enumerate()
+        .filter_map(|(node, (row, label))| {
+            let degree = layout.degree(node);
+            if degree < HUB_DEGREE {
+                return None;
+            }
+            let unit = if row.kind == "AWS::Tags::SharedTag" {
+                "resources"
+            } else {
+                "links"
+            };
+            Some((node, format!("{degree} {unit} · {label}")))
+        })
+        .collect()
+}
+
+fn kinds(rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .map(|row| {
+            let mut kind = String::new();
+            crate::naming::write_friendly_kind(&row.kind, &mut kind);
+            kind
+        })
+        .collect()
+}
+
+fn tips(rows: &[Row], labels: &[String], kinds: &[String]) -> Vec<String> {
+    rows.iter()
+        .zip(labels.iter().zip(kinds))
+        .map(|(row, (label, kind))| tip_text(label, kind, &row.account, &row.region))
+        .collect()
+}
+
+fn services(ranked: &[(String, ServiceTotals)]) -> Vec<ServiceEntry> {
+    ranked
+        .iter()
+        .enumerate()
+        .map(|(rank, (name, totals))| ServiceEntry {
+            name: name.clone(),
+            count: totals.deployed,
+            excluded: totals.excluded,
+            unknown: totals.unknown,
+            unreadable: totals.unreadable,
+            explanations: totals.explanations.clone(),
+            color: color_of(rank),
+        })
+        .collect()
+}
+
+impl EstateModel {
     pub(super) fn refresh_recent(&mut self, now: i64) {
         for (recent, changed_at) in self.recent.iter_mut().zip(&self.changed_at) {
             *recent = recently_changed(now, *changed_at);
@@ -280,86 +301,82 @@ fn label_of(row: &crate::data::Row) -> String {
 }
 
 fn record_fingerprint(record: &inventory_assessment::evidence::estate::EstateRecord) -> u64 {
-    let disposition = match record.disposition {
-        EstateDisposition::Deployed => 1,
-        EstateDisposition::Excluded => 2,
-        EstateDisposition::Unknown => 3,
-        EstateDisposition::Unreadable => 4,
-    };
-    let reason = match record.reason {
-        inventory_assessment::evidence::estate::EstateReason::OwnerCreated => 1,
-        inventory_assessment::evidence::estate::EstateReason::DefaultVpc => 2,
-        inventory_assessment::evidence::estate::EstateReason::MainRouteTable => 3,
-        inventory_assessment::evidence::estate::EstateReason::MissingVpcEvidence => 4,
-        inventory_assessment::evidence::estate::EstateReason::MissingSecurityGroupEvidence => 5,
-        inventory_assessment::evidence::estate::EstateReason::MissingRoleEvidence => 6,
-        inventory_assessment::evidence::estate::EstateReason::MissingKmsAliasEvidence => 7,
-        inventory_assessment::evidence::estate::EstateReason::AmbiguousVpcEvidence => 8,
-        inventory_assessment::evidence::estate::EstateReason::IncompleteVpcEvidence => 9,
-        inventory_assessment::evidence::estate::EstateReason::IncompleteResource => 10,
-        inventory_assessment::evidence::estate::EstateReason::UnresolvedField => 11,
-        inventory_assessment::evidence::estate::EstateReason::NoDeploymentRule => 12,
-        inventory_assessment::evidence::estate::EstateReason::InvalidRecord => 13,
-        inventory_assessment::evidence::estate::EstateReason::IncompleteEvidence => 14,
-        inventory_assessment::evidence::estate::EstateReason::IdentityMismatch => 16,
-        inventory_assessment::evidence::estate::EstateReason::RuleExcluded => 15,
-    };
-    let sources = record
-        .evidence
-        .sources
-        .iter()
-        .map(|source| {
-            fnv(source.account.as_bytes())
-                ^ fnv(source.region.as_bytes()).rotate_left(11)
-                ^ fnv(source.kind.as_bytes()).rotate_left(23)
-                ^ fnv(source.id.as_bytes()).rotate_left(37)
-        })
-        .fold(0_u64, |hash, source| {
-            hash.wrapping_mul(0x0100_0000_01b3) ^ source
-        });
+    identity_fingerprint(record)
+        ^ disposition_code(record.disposition)
+        ^ (reason_code(record.reason) << 8)
+        ^ sources_fingerprint(record)
+        ^ evidence_flags(record)
+}
+
+fn identity_fingerprint(record: &inventory_assessment::evidence::estate::EstateRecord) -> u64 {
     fnv(record.account.as_bytes())
         ^ fnv(record.region.as_bytes()).rotate_left(11)
         ^ fnv(record.kind.as_bytes()).rotate_left(23)
         ^ fnv(record.id.as_bytes()).rotate_left(37)
-        ^ disposition
-        ^ (reason << 8)
-        ^ sources
-        ^ if record.evidence.ambiguous {
-            1 << 41
-        } else {
-            0
-        }
-        ^ if record.evidence.missing { 1 << 42 } else { 0 }
-        ^ if record.evidence.default_vpc {
-            1 << 43
-        } else {
-            0
-        }
-        ^ if record.evidence.owner_created_vpc {
-            1 << 44
-        } else {
-            0
-        }
-        ^ if record.evidence.main_route_table {
-            1 << 45
-        } else {
-            0
-        }
-        ^ if record.evidence.incomplete_resource {
-            1 << 46
-        } else {
-            0
-        }
-        ^ if record.evidence.incomplete_vpc {
-            1 << 47
-        } else {
-            0
-        }
-        ^ if record.evidence.unresolved_field {
-            1 << 48
-        } else {
-            0
-        }
+}
+
+fn disposition_code(disposition: EstateDisposition) -> u64 {
+    match disposition {
+        EstateDisposition::Deployed => 1,
+        EstateDisposition::Excluded => 2,
+        EstateDisposition::Unknown => 3,
+        EstateDisposition::Unreadable => 4,
+    }
+}
+
+fn reason_code(reason: EstateReason) -> u64 {
+    match reason {
+        EstateReason::OwnerCreated => 1,
+        EstateReason::DefaultVpc => 2,
+        EstateReason::MainRouteTable => 3,
+        EstateReason::MissingVpcEvidence => 4,
+        EstateReason::MissingSecurityGroupEvidence => 5,
+        EstateReason::MissingRoleEvidence => 6,
+        EstateReason::MissingKmsAliasEvidence => 7,
+        EstateReason::AmbiguousVpcEvidence => 8,
+        EstateReason::IncompleteVpcEvidence => 9,
+        EstateReason::IncompleteResource => 10,
+        EstateReason::UnresolvedField => 11,
+        EstateReason::NoDeploymentRule => 12,
+        EstateReason::InvalidRecord => 13,
+        EstateReason::IncompleteEvidence => 14,
+        EstateReason::IdentityMismatch => 16,
+        EstateReason::RuleExcluded => 15,
+    }
+}
+
+fn sources_fingerprint(record: &inventory_assessment::evidence::estate::EstateRecord) -> u64 {
+    record
+        .evidence
+        .sources
+        .iter()
+        .map(identity_fingerprint_parts)
+        .fold(0_u64, |hash, source| {
+            hash.wrapping_mul(0x0100_0000_01b3) ^ source
+        })
+}
+
+fn identity_fingerprint_parts(source: &EvidenceSource) -> u64 {
+    fnv(source.account.as_bytes())
+        ^ fnv(source.region.as_bytes()).rotate_left(11)
+        ^ fnv(source.kind.as_bytes()).rotate_left(23)
+        ^ fnv(source.id.as_bytes()).rotate_left(37)
+}
+
+fn evidence_flags(record: &inventory_assessment::evidence::estate::EstateRecord) -> u64 {
+    let evidence = &record.evidence;
+    flag(evidence.ambiguous, 41)
+        ^ flag(evidence.missing, 42)
+        ^ flag(evidence.default_vpc, 43)
+        ^ flag(evidence.owner_created_vpc, 44)
+        ^ flag(evidence.main_route_table, 45)
+        ^ flag(evidence.incomplete_resource, 46)
+        ^ flag(evidence.incomplete_vpc, 47)
+        ^ flag(evidence.unresolved_field, 48)
+}
+
+const fn flag(enabled: bool, bit: u32) -> u64 {
+    if enabled { 1 << bit } else { 0 }
 }
 
 fn color_of(rank: usize) -> u32 {
@@ -380,7 +397,7 @@ fn service_names<'a>(kind: &'a str, known: &[&'a str]) -> &'a str {
                 .get(..candidate.len())
                 .is_some_and(|head| head.eq_ignore_ascii_case(candidate))
         })
-        .unwrap_or(short)
+        .map_or(short, |head| head)
 }
 
 #[derive(Default)]

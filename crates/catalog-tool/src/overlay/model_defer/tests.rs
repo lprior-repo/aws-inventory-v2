@@ -3,7 +3,7 @@ use crate::overlay::{Origin, builtin::model_deferrals};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const PINNED: &[(&str, &str, usize, &str)] = &[
     (
@@ -704,7 +704,7 @@ fn qs_modeled_deferrals_match_legacy_bytes_without_changing_decisions() -> TestR
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local/aws-models");
     let values = crate::overlay::read_model_values(&source)?;
     let originals = crate::overlay::embedded()?;
-    let mut recipes = std::collections::BTreeMap::<_, Vec<_>>::new();
+    let mut recipes = std::collections::BTreeMap::<&str, Vec<(&[&str], DiagnosticFormat)>>::new();
     for (service, names, format) in model_deferrals().filter(|(_, _, format)| {
         matches!(
             format,
@@ -720,42 +720,9 @@ fn qs_modeled_deferrals_match_legacy_bytes_without_changing_decisions() -> TestR
     }
     let mut digest = Sha256::new();
     let mut count = 0;
-    for (service, current_recipes) in recipes {
-        let value = values.get(service).ok_or("missing pinned model")?;
-        let original = originals
-            .iter()
-            .find(|policy| policy.service() == service)
-            .ok_or("missing reviewed policy")?;
-        let mut policy = original.clone();
-        for (names, format) in &current_recipes {
-            add_diagnostics(&mut policy, value, names, *format)?;
-        }
-        assert_eq!(policy.operations().len(), original.operations().len());
-        let before = count;
-        for (name, old) in original.operations() {
-            let entry = policy.operations().get(name).ok_or("missing operation")?;
-            let mut expected = old.clone();
-            if current_recipes
-                .iter()
-                .any(|(names, _)| names.binary_search(&name.as_str()).is_ok())
-            {
-                assert_eq!(old.class, Some(OverlayClass::Defer), "{service}/{name}");
-                assert_eq!(old.generation_blocker, None);
-                assert_eq!(policy.origin_of(name), Origin::Hand);
-                let reason = entry.defer_reason.as_deref().ok_or("missing reason")?;
-                digest.update(format!("{service}\t{name}\t{reason}\n"));
-                expected.defer_reason.clone_from(&entry.defer_reason);
-                count += 1;
-            }
-            assert_eq!(entry, &expected, "policy changed for {service}/{name}");
-        }
-        assert_eq!(
-            count - before,
-            current_recipes
-                .iter()
-                .map(|(names, _)| names.len())
-                .sum::<usize>()
-        );
+    for (service, current_recipes) in &recipes {
+        count +=
+            check_service_deferrals(service, current_recipes, &values, &originals, &mut digest)?;
     }
     assert_eq!(count, 846);
     let actual = digest
@@ -768,4 +735,62 @@ fn qs_modeled_deferrals_match_legacy_bytes_without_changing_decisions() -> TestR
         "3fd8469d2ffa7c38d03ded14b5d4f31e40d0a8b3e2188d030df90e97029ab838"
     );
     Ok(())
+}
+
+fn check_service_deferrals(
+    service: &str,
+    current_recipes: &[(&[&str], DiagnosticFormat)],
+    values: &std::collections::BTreeMap<String, serde_json::Value>,
+    originals: &[crate::overlay::ServiceOverlay],
+    digest: &mut Sha256,
+) -> TestResult<usize> {
+    let value = values.get(service).ok_or("missing pinned model")?;
+    let original = originals
+        .iter()
+        .find(|policy| policy.service() == service)
+        .ok_or("missing reviewed policy")?;
+    let mut policy = original.clone();
+    for (names, format) in current_recipes {
+        add_diagnostics(&mut policy, value, names, *format)?;
+    }
+    assert_eq!(policy.operations().len(), original.operations().len());
+    let mut count = 0;
+    for (name, old) in original.operations() {
+        count += check_deferral(service, name, old, &policy, current_recipes, digest)?;
+    }
+    assert_eq!(
+        count,
+        current_recipes
+            .iter()
+            .map(|(names, _)| names.len())
+            .sum::<usize>()
+    );
+    Ok(count)
+}
+
+fn check_deferral(
+    service: &str,
+    name: &crate::overlay::OperationName,
+    old: &crate::overlay::OperationOverlay,
+    policy: &crate::overlay::ServiceOverlay,
+    current_recipes: &[(&[&str], DiagnosticFormat)],
+    digest: &mut Sha256,
+) -> TestResult<usize> {
+    let entry = policy.operations().get(name).ok_or("missing operation")?;
+    let mut expected = old.clone();
+    if !current_recipes
+        .iter()
+        .any(|(names, _)| names.binary_search(&name.as_str()).is_ok())
+    {
+        assert_eq!(entry, &expected, "policy changed for {service}/{name}");
+        return Ok(0);
+    }
+    assert_eq!(old.class, Some(OverlayClass::Defer), "{service}/{name}");
+    assert_eq!(old.generation_blocker, None);
+    assert_eq!(policy.origin_of(name), Origin::Hand);
+    let reason = entry.defer_reason.as_deref().ok_or("missing reason")?;
+    digest.update(format!("{service}\t{name}\t{reason}\n"));
+    expected.defer_reason.clone_from(&entry.defer_reason);
+    assert_eq!(entry, &expected, "policy changed for {service}/{name}");
+    Ok(1)
 }

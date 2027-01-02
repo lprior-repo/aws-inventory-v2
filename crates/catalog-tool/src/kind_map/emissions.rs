@@ -102,19 +102,28 @@ fn validate_group_bounds(entries: &[ReviewedEmission]) -> Result<(), KindMapErro
                 "operation exceeds eight total resource emissions",
             ));
         }
-        for sibling in siblings {
-            if sibling.emitter_key == row.emitter_key {
-                return Err(KindMapError::Duplicate(format!(
-                    "{}.{}:{}",
-                    row.service, row.operation, row.emitter_key
-                )));
-            }
-            if sibling.kind == row.kind {
-                return Err(row_error(
-                    index,
-                    "additional emissions repeat a sibling kind",
-                ));
-            }
+        check_siblings(siblings, row, index)?;
+    }
+    Ok(())
+}
+
+fn check_siblings(
+    siblings: &[ReviewedEmission],
+    row: &ReviewedEmission,
+    index: usize,
+) -> Result<(), KindMapError> {
+    for sibling in siblings {
+        if sibling.emitter_key == row.emitter_key {
+            return Err(KindMapError::Duplicate(format!(
+                "{}.{}:{}",
+                row.service, row.operation, row.emitter_key
+            )));
+        }
+        if sibling.kind == row.kind {
+            return Err(row_error(
+                index,
+                "additional emissions repeat a sibling kind",
+            ));
         }
     }
     Ok(())

@@ -18,7 +18,10 @@ impl Test {
             Self::In(values) => values.contains(&text),
             Self::Prefix(prefixes) => prefixes.iter().any(|prefix| text.starts_with(prefix)),
             Self::Segment { prefix, suffix } => {
-                let segment = text.rsplit('/').next().unwrap_or(text);
+                let segment = match text.rsplit('/').next() {
+                    Some(segment) => segment,
+                    None => text,
+                };
                 segment.starts_with(prefix) && segment.ends_with(suffix)
             }
             Self::Account => text == account,

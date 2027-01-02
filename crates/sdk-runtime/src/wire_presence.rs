@@ -103,11 +103,16 @@ fn string_end(bytes: &mut impl Iterator<Item = (usize, u8)>) -> Option<usize> {
     None
 }
 
-fn is_object_key(body: &[u8], mut index: usize) -> bool {
-    while body.get(index).is_some_and(u8::is_ascii_whitespace) {
-        index = index.saturating_add(1);
-    }
-    body.get(index) == Some(&b':')
+fn is_object_key(body: &[u8], index: usize) -> bool {
+    let rest = match body.get(index..) {
+        Some(rest) => rest,
+        None => return false,
+    };
+    let offset = match rest.iter().position(|byte| !byte.is_ascii_whitespace()) {
+        Some(offset) => offset,
+        None => return false,
+    };
+    rest.get(offset) == Some(&b':')
 }
 
 fn mark_member(key: &[u8], names: &[String], found: &mut [bool]) -> bool {
@@ -252,7 +257,7 @@ fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> 
                     result_candidate,
                     depth,
                 };
-                let next = xml_end(end, query_wrapped, state);
+                let next = xml_end(&end, query_wrapped, state);
                 result_depth = next.result_depth;
                 result_candidate = next.result_candidate;
                 depth = next.depth;
@@ -295,7 +300,7 @@ struct XmlState {
     depth: usize,
 }
 
-fn xml_end(end: ElementEnd<'_>, query_wrapped: bool, mut state: XmlState) -> XmlState {
+fn xml_end(end: &ElementEnd<'_>, query_wrapped: bool, mut state: XmlState) -> XmlState {
     match end {
         ElementEnd::Open => {
             if std::mem::take(&mut state.result_candidate) {

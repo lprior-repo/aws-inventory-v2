@@ -12,8 +12,8 @@ fn node(id: &str) -> GraphNode {
     }
 }
 
-fn key(id: &str) -> Result<ResourceKey, String> {
-    node(id).resource_key().map_err(|error| error.to_string())
+fn key(id: &str) -> Result<ResourceKey, McpError> {
+    Ok(node(id).resource_key()?)
 }
 
 fn edge(from: &str, to: &str, relation: &str) -> GraphEdge {
@@ -32,7 +32,7 @@ fn run_in_memory(
     max_rows: usize,
     truncate_outgoing: bool,
     truncate_incoming: bool,
-) -> Result<(PathSearch, Option<(usize, bool)>), String> {
+) -> Result<(PathSearch, Option<(usize, bool)>), McpError> {
     let mut search = PathSearch::new(key(from)?, key(to)?, max_rows)?;
     let mut first = true;
     while let Some(frontier) = search.take_frontier() {
@@ -171,7 +171,7 @@ fn path_search_enforces_max_rows_budget() -> anyhow::Result<()> {
 }
 
 #[test]
-fn earlier_truncation_survives_a_later_match() -> Result<(), String> {
+fn earlier_truncation_survives_a_later_match() -> anyhow::Result<()> {
     let graph = [edge("n0", "n1", "r"), edge("n1", "n2", "r")];
     let (_, found) = run_in_memory("n0", "n2", &graph, 64, true, false)?;
     assert!(matches!(found, Some((_, true))));
@@ -204,8 +204,10 @@ fn path_search_reports_missing_step_or_page_errors() -> anyhow::Result<()> {
         8,
     )
     .map_err(|error| anyhow::anyhow!(error))?;
-    anyhow::ensure!(search.batch_nodes(&[99]) == Err("path frontier step is missing".to_owned()));
-    anyhow::ensure!(search.step_key(99) == Err("path result node is missing".to_owned()));
+    anyhow::ensure!(
+        search.batch_nodes(&[99]).unwrap_err().to_string() == "path frontier step is missing"
+    );
+    anyhow::ensure!(search.step_key(99).unwrap_err().to_string() == "path result node is missing");
 
     let nodes = vec![node("n0")];
     let empty_pages = vec![(Vec::new(), false)];
@@ -217,8 +219,11 @@ fn path_search_reports_missing_step_or_page_errors() -> anyhow::Result<()> {
         incoming: &empty_pages,
     };
     anyhow::ensure!(
-        search.expand_slot(99, 0, &missing_step, &mut expansion)
-            == Err("path step is missing".to_owned())
+        search
+            .expand_slot(99, 0, &missing_step, &mut expansion)
+            .unwrap_err()
+            .to_string()
+            == "path step is missing"
     );
 
     let missing_out = BatchPages {
@@ -227,8 +232,11 @@ fn path_search_reports_missing_step_or_page_errors() -> anyhow::Result<()> {
         incoming: &empty_pages,
     };
     anyhow::ensure!(
-        search.expand_slot(0, 0, &missing_out, &mut expansion)
-            == Err("outgoing path page is missing".to_owned())
+        search
+            .expand_slot(0, 0, &missing_out, &mut expansion)
+            .unwrap_err()
+            .to_string()
+            == "outgoing path page is missing"
     );
 
     let missing_in = BatchPages {
@@ -237,8 +245,11 @@ fn path_search_reports_missing_step_or_page_errors() -> anyhow::Result<()> {
         incoming: &[],
     };
     anyhow::ensure!(
-        search.expand_slot(0, 0, &missing_in, &mut expansion)
-            == Err("incoming path page is missing".to_owned())
+        search
+            .expand_slot(0, 0, &missing_in, &mut expansion)
+            .unwrap_err()
+            .to_string()
+            == "incoming path page is missing"
     );
 
     let missing_node = BatchPages {
@@ -247,8 +258,11 @@ fn path_search_reports_missing_step_or_page_errors() -> anyhow::Result<()> {
         incoming: &empty_pages,
     };
     anyhow::ensure!(
-        search.expand_slot(0, 0, &missing_node, &mut expansion)
-            == Err("path batch node is missing".to_owned())
+        search
+            .expand_slot(0, 0, &missing_node, &mut expansion)
+            .unwrap_err()
+            .to_string()
+            == "path batch node is missing"
     );
     Ok(())
 }

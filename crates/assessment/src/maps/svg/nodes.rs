@@ -193,11 +193,8 @@ impl TextWrap<'_> {
     pub(super) fn push_u64(&mut self, mut value: u64) -> Result<(), RenderError> {
         let mut digits = [0u8; 20];
         let mut length = 0usize;
-        loop {
+        for slot in digits.iter_mut() {
             let digit = u8::try_from(value % 10).map_err(|_| RenderError::SizeOverflow)?;
-            let Some(slot) = digits.get_mut(length) else {
-                return Err(RenderError::SizeOverflow);
-            };
             *slot = b"0123456789"
                 .get(usize::from(digit))
                 .copied()
@@ -207,6 +204,9 @@ impl TextWrap<'_> {
             if value == 0 {
                 break;
             }
+        }
+        if value != 0 {
+            return Err(RenderError::SizeOverflow);
         }
         while let Some(previous) = length.checked_sub(1) {
             length = previous;

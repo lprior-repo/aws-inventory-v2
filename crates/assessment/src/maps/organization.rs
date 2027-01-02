@@ -194,6 +194,38 @@ fn reserve_values<T>(capacity: usize) -> Result<Vec<T>, OrganizationError> {
     Ok(values)
 }
 
+fn apply_candidate(
+    edge: &ReferenceOutcome<'_>,
+    organizations: &[Organization<'_>],
+    owner: &mut Option<usize>,
+) -> bool {
+    let Resolution::Resolved(target) = edge.claimed_resolution() else {
+        return true;
+    };
+    let resolved_index = organizations.binary_search_by(|organization| {
+        (
+            organization.key.account.as_str().as_bytes(),
+            organization.key.region.as_str().as_bytes(),
+            organization.key.kind.as_str().as_bytes(),
+            organization.key.id.as_str().as_bytes(),
+        )
+            .cmp(&(
+                target.account().as_bytes(),
+                target.region().as_bytes(),
+                target.kind().as_bytes(),
+                target.id().as_bytes(),
+            ))
+    });
+    match (*owner, resolved_index) {
+        (None, Ok(index)) => {
+            *owner = Some(index);
+            false
+        }
+        (Some(previous), Ok(index)) if previous == index => false,
+        _ => true,
+    }
+}
+
 fn resolve_organization(
     account: &ResourceKey,
     edges: &[&ReferenceOutcome<'_>],
@@ -228,29 +260,8 @@ fn resolve_organization(
                 evidence_admitted = false;
             }
             decision::OwnerEdgeDecision::Candidate => {
-                let Resolution::Resolved(target) = edge.claimed_resolution() else {
-                    conflict = true;
-                    continue;
-                };
-                let resolved_index = organizations.binary_search_by(|organization| {
-                    (
-                        organization.key.account.as_str().as_bytes(),
-                        organization.key.region.as_str().as_bytes(),
-                        organization.key.kind.as_str().as_bytes(),
-                        organization.key.id.as_str().as_bytes(),
-                    )
-                        .cmp(&(
-                            target.account().as_bytes(),
-                            target.region().as_bytes(),
-                            target.kind().as_bytes(),
-                            target.id().as_bytes(),
-                        ))
-                });
-                match (owner, resolved_index) {
-                    (None, Ok(index)) => owner = Some(index),
-                    (Some(previous), Ok(index)) if previous == index => {}
-                    _ => conflict = true,
-                }
+                let candidate_conflict = apply_candidate(edge, organizations, &mut owner);
+                conflict |= candidate_conflict;
             }
         }
     }

@@ -6,7 +6,7 @@ use super::{
     Subject,
 };
 
-pub(super) fn related_path_valid(check_id: CheckId, subject: Subject<'_>) -> bool {
+pub(super) fn related_path_valid(check_id: CheckId, subject: &Subject<'_>) -> bool {
     match check_id {
         CheckId::Accelerator => {
             subject.related.listener_id.is_some() || subject.related.endpoint_group_id.is_none()
@@ -59,31 +59,47 @@ pub(super) fn effective_signal(
     scope: Option<ScopeState>,
 ) -> Option<Signal> {
     if matches!(evidence.check_id, CheckId::FirewallEndpoint) {
-        let attachment = if evidence_complete(source, provenance, scope) {
-            match evidence.observation {
-                Some(ObservationEvidence::Bound(observation)) => {
-                    match observation.observed_attachment() {
-                        Some(attachment) => attachment,
-                        None => AttachmentState::Unknown,
-                    }
-                }
-                _ => AttachmentState::Unknown,
-            }
-        } else {
-            AttachmentState::Unknown
-        };
-        return Some(Signal::Firewall(attachment));
+        return Some(Signal::Firewall(firewall_attachment(
+            evidence, source, provenance, scope,
+        )));
     }
     if matches!(evidence.check_id, CheckId::Accelerator) {
-        let state = if evidence_complete(source, provenance, scope) {
-            match evidence.observation {
-                Some(ObservationEvidence::Bound(observation)) => observation.accelerator_state(),
-                _ => AcceleratorState::Unknown,
-            }
-        } else {
-            AcceleratorState::Unknown
-        };
-        return Some(Signal::Accelerator(state));
+        return Some(Signal::Accelerator(accelerator_state(
+            evidence, source, provenance, scope,
+        )));
     }
     evidence.signal
+}
+
+fn firewall_attachment(
+    evidence: &NetworkEvidence<'_>,
+    source: EvidenceState,
+    provenance: EvidenceState,
+    scope: Option<ScopeState>,
+) -> AttachmentState {
+    if !evidence_complete(source, provenance, scope) {
+        return AttachmentState::Unknown;
+    }
+    let Some(ObservationEvidence::Bound(observation)) = evidence.observation else {
+        return AttachmentState::Unknown;
+    };
+    match observation.observed_attachment() {
+        Some(attachment) => attachment,
+        None => AttachmentState::Unknown,
+    }
+}
+
+fn accelerator_state(
+    evidence: &NetworkEvidence<'_>,
+    source: EvidenceState,
+    provenance: EvidenceState,
+    scope: Option<ScopeState>,
+) -> AcceleratorState {
+    if !evidence_complete(source, provenance, scope) {
+        return AcceleratorState::Unknown;
+    }
+    match evidence.observation {
+        Some(ObservationEvidence::Bound(observation)) => observation.accelerator_state(),
+        _ => AcceleratorState::Unknown,
+    }
 }

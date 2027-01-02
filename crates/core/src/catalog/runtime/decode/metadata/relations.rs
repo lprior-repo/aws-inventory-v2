@@ -18,7 +18,7 @@ fn relation<'a>(
     value_input: impl std::borrow::Borrow<ValueRef<'a>>,
 ) -> Result<RelationshipPlan, RuntimeCatalogError> {
     let value = value_input.borrow();
-    let fields = map(*value)?;
+    let fields = map(value)?;
     let target_kind = Kind::parse(&text(fields, 3)?)?;
     let target_kinds = target_kinds(fields, &target_kind)?;
     let result = RelationshipPlan {
@@ -47,7 +47,7 @@ fn target_kinds(fields: MapRef<'_>, target: &Kind) -> Result<Vec<Kind>, RuntimeC
         None => vec![target.clone()],
         Some(ValueRef::List(values)) => bounded(
             values,
-            |value| Kind::parse(&text_value(*value)?).map_err(RuntimeCatalogError::from),
+            |value| Kind::parse(&text_value(value)?).map_err(RuntimeCatalogError::from),
             64,
         )?,
         Some(_) => return Err(RuntimeCatalogError::Capability),

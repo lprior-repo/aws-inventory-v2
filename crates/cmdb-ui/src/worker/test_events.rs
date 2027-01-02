@@ -74,7 +74,15 @@ impl WaitState {
             let kind = match &output.event {
                 WorkerEvent::Snapshot { .. } => "Snapshot",
                 WorkerEvent::Graph { .. } => "Graph",
-                other => return Err(format!("unexpected real worker event: {other:?}")),
+                event @ WorkerEvent::PortableRejected { .. }
+                | event @ WorkerEvent::ExploreAnswer { .. }
+                | event @ WorkerEvent::HarnessGraph { .. }
+                | event @ WorkerEvent::Ontology { .. } => {
+                    return Err(format!("unexpected real worker event: {event:?}"));
+                }
+                WorkerEvent::GraphStatus { .. }
+                | WorkerEvent::PageMore { .. }
+                | WorkerEvent::Estate { .. } => unreachable!(),
             };
             if output.revision != Some(self.revision)
                 && !(output.revision.is_none() && self.revision == 0)

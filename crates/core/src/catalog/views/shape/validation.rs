@@ -41,7 +41,7 @@ pub(super) fn validate(shape: Shape<'_>) -> Result<(), CatalogError> {
 fn text_list(fields: &Fields<'_>, key: CatalogKey) -> Result<(), CatalogError> {
     if let Some(values) = fields.optional_list(key)? {
         values
-            .iter()?
+            .try_iter()?
             .try_for_each(|value| value?.as_text().map(|_| ()).ok_or(CatalogError::Field(key)))?;
     }
     Ok(())
@@ -51,7 +51,7 @@ fn members(shape: &Shape<'_>, fields: &Fields<'_>, kind: &str) -> Result<(), Cat
     let Some(members) = fields.optional_list(CatalogKey::Members)? else {
         return Ok(());
     };
-    members.iter()?.try_fold(None, |previous, value| {
+    members.try_iter()?.try_fold(None, |previous, value| {
         let ValueRef::Map(map) = value? else {
             return Err(CatalogError::Reference);
         };

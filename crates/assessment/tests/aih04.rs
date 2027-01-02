@@ -20,8 +20,8 @@ use inventory_assessment::history::h01::{Change, Comparability, Completeness};
 use inventory_assessment::history::h04::{RelationshipChange, compare_relationship_revisions};
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
 use inventory_core::inventory::{
-    Edge, EdgeSource, Observation, ReferenceComponent, ReferenceTarget, ResourceId, ScopeOutcome,
-    UnresolvedReference,
+    Edge, EdgeSource, Observation, ReferenceComponent, ReferenceTarget, ReferenceTargetInput,
+    ResourceId, ScopeOutcome, UnresolvedReference,
 };
 use inventory_core::record::FieldId;
 use inventory_fleet_core::Partition;
@@ -163,14 +163,14 @@ impl Fixture {
         &self,
         edge: &Edge,
     ) -> Result<UnresolvedReference, Box<dyn std::error::Error>> {
-        let target = ReferenceTarget::typed(
-            edge.to.account.clone(),
-            edge.to.region.clone(),
-            edge.to.kind.clone(),
-            vec![FieldId::new(1)?],
-            ResourceId::parse("selected-target")?,
-            RelationTargetMode::SelectedFields,
-        )?;
+        let target = ReferenceTarget::typed(ReferenceTargetInput {
+            account: edge.to.account.clone(),
+            region: edge.to.region.clone(),
+            kind: edge.to.kind.clone(),
+            path: vec![FieldId::new(1)?],
+            value: ResourceId::parse("selected-target")?,
+            mode: RelationTargetMode::SelectedFields,
+        })?;
         Ok(UnresolvedReference {
             from: edge.from.clone(),
             relation: edge.relation.clone(),
@@ -186,14 +186,14 @@ impl Fixture {
         canonical_id: &str,
     ) -> Result<UnresolvedReference, Box<dyn std::error::Error>> {
         let target_kind = inventory_core::inventory::Kind::parse(candidate_kind)?;
-        let target = ReferenceTarget::typed(
-            edge.to.account.clone(),
-            edge.to.region.clone(),
-            edge.to.kind.clone(),
-            Vec::new(),
-            ResourceId::parse(canonical_id)?,
-            RelationTargetMode::CanonicalId,
-        )?
+        let target = ReferenceTarget::typed(ReferenceTargetInput {
+            account: edge.to.account.clone(),
+            region: edge.to.region.clone(),
+            kind: edge.to.kind.clone(),
+            path: Vec::new(),
+            value: ResourceId::parse(canonical_id)?,
+            mode: RelationTargetMode::CanonicalId,
+        })?
         .with_candidate_kinds(vec![edge.to.kind.clone(), target_kind])?
         .with_components(vec![ReferenceComponent {
             mode: RelationTargetMode::SelectedFields,
@@ -775,14 +775,14 @@ fn mismatched_candidate_does_not_block_removal_but_is_still_reported() -> TestRe
     )?;
     let target_kind = inventory_core::inventory::Kind::parse("AWS::EC2::NetworkInterface")?;
     let other_candidate = inventory_core::inventory::Kind::parse("AWS::S3::Bucket")?;
-    let target = ReferenceTarget::typed(
-        edge.to.account.clone(),
-        edge.to.region.clone(),
-        target_kind.clone(),
-        Vec::new(),
-        ResourceId::parse("target")?,
-        RelationTargetMode::CanonicalId,
-    )?
+    let target = ReferenceTarget::typed(ReferenceTargetInput {
+        account: edge.to.account.clone(),
+        region: edge.to.region.clone(),
+        kind: target_kind.clone(),
+        path: Vec::new(),
+        value: ResourceId::parse("target")?,
+        mode: RelationTargetMode::CanonicalId,
+    })?
     .with_candidate_kinds(vec![target_kind, other_candidate])?;
     let candidate = UnresolvedReference {
         from: edge.from.clone(),

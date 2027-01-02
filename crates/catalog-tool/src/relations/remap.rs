@@ -199,29 +199,8 @@ fn remap_type<'a>(
             return Err(Error::Invalid("duplicate source rule"));
         }
         match map_rule(ty, rule, kinds, endpoints, targets)? {
-            Ok(row) => match output.rows.entry(row) {
-                Entry::Vacant(entry) => {
-                    match entry.key().traversal {
-                        Traversal::Scalar => output.live = output.live.saturating_add(1),
-                        Traversal::List => output.held = output.held.saturating_add(1),
-                    }
-                    entry.insert(rule);
-                }
-                Entry::Occupied(mut entry) => {
-                    if rule.pointer < entry.get().pointer {
-                        entry.insert(rule);
-                    }
-                }
-            },
-            Err(reason) => {
-                output.unmapped = output.unmapped.saturating_add(1);
-                let count = output.reasons.entry(reason.to_string()).or_default();
-                *count = count.saturating_add(1);
-                output.details.push(format!(
-                    "unmapped\t{}\t{}\t{}\t{}\t{}\t{reason}\n",
-                    ty.type_name, rule.pointer, rule.relation, rule.target_kind, rule.target_format
-                ));
-            }
+            Ok(row) => record_row(&mut output, rule, row),
+            Err(reason) => record_unmapped(&mut output, ty, rule, reason),
         }
         Ok::<_, Error>(())
     })?;
@@ -395,8 +374,46 @@ impl Candidates {
         if self.ambiguous {
             return Err(ambiguous);
         }
-        self.resolved.ok_or_else(|| self.failure.unwrap_or(missing))
+        match self.resolved {
+            Some(resolved) => Ok(resolved),
+            None => match self.failure {
+                Some(reason) => Err(reason),
+                None => Err(missing),
+            },
+        }
     }
+}
+
+fn record_row<'a>(output: &mut TypeOutput<'a>, rule: &'a Rule, row: Row) {
+    match output.rows.entry(row) {
+        Entry::Vacant(entry) => {
+            match entry.key().traversal {
+                Traversal::Scalar => output.live = output.live.saturating_add(1),
+                Traversal::List => output.held = output.held.saturating_add(1),
+            }
+            entry.insert(rule);
+        }
+        Entry::Occupied(mut entry) => {
+            if rule.pointer < entry.get().pointer {
+                entry.insert(rule);
+            }
+        }
+    }
+}
+
+fn record_unmapped<'a>(
+    output: &mut TypeOutput<'a>,
+    ty: &'a LegacyType,
+    rule: &'a Rule,
+    reason: Reason,
+) {
+    output.unmapped = output.unmapped.saturating_add(1);
+    let count = output.reasons.entry(reason.to_string()).or_default();
+    *count = count.saturating_add(1);
+    output.details.push(format!(
+        "unmapped\t{}\t{}\t{}\t{}\t{}\t{reason}\n",
+        ty.type_name, rule.pointer, rule.relation, rule.target_kind, rule.target_format
+    ));
 }
 
 fn target_path(
@@ -405,14 +422,25 @@ fn target_path(
 ) -> Result<Result<(ResolvedPointer, Option<Scope>), Reason>, Error> {
     let mut candidates = Candidates::default();
     for endpoint in items {
-        if let Some(path) = model::identity_path(endpoint.identity, format) {
-            let pointer = format!("/{}", path.replace('.', "/"));
-            if let Ok(resolved_path) = checked_pointer(endpoint, &pointer)? {
-                candidates.record(Ok(resolved_path), endpoint.scope);
-            }
-        }
+        collect_target_path(&mut candidates, endpoint, format)?;
     }
     Ok(candidates.finish(Reason::TargetPath, Reason::AmbiguousTarget))
+}
+
+fn collect_target_path(
+    candidates: &mut Candidates,
+    endpoint: &model::Endpoint<'_, '_>,
+    format: &str,
+) -> Result<(), Error> {
+    let Some(path) = model::identity_path(endpoint.identity, format) else {
+        return Ok(());
+    };
+    let pointer = format!("/{}", path.replace('.', "/"));
+    let Ok(resolved_path) = checked_pointer(endpoint, &pointer)? else {
+        return Ok(());
+    };
+    candidates.record(Ok(resolved_path), endpoint.scope);
+    Ok(())
 }
 
 fn source_path(

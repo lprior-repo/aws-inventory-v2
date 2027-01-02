@@ -107,11 +107,16 @@ fn parse_provider_reference<'a>(
     let address = match (&body, &scope) {
         (Cow::Borrowed(_), None) if suffix.is_empty() => Cow::Borrowed(source),
         (Cow::Borrowed(_), Some(Cow::Borrowed(_)))
-            if source_alias.is_none() && index.is_none_or(Index::is_canonical) =>
+            if source_alias.is_none() && index.as_ref().is_none_or(Index::is_canonical) =>
         {
             Cow::Borrowed(raw)
         }
-        _ => Cow::Owned(render_provider(scope.as_deref(), &body, alias, index)?),
+        _ => Cow::Owned(render_provider(
+            scope.as_deref(),
+            &body,
+            alias,
+            index.as_ref(),
+        )?),
     };
     Ok(ParsedProvider {
         address,
@@ -123,7 +128,7 @@ fn render_provider(
     scope: Option<&str>,
     body: &str,
     alias: Option<&str>,
-    index: Option<Index<'_>>,
+    index: Option<&Index<'_>>,
 ) -> Result<String, TfStateError> {
     let mut address = reserve_provider([
         scope.map_or(0, str::len),
@@ -135,7 +140,7 @@ fn render_provider(
         body.len(),
         usize::from(alias.is_some()),
         alias.map_or(0, str::len),
-        index.map_or(0, Index::rendered_len),
+        index.map_or(0, |present| present.rendered_len()),
     ])?;
     if let Some(present_scope) = scope {
         address.push_str(present_scope);
@@ -460,7 +465,7 @@ fn canonical_module_prefix(
                 append_module_text(
                     &mut output,
                     consumed_prefix(pending, after_name)?,
-                    Some(index),
+                    Some(&index),
                 )?;
                 pending = tail;
             }
@@ -519,11 +524,11 @@ fn consumed_prefix<'a>(start: &'a str, tail: &str) -> Result<&'a str, TfStateErr
 fn append_module_text(
     output: &mut String,
     unchanged: &str,
-    index: Option<Index<'_>>,
+    index: Option<&Index<'_>>,
 ) -> Result<(), TfStateError> {
     let extra = unchanged
         .len()
-        .checked_add(index.map_or(0, Index::rendered_len))
+        .checked_add(index.map_or(0, |present| present.rendered_len()))
         .ok_or(TfStateError::InvalidIdentity)?;
     output
         .len()
@@ -547,18 +552,18 @@ enum Index<'a> {
 }
 
 impl Index<'_> {
-    fn is_canonical(self) -> bool {
+    fn is_canonical(&self) -> bool {
         matches!(self, Self::Canonical(_))
     }
 
-    fn rendered_len(self) -> usize {
+    fn rendered_len(&self) -> usize {
         match self {
             Self::Canonical(raw) => raw.len(),
-            Self::Rewrite { rendered_len, .. } => rendered_len,
+            Self::Rewrite { rendered_len, .. } => *rendered_len,
         }
     }
 
-    fn append_to(self, output: &mut String) -> Result<(), TfStateError> {
+    fn append_to(&self, output: &mut String) -> Result<(), TfStateError> {
         match self {
             Self::Canonical(raw) => output.push_str(raw),
             Self::Rewrite { inner, .. } => {

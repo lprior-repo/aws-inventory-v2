@@ -93,24 +93,26 @@ fn policy<'a>(account: &'a AccountId, resource: &'a ResourceId) -> RedactionPoli
 }
 
 fn finding(source: &[u8], subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross {
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: 125_000_000,
         },
-    )?;
+    })?;
     Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        subject,
-        source,
-        EvidenceReference::from_bytes([17; 32]),
-        17,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"2",
+            subject_key: subject,
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes([17; 32]),
+            period: 17,
+            envelope,
+        },
     )?)
 }
 
