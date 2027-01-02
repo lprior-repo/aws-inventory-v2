@@ -73,6 +73,8 @@ pub struct App {
     #[rust]
     estate_sample: bool,
     #[rust]
+    estate_view: crate::dag::estate::views::EstateView,
+    #[rust]
     tag_mode: bool,
     #[rust]
     tag_query: String,

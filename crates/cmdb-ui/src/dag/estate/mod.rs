@@ -141,6 +141,10 @@ pub struct EstateMap {
     #[rust]
     view_worker: view_worker::ViewWorker,
     #[rust]
+    current_view: views::EstateView,
+    #[rust]
+    view_waiting: bool,
+    #[rust]
     layout_waiting: bool,
     #[rust]
     message: String,
@@ -302,6 +306,7 @@ impl EstateMap {
             views::EstateView::EventFlow => 1_u64 << 61,
         };
         let fingerprint = model::fingerprint(estate) ^ view_bits;
+        self.current_view = view;
         self.message = estate_message(&state, estate);
         if let Some(mut built) = self.view_worker.take(fingerprint) {
             built.refresh_recent(crate::age::now_ms());
@@ -309,10 +314,12 @@ impl EstateMap {
             self.labels.clear();
             self.label_hits.clear();
             self.lit = vec![false; self.model.layout().node_count()];
+            self.view_waiting = false;
             self.redraw(cx);
             return true;
         }
         self.view_worker.submit(estate, view, fingerprint);
+        self.view_waiting = true;
         self.redraw(cx);
         true
     }
@@ -329,6 +336,7 @@ impl EstateMap {
         state: EstateState<'_>,
         options: EstateDisplayOptions,
     ) -> bool {
+        self.current_view = views::EstateView::Estate;
         self.message = estate_message(&state, estate);
         let converted_fingerprint = options.fingerprint
             ^ (u64::from(options.sample) << 63)
@@ -404,6 +412,15 @@ impl EstateMap {
 
     pub fn layout_finished(&mut self) -> bool {
         self.layout_worker.collect() && self.layout_waiting
+    }
+
+    pub fn view_finished(&mut self) -> bool {
+        self.view_worker.collect() && self.view_waiting
+    }
+
+    #[must_use]
+    pub const fn current_view(&self) -> views::EstateView {
+        self.current_view
     }
 
     #[must_use]

@@ -786,6 +786,9 @@ makepad_widgets::script_mod! {
                                 estate_tag_key := mod.widgets.FilterInput{width: 210 height: 32 visible: false empty_text: "Tag key"}
                                 estate_tag_untagged := Label{width: Fill height: Fit visible: false text: ""}
                                 estate_tags := ViewTab{height: 32 visible: false text: "Shared tags"}
+                                estate_view_connections := ViewTab{height: 32 visible: false text: "Connections"}
+                                estate_view_containment := ViewTab{height: 32 visible: false text: "Containment"}
+                                estate_view_event_flow := ViewTab{height: 32 visible: false text: "Event flow"}
                                 estate_open := ViewTab{height: 32 visible: false text: "Relationships"}
                                 estate_limit := ViewTab{height: 32 visible: false text: "12k view"}
                                 estate_fit := ViewTab{height: 32 visible: false text: "Fit"}

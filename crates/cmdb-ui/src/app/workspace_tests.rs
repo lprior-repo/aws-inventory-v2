@@ -270,6 +270,40 @@ fn deployed_status_counts_each_directed_relationship_sharing_one_line() -> TestR
 }
 
 #[test]
+fn estate_view_containment_button_switches_map_to_containment() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: vec![row("a"), row("b")].into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(
+        map.current_view(),
+        crate::dag::estate::views::EstateView::Estate
+    );
+    drop(map);
+    click(&mut app, &mut cx, ids!(estate_view_containment));
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(
+        map.current_view(),
+        crate::dag::estate::views::EstateView::Containment
+    );
+    Ok(())
+}
+
+#[test]
 fn given_a_large_estate_when_the_map_opens_then_it_appears_once_its_layout_is_ready() -> TestResult
 {
     let (mut cx, mut app) = app()?;
