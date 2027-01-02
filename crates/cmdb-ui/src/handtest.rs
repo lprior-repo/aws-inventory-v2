@@ -1,3 +1,10 @@
+#[cfg(test)
+mod status;
+#[cfg(test)]
+mod search;
+#[cfg(test)]
+mod detail;
+
 use crate::data::{Data, Facet, Row};
 use crate::overview::model::overview_model;
 use crate::table::rows_to_csv;
