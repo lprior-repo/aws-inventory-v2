@@ -69,7 +69,7 @@ pub enum Command {
         #[arg(
             long,
             requires = "tag_sources",
-            conflicts_with_all = ["models", "database_env", "database"],
+            conflicts_with = "models",
             help = "Also check stored resource types against their tag sources; fails when any stored type has none"
         )]
         stored: bool,

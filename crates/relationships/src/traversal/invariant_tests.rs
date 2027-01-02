@@ -176,7 +176,7 @@ fn both_goal_traverses_both_directions_and_visits_each_node_once() {
         [step(1, 2, 10, 1), step(2, 3, 20, 1), step(3, 4, 30, 2)]
     );
     assert!(!trace.limited);
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = crate::traversal::BTreeSet::new();
     for step in &trace.steps {
         assert!(seen.insert(step.from) || seen.insert(step.to));
     }

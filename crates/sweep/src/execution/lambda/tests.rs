@@ -22,6 +22,7 @@ fn latest_rows_are_not_versions_and_published_rows_are_retained() -> TestResult 
         &[
             "ListFunctions",
             "ListVersionsByFunction",
+            "ListCapacityProviders",
             "ListFunctionVersionsByCapacityProvider",
         ],
     )?;
@@ -37,7 +38,7 @@ fn latest_rows_are_not_versions_and_published_rows_are_retained() -> TestResult 
         Ok(Record::encode(&Value::Map(BTreeMap::from([(
             Key::Field(field),
             Value::Text(arn.to_owned()),
-        )]))?)?)
+        )])))?)
     };
     let function = "arn:aws:lambda:us-east-1:123456789012:function:example";
     let versions = catalog

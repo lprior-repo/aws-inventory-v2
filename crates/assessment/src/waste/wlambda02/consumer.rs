@@ -532,8 +532,8 @@ mod tests {
     }
 
     #[test]
-    fn savings_input_validates_amount_before_currency_with_monthly_period(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn savings_input_validates_amount_before_currency_with_monthly_period()
+    -> Result<(), Box<dyn std::error::Error>> {
         use crate::evidence::fact::{AmountBasis, Eligibility};
         use crate::evidence::view::{
             FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
@@ -590,7 +590,9 @@ mod tests {
         let recommendation = recommendations
             .first()
             .ok_or_else(|| std::io::Error::other("missing bound recommendation"))?;
-        let priced_classification = Classification::Priced { monthly_savings: 100 };
+        let priced_classification = Classification::Priced {
+            monthly_savings: 100,
+        };
         let priced_assessment = LambdaAssessment {
             results: vec![LambdaResult {
                 subject: accepted.subject,

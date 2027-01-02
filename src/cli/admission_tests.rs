@@ -184,7 +184,7 @@ fn stored_tag_source_check_needs_the_catalog_and_a_reader() -> Result<(), Box<dy
             "--database-env",
             "A",
             "--database",
-            "postgres://u:**redacted**@localhost/db",
+            "postgres://u@localhost/db",
         ])
         .is_err()
     );

@@ -416,7 +416,7 @@ fn latest_function_arn_reference_targets_the_unqualified_function() -> TestResul
     let compiled = crate::consumer_fixture::compile(
         "lambda",
         "2015-03-31",
-        &["ListFunctionEventInvokeConfigs"],
+        &["ListFunctions", "ListFunctionEventInvokeConfigs"],
     )?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let latest = format!("{FUNCTION}:$LATEST");
@@ -425,7 +425,7 @@ fn latest_function_arn_reference_targets_the_unqualified_function() -> TestResul
         &catalog,
         "ListFunctionEventInvokeConfigs",
         &[row(&compiled, &latest)?],
-        &[config],
+        &[config.clone()],
     )?;
     let [reference] = references.as_slice() else {
         return Err("expected one function ARN reference".into());
@@ -437,7 +437,7 @@ fn latest_function_arn_reference_targets_the_unqualified_function() -> TestResul
             &catalog,
             "ListFunctionEventInvokeConfigs",
             &[row(&compiled, &qualified)?],
-            &[config],
+            &[config.clone()],
         )?;
         let [reference] = references.as_slice() else {
             return Err("expected one qualified function reference".into());

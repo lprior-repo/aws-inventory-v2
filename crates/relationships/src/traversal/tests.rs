@@ -164,6 +164,12 @@ fn both_traverses_outgoing_and_incoming_edges_and_visits_each_node_once() {
                 depth: 1
             },
             Step {
+                from: 3,
+                to: 2,
+                edge: 2,
+                depth: 2
+            },
+            Step {
                 from: 4,
                 to: 2,
                 edge: 3,

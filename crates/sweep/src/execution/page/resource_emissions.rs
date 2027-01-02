@@ -116,11 +116,11 @@ fn selected<'a>(
             }
             None => Ok(row),
         })
-        .and_then(|row| {
+        .map(|row| {
             if emission.kind().as_str() == "AWS::Lambda::Version" {
-                crate::execution::lambda::version_row(emission.identity(), row)
+                crate::execution::lambda::version_row(emission.identity(), row?)
             } else {
-                Ok(Some(row))
+                row.map(Some)
             }
         })
         .filter_map(|row| match row {
@@ -129,6 +129,27 @@ fn selected<'a>(
             Err(error) => Some(Err(error)),
         })
         .collect()
+}
+
+fn needs_current(identity: &IdentityPlan, plan: &CallablePlan<'_>) -> bool {
+    let fields = |fields: &[IdentityFieldPlan]| {
+        fields.iter().any(|field|
+        matches!(field, IdentityFieldPlan::Context { service, operation, source, .. }
+            if service.as_ref() == plan.service_name() && operation.as_ref() == plan.operation_name()
+                && *source != ContextSource::SelectedItem))
+    };
+    let leaf = |leaf: &IdentityLeafPlan| matches!(leaf, IdentityLeafPlan::Fields(values) if fields(values));
+    match identity {
+        IdentityPlan::CorrelatedKey(values) => fields(values),
+        IdentityPlan::Choice(IdentityChoicePlan::PreferArn { fallback, .. }) => leaf(fallback),
+        IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => {
+            branches.iter().any(|branch| leaf(&branch.identity))
+        }
+        IdentityPlan::Arn(_)
+        | IdentityPlan::Template(_)
+        | IdentityPlan::Key(_)
+        | IdentityPlan::MapArn { .. } => false,
+    }
 }
 
 #[cfg(test)]
@@ -167,7 +188,7 @@ mod tests {
             Ok(Record::encode(&Value::Map(BTreeMap::from([(
                 Key::Field(field),
                 Value::Text(arn),
-            )]))?)?)
+            )])))?)
         };
         let latest = row("$LATEST")?;
         let published = row("7")?;
@@ -178,26 +199,5 @@ mod tests {
             Some(ValueRef::Text(arn)) if arn.ends_with(":7")
         ));
         Ok(())
-    }
-}
-
-fn needs_current(identity: &IdentityPlan, plan: &CallablePlan<'_>) -> bool {
-    let fields = |fields: &[IdentityFieldPlan]| {
-        fields.iter().any(|field|
-        matches!(field, IdentityFieldPlan::Context { service, operation, source, .. }
-            if service.as_ref() == plan.service_name() && operation.as_ref() == plan.operation_name()
-                && *source != ContextSource::SelectedItem))
-    };
-    let leaf = |leaf: &IdentityLeafPlan| matches!(leaf, IdentityLeafPlan::Fields(values) if fields(values));
-    match identity {
-        IdentityPlan::CorrelatedKey(values) => fields(values),
-        IdentityPlan::Choice(IdentityChoicePlan::PreferArn { fallback, .. }) => leaf(fallback),
-        IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => {
-            branches.iter().any(|branch| leaf(&branch.identity))
-        }
-        IdentityPlan::Arn(_)
-        | IdentityPlan::Template(_)
-        | IdentityPlan::Key(_)
-        | IdentityPlan::MapArn { .. } => false,
     }
 }
