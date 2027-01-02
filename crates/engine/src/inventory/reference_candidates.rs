@@ -39,7 +39,16 @@ pub(super) fn decode(bytes: &[u8], primary: &Kind) -> Result<Vec<Kind>, StoreErr
                 Ok(Kind::parse(text)?)
             })
             .collect(),
-        _ => Err(StoreError::Invalid(
+        Some(ValueRef::Null)
+        | Some(ValueRef::Bool(_))
+        | Some(ValueRef::Int(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Text(_))
+        | Some(ValueRef::Bytes(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::Map(_))
+        | Some(ValueRef::List(_))
+        | None => Err(StoreError::Invalid(
             "reference candidate kinds are absent or excessive",
         )),
     }

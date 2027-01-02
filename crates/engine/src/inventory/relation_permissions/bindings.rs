@@ -175,7 +175,15 @@ fn same(expected: &BindingValue, actual: &ValueRef<'_>) -> Result<bool, StoreErr
             }
             true
         }
-        _ => false,
+        (BindingValue::String(_), _) => false,
+        (BindingValue::Integer(_), _) => false,
+        (BindingValue::Boolean(_), _) => false,
+        (BindingValue::Float(_), _) => false,
+        (BindingValue::Bytes(_), _) => false,
+        (BindingValue::Timestamp(_), _) => false,
+        (BindingValue::Strings(_), _) => false,
+        (BindingValue::List(_), _) => false,
+        (BindingValue::Object(_), _) => false,
     };
     Ok(equal)
 }

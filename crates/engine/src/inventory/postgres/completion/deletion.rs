@@ -163,10 +163,12 @@ fn push_identifier(sql: &mut String, value: &str) {
 fn push_literal(sql: &mut String, value: &str) {
     sql.push_str("E'");
     for character in value.chars() {
-        match character {
-            '\\' => sql.push_str("\\\\"),
-            '\'' => sql.push_str("''"),
-            _ => sql.push(character),
+        if character == '\\' {
+            sql.push_str("\\\\");
+        } else if character == '\'' {
+            sql.push_str("''");
+        } else {
+            sql.push(character);
         }
     }
     sql.push('\'');

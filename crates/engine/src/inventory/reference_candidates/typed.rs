@@ -25,7 +25,9 @@ fn mode(value: i64) -> Result<RelationTargetMode, StoreError> {
         2 => Ok(RelationTargetMode::BoundContextFields),
         3 => Ok(RelationTargetMode::BoundContextRootText),
         4 => Ok(RelationTargetMode::CanonicalId),
-        _ => Err(StoreError::Invalid("unknown reference target mode")),
+        i64::MIN..=-1 | 5..=i64::MAX => {
+            Err(StoreError::Invalid("unknown reference target mode"))
+        }
     }
 }
 

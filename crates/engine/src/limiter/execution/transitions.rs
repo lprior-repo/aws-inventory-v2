@@ -28,7 +28,7 @@ proptest! {
             let (error,index,cap,stop) = match event {
                 0 => (ApiError::Throttled(String::new()), throttles, ceiling.min(1200), throttles == 8),
                 1 => (ApiError::Timeout, ordinary, ceiling, timed_out || ordinary == limit.saturating_sub(1)),
-                _ => (ApiError::Transient(String::new()), ordinary, ceiling, ordinary == limit.saturating_sub(1)),
+                2..=u8::MAX => (ApiError::Transient(String::new()), ordinary, ceiling, ordinary == limit.saturating_sub(1)),
             };
             let outcome = state.failure(error.clone(),config);
             if stop {

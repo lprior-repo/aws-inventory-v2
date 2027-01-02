@@ -63,7 +63,7 @@ pub(in crate::inventory) fn decode_scope(bytes: &[u8]) -> Result<ScopeKey, Store
     let parent = match cursor.byte()? {
         0 => None,
         1 => Some(decode_resource_from(&mut cursor)?),
-        _ => return Err(StoreError::Invalid("scope parent marker")),
+        2..=u8::MAX => return Err(StoreError::Invalid("scope parent marker")),
     };
     let mut scope = ScopeKey::new(account, region, service, operation, parent)?;
     if !cursor.finished() {
@@ -90,7 +90,7 @@ pub(in crate::inventory) fn decode_scope(bytes: &[u8]) -> Result<ScopeKey, Store
                 cursor.offset = end;
                 scope = scope.with_context(inventory_core::record::ContentHash::from_bytes(digest));
             }
-            _ => return Err(StoreError::Invalid("scope context marker")),
+            2..=u8::MAX => return Err(StoreError::Invalid("scope context marker")),
         }
         if scope.branch().is_none() && scope.context().is_none() {
             return Err(StoreError::Invalid("empty scope extension"));

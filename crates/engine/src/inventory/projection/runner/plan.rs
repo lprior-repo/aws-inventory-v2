@@ -203,7 +203,14 @@ mod tests {
             let result = if offline { Err(EntryError::Offline) } else { Ok(()) };
             let actual = match Step::delivered(rebuilt, applied, result) {
                 Ok(Step::Refresh(outcome, persist)) => Some((outcome.report(pending), persist)),
-                _ => None,
+                Ok(Step::InspectHead)
+                | Ok(Step::MarkRebuild)
+                | Ok(Step::Idle)
+                | Ok(Step::Claim)
+                | Ok(Step::Drain)
+                | Ok(Step::Rebuild(..))
+                | Ok(Step::Deliver(..))
+                | Err(_) => None,
             };
             let expected = ProjectionReport {
                 acknowledged: u64::try_from(

@@ -263,9 +263,11 @@ pub(super) fn interval_millis(interval: Duration) -> Result<u64, CadenceError> {
 }
 
 pub(super) fn check_profiles(profiles: usize) -> Result<(), CadenceError> {
-    match profiles {
-        0 => Err(CadenceError::NoProfiles),
-        n if n > MAX_PROFILES => Err(CadenceError::TooManyProfiles),
-        _ => Ok(()),
+    if profiles == 0 {
+        Err(CadenceError::NoProfiles)
+    } else if profiles > MAX_PROFILES {
+        Err(CadenceError::TooManyProfiles)
+    } else {
+        Ok(())
     }
 }

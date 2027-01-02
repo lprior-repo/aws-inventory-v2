@@ -264,7 +264,8 @@ impl PacingState {
             Some(due) if now.saturating_duration_since(due) <= Duration::from_millis(2) => {
                 due.min(now)
             }
-            _ => now,
+            Some(_) => now,
+            None => now,
         });
         Ok(())
     }

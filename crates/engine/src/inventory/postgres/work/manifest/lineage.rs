@@ -189,19 +189,24 @@ fn decode_plan_dimensions(
 }
 
 fn parse_selection_mode(value: &str) -> Result<crate::inventory::SweepSelectionMode, StoreError> {
-    match value {
-        "full" => Ok(crate::inventory::SweepSelectionMode::Full),
-        "selected" => Ok(crate::inventory::SweepSelectionMode::Selected),
-        _ => Err(StoreError::Invalid("invalid sweep plan mode")),
+    if value == "full" {
+        Ok(crate::inventory::SweepSelectionMode::Full)
+    } else if value == "selected" {
+        Ok(crate::inventory::SweepSelectionMode::Selected)
+    } else {
+        Err(StoreError::Invalid("invalid sweep plan mode"))
     }
 }
 
 fn parse_partition(value: &str) -> Result<crate::inventory::SweepPartition, StoreError> {
-    match value {
-        "aws" => Ok(crate::inventory::SweepPartition::Aws),
-        "aws-cn" => Ok(crate::inventory::SweepPartition::AwsCn),
-        "aws-us-gov" => Ok(crate::inventory::SweepPartition::AwsUsGov),
-        _ => Err(StoreError::Invalid("invalid sweep partition")),
+    if value == "aws" {
+        Ok(crate::inventory::SweepPartition::Aws)
+    } else if value == "aws-cn" {
+        Ok(crate::inventory::SweepPartition::AwsCn)
+    } else if value == "aws-us-gov" {
+        Ok(crate::inventory::SweepPartition::AwsUsGov)
+    } else {
+        Err(StoreError::Invalid("invalid sweep partition"))
     }
 }
 
