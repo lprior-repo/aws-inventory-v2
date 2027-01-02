@@ -5,6 +5,8 @@ mod reader;
 #[cfg(test)]
 mod tests;
 
-pub use decision::{ChangeWindow, HistoryOutcome, changed_parents, evaluate_history};
-pub use events::{ChangeEvent, EventName, HistoryError, ParentRef};
+pub use decision::{ChangeWindow, HistoryOutcome, evaluate_history};
+pub use events::ParentRef;
+#[cfg(test)]
+pub(crate) use events::{ChangeEvent, EventName, HistoryError};
 pub use reader::{HistoryReader, LookupEventsReader};

@@ -191,6 +191,19 @@ impl<'a> Schema<'a> {
         optional: &[Value<'_>],
         depth: usize,
     ) -> Option<ObjectType<'a>> {
+        let mut object = ObjectType {
+            attributes: self.compile_object_attributes(types, depth)?,
+            optional: Vec::new(),
+        };
+        object.optional = self.collect_optional_indices(&object, optional)?;
+        Some(object)
+    }
+
+    fn compile_object_attributes(
+        &mut self,
+        types: &'a Map<'_>,
+        depth: usize,
+    ) -> Option<Vec<Attribute<'a>>> {
         let mut attributes = Vec::new();
         attributes.try_reserve_exact(types.len()).ok()?;
         for (name, descriptor) in types {
@@ -199,10 +212,14 @@ impl<'a> Schema<'a> {
                 ty: self.compile(descriptor, depth)?,
             });
         }
-        let mut object = ObjectType {
-            attributes,
-            optional: Vec::new(),
-        };
+        Some(attributes)
+    }
+
+    fn collect_optional_indices(
+        &self,
+        object: &ObjectType<'a>,
+        optional: &[Value<'_>],
+    ) -> Option<Vec<usize>> {
         let mut optional_attributes = Vec::new();
         optional_attributes.try_reserve_exact(optional.len()).ok()?;
         for name in optional {
@@ -211,8 +228,7 @@ impl<'a> Schema<'a> {
         }
         optional_attributes.sort_unstable();
         optional_attributes.dedup();
-        object.optional = optional_attributes;
-        Some(object)
+        Some(optional_attributes)
     }
 
     fn matches(&self, ty: &CtyType<'_>, value: &Value<'_>, depth: usize) -> bool {
@@ -239,14 +255,23 @@ impl<'a> Schema<'a> {
                 self.matches_elements(*index, items.values(), next)
             }
             (CtyType::Tuple(types), Value::Array(items)) => {
-                types.len() == items.len()
-                    && types
-                        .iter()
-                        .zip(items)
-                        .all(|(item_ty, item)| self.matches(item_ty, item, next))
+                self.matches_tuple(types, items, next)
             }
             _ => false,
         }
+    }
+
+    fn matches_tuple(
+        &self,
+        types: &[CtyType<'_>],
+        items: &[Value<'_>],
+        depth: usize,
+    ) -> bool {
+        types.len() == items.len()
+            && types
+                .iter()
+                .zip(items)
+                .all(|(item_ty, item)| self.matches(item_ty, item, depth))
     }
 
     fn matches_elements<'value, 'data: 'value>(

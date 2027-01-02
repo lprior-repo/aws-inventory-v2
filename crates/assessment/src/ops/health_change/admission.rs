@@ -28,34 +28,36 @@ pub(super) struct EventBudget {
 }
 
 impl EventBudget {
-    pub(super) fn new(
-        event_arn: &str,
-        source_id: &str,
-        region: &Region,
-        start: Option<&str>,
-        end: Option<&str>,
-    ) -> Result<Self, HealthEvidenceError> {
-        let bytes = metadata_byte_len(&EventMetadata { event_arn, source_id, region, start, end })
+    pub(super) fn new(metadata: &EventMetadata) -> Result<Self, HealthEvidenceError> {
+        let bytes = metadata_byte_len(metadata)
             .filter(|bytes| *bytes <= MAX_HEALTH_EVENT_EVIDENCE_BYTES)
             .ok_or(HealthEvidenceError::TooManyEventEvidenceBytes)?;
         Ok(Self { targets: 0, bytes })
     }
 
     pub(super) fn new_parsed(
-        event_arn: &str,
-        source_id: &str,
-        region: &Region,
-        start: i64,
-        end: Option<i64>,
+        ParsedEventMetadata {
+            event_arn,
+            source_id,
+            region,
+            start,
+            end,
+        }: &ParsedEventMetadata,
     ) -> Result<Self, HealthEvidenceError> {
-        let metadata = metadata_byte_len(&EventMetadata { event_arn, source_id, region, start: None, end: None })
-            .and_then(|bytes| bytes.checked_add(epoch_millis_len(start)))
-            .and_then(|bytes| match end {
-                Some(present_end) => bytes.checked_add(epoch_millis_len(present_end)),
-                None => Some(bytes),
-            })
-            .filter(|bytes| *bytes <= MAX_HEALTH_EVENT_EVIDENCE_BYTES)
-            .ok_or(HealthEvidenceError::TooManyEventEvidenceBytes)?;
+        let metadata = metadata_byte_len(&EventMetadata {
+            event_arn,
+            source_id,
+            region,
+            start: None,
+            end: None,
+        })
+        .and_then(|bytes| bytes.checked_add(epoch_millis_len(*start)))
+        .and_then(|bytes| match end {
+            Some(present_end) => bytes.checked_add(epoch_millis_len(*present_end)),
+            None => Some(bytes),
+        })
+        .filter(|bytes| *bytes <= MAX_HEALTH_EVENT_EVIDENCE_BYTES)
+        .ok_or(HealthEvidenceError::TooManyEventEvidenceBytes)?;
         Ok(Self {
             targets: 0,
             bytes: metadata,
@@ -130,13 +132,13 @@ impl BatchBudget {
             .checked_add(resources.len())
             .filter(|targets| *targets <= MAX_HEALTH_BATCH_TARGETS)
             .ok_or(HealthEvidenceError::TooManyBatchTargets)?;
-        let mut event_budget = EventBudget::new(
-            &record.event_arn,
-            &record.source_id,
-            &record.region,
-            Some(&record.start),
-            record.end.as_deref(),
-        )?;
+        let mut event_budget = EventBudget::new(&EventMetadata {
+            event_arn: &record.event_arn,
+            source_id: &record.source_id,
+            region: &record.region,
+            start: Some(&record.start),
+            end: record.end.as_deref(),
+        })?;
         event_budget.admit_targets(resources)?;
         let event_bytes = event_budget.bytes;
         let bytes = self
@@ -151,13 +153,13 @@ impl BatchBudget {
 }
 
 pub(super) fn validate_record(record: &HealthEventRecord) -> Result<(), HealthEvidenceError> {
-    let mut budget = EventBudget::new(
-        &record.event_arn,
-        &record.source_id,
-        &record.region,
-        Some(&record.start),
-        record.end.as_deref(),
-    )?;
+    let mut budget = EventBudget::new(&EventMetadata {
+        event_arn: &record.event_arn,
+        source_id: &record.source_id,
+        region: &record.region,
+        start: Some(&record.start),
+        end: record.end.as_deref(),
+    })?;
     if let Some(present_resources) = record.affected_resources.as_deref() {
         budget.admit_targets(present_resources)?;
     }
@@ -167,13 +169,13 @@ pub(super) fn validate_record(record: &HealthEventRecord) -> Result<(), HealthEv
 pub(super) fn validate_scheduled_change(
     change: &RetainedChange,
 ) -> Result<(), HealthEvidenceError> {
-    let mut budget = EventBudget::new_parsed(
-        &change.arn,
-        &change.source,
-        &change.region,
-        change.start.value(),
-        change.end.map(EpochMillis::value),
-    )?;
+    let mut budget = EventBudget::new_parsed(&ParsedEventMetadata {
+        event_arn: &change.arn,
+        source_id: &change.source,
+        region: &change.region,
+        start: change.start.value(),
+        end: change.end.map(EpochMillis::value),
+    })?;
     if let Some(present_resources) = change.targets.as_deref() {
         budget.admit_targets(present_resources)?;
     }
@@ -189,12 +191,20 @@ fn epoch_millis_len(value: i64) -> usize {
         .saturating_add(usize::from(value.is_negative()))
 }
 
-struct EventMetadata<'a> {
-    event_arn: &'a str,
-    source_id: &'a str,
-    region: &'a Region,
-    start: Option<&'a str>,
-    end: Option<&'a str>,
+pub(super) struct EventMetadata<'a> {
+    pub(super) event_arn: &'a str,
+    pub(super) source_id: &'a str,
+    pub(super) region: &'a Region,
+    pub(super) start: Option<&'a str>,
+    pub(super) end: Option<&'a str>,
+}
+
+pub(super) struct ParsedEventMetadata<'a> {
+    pub(super) event_arn: &'a str,
+    pub(super) source_id: &'a str,
+    pub(super) region: &'a Region,
+    pub(super) start: i64,
+    pub(super) end: Option<i64>,
 }
 
 fn metadata_byte_len(metadata: &EventMetadata<'_>) -> Option<usize> {

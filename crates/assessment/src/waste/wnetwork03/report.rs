@@ -237,7 +237,7 @@ fn validate_priced(amount: Option<&str>, currency: &str) -> Result<(), ReportErr
         return Ok(());
     };
     let numeric = amount.parse::<f64>().map_err(|_| ReportError::NonPositiveAmount)?;
-    if !(numeric > 0.0) {
+    if numeric.is_nan() || numeric <= 0.0 {
         return Err(ReportError::NonPositiveAmount);
     }
     crate::report::csv::savings::SavingsAmount::new(amount)
@@ -256,13 +256,13 @@ fn encode_priced_recommendation<'a>(
     currency: &'a str,
 ) -> Result<SavingsRecommendationInput<'a>, ReportError> {
     validate_priced(amount, currency)?;
-    Ok(SavingsRecommendationInput::new(
+    SavingsRecommendationInput::new(
         finding,
         amount,
         currency,
         BillingPeriod::Monthly,
     )
-    .map_err(ReportError::SavingsInput)?)
+    .map_err(ReportError::SavingsInput)
 }
 
 fn encode_savings_recommendations(

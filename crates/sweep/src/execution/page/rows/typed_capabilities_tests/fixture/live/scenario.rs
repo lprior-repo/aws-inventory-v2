@@ -1,5 +1,15 @@
 use super::*;
 use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
+
+struct ApplyFixture<'a> {
+    store: &'a PgStore,
+    lease: WorkLease,
+    plan: &'a CallablePlan<'a>,
+    cursor: cursor::Cursor,
+    response: Record,
+    request: PageRequest,
+}
+
 impl Scenario {
     pub async fn new(service: &str, operation: &str) -> TestResult<Self> {
         Self::new_region(service, operation, "us-east-1").await
@@ -117,7 +127,7 @@ impl Scenario {
             let resolved_fields = crate::sdk_test_support::production_fields()?;
             let record = crate::sdk_test_support::record_from_json(&resolved_fields, &body)?;
             self.apply(
-                &ApplyFixture { store: &store, lease, plan, cursor, response: record, request: PageRequest { record: request, region: routed } },
+                ApplyFixture { store: &store, lease, plan, cursor, response: record, request: PageRequest { record: request, region: routed } },
             )
             .await?;
             store.close().await;
@@ -125,16 +135,7 @@ impl Scenario {
         Err("native page queue exceeded its finite scenario bound".into())
     }
 
-struct ApplyFixture<'a> {
-    store: &'a PgStore,
-    lease: WorkLease,
-    plan: &'a CallablePlan<'a>,
-    cursor: cursor::Cursor,
-    response: Record,
-    request: PageRequest,
-}
-
-    async fn apply(&self, fixture: &ApplyFixture<'_>) -> TestResult {
+    async fn apply(&self, fixture: ApplyFixture<'_>) -> TestResult {
         let store = fixture.store;
         let lease = fixture.lease;
         let plan = fixture.plan;

@@ -95,9 +95,9 @@ pub enum MaintenanceRetirementError {
     Impact(#[from] RetirementImpactError),
 }
 
-fn validate_maintenance_inputs(
+fn validate_maintenance_inputs<'data>(
     notices: &[RetirementNotice],
-    mappings: &[ServiceRelationKind<'_>],
+    mappings: &[ServiceRelationKind<'data>],
 ) -> Result<(), MaintenanceRetirementError> {
     let notice_limit = MAX_MAINTENANCE_RETIREMENT_NOTICES;
     if notices.len() > notice_limit {
@@ -126,7 +126,7 @@ fn validate_maintenance_inputs(
 
 fn assess_validated_retirements<'notice, 'data>(
     notices: &'notice [RetirementNotice],
-    mappings: &[ServiceRelationKind<'_>],
+    mappings: &[ServiceRelationKind<'data>],
     graph: &CanonicalGraph<'data>,
     scopes: &[ScopeEvidence<'_, 'data>],
 ) -> Result<MaintenanceRetirementAssessment<'notice, 'data>, MaintenanceRetirementError> {
@@ -170,7 +170,7 @@ fn record_status(
 
 pub fn assess_maintenance_retirements<'notice, 'data>(
     notices: &'notice [RetirementNotice],
-    mappings: &[ServiceRelationKind<'_>],
+    mappings: &[ServiceRelationKind<'data>],
     graph: &CanonicalGraph<'data>,
     scopes: &[ScopeEvidence<'_, 'data>],
 ) -> Result<MaintenanceRetirementAssessment<'notice, 'data>, MaintenanceRetirementError> {
@@ -183,7 +183,7 @@ pub fn build_maintenance_calendar_with_retirement_impacts<'notice, 'data>(
     lifecycle: &'notice [LifecycleSignal<'notice>],
     expiries: &'notice [CertificateExpiry],
     retirements: &'notice [RetirementNotice],
-    mappings: &[ServiceRelationKind<'_>],
+    mappings: &[ServiceRelationKind<'data>],
     graph: &CanonicalGraph<'data>,
     scopes: &[ScopeEvidence<'_, 'data>],
 ) -> Result<

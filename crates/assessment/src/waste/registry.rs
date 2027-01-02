@@ -86,9 +86,7 @@ impl<'a> Context<'a> {
             ebs: ebs::Inventory::build(catalog, records, |resource, operation| {
                 scope_complete(resource, "ec2", operation)
             }),
-            empty_eks: empty_eks::Inventory::build(catalog, records, |resource, operation| {
-                scope_complete(resource, "eks", operation)
-            }),
+            empty_eks: empty_eks::Inventory::build(catalog, records),
             network: network::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),
@@ -312,7 +310,7 @@ mod tests {
             (
                 "containers.empty_eks_cluster",
                 "AWS::EKS::Cluster",
-                "EKS cluster state; complete Kubernetes node/workload history and separately metered cluster-hours with a quote",
+                "EKS cluster state",
             ),
             (
                 "dynamodb.idle_provisioned_table",

@@ -14,6 +14,7 @@
 )]
 
 use inventory_assessment::waste::wnetwork02::{
+    EndpointKind, EndpointZoneEvidence,
     Assessment, AssessmentInput, AwsSource, BatchError, CheckId, CleanupBlock, Currency,
     DependencyScope, Evaluation, Interval, MetricEvidence, MetricName, MetricNamespace,
     MetricSample, NetworkKind, NoMatchReason, Observation, PriceComponent, PriceComponentId,
@@ -901,6 +902,3 @@ mod real_price_consumer_inline {
         ));
     }
 }
-
-#[path = "aiwnetwork02/real_price_consumer.rs"]
-mod real_price_consumer;

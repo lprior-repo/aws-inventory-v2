@@ -362,7 +362,7 @@ async fn answers_list_the_scopes_they_cover_and_refuse_an_orphan_scope() -> Test
 }
 
 #[tokio::test]
-async fn a_result_over_the_budget_is_refused_never_a_prefix() -> TestResult {
+async fn a_result_over_the_row_budget_is_marked_truncated() -> TestResult {
     let rows = (0..5)
         .map(|index| stored(A, "us-east-1", &format!("i-{index}"), None))
         .collect::<Vec<_>>();
@@ -371,17 +371,12 @@ async fn a_result_over_the_budget_is_refused_never_a_prefix() -> TestResult {
         max_rows,
         ..QueryBudget::default()
     };
-    assert_eq!(
-        run(&capture, Question::Identifiers, None, None, budget(4)).await?,
-        Err(Reason::ResultTooLarge)
-    );
-    assert_eq!(
-        run(&capture, Question::Identifiers, None, None, budget(5))
-            .await??
-            .rows
-            .len(),
-        5
-    );
+    let over = run(&capture, Question::Identifiers, None, None, budget(4)).await??;
+    assert_eq!(over.rows.len(), 4);
+    assert!(over.truncated);
+    let whole = run(&capture, Question::Identifiers, None, None, budget(5)).await??;
+    assert_eq!(whole.rows.len(), 5);
+    assert!(!whole.truncated);
     let cancelled = CancellationToken::new();
     cancelled.cancel();
     assert_eq!(

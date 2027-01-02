@@ -13,7 +13,7 @@ pub(super) use contexts::*;
 pub(crate) use contexts::{FrameSources, project_frame};
 #[cfg(test)]
 use enumeration::{EnumerationRow, child_for_row};
-pub(crate) use enumeration::{FieldResolution, child_region, eligible, fields};
+pub(crate) use enumeration::{FieldInputs, FieldResolution, child_region, eligible, fields};
 pub(super) use work::{ChildWorkContext, WorkBatch, reconcile_scopes, work_with_row_children};
 #[cfg(test)]
 mod lambda_tests;

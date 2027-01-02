@@ -70,6 +70,16 @@ reports under `src/cli`. Inspect the generated code before changing CLI fields.
 
 ## Implementation order
 
+The `#[tokio::test]` non-unit return check is separate and not a gate yet:
+`python3 -B scripts/lint-max/tokio-test/check.py` scans `*.rs` files for
+`#[tokio::test]` in all option forms (`plain`, `start_paused`, `multi_thread`,
+`current_thread`) on `async fn` returning a non-unit type, prints
+`path:line` per finding and a total, and exits non-zero when findings exist.
+Its tests are `python3 -B scripts/lint-max/tokio-test/test_check.py`.
+Registered as `moon run :tokio-test` / `moon run :tokio-test-tests`; it is not
+a dependency of `moon run :tiger` and must not be added to a passing gate until
+the existing findings are fixed.
+
 1. Fix repeated causes before individual call sites. Check expansion diagnostics
    against the actual generated code. In particular, fallible Tokio test entry points
    must report runtime construction failures without panicking. Preserve paused time,

@@ -75,18 +75,29 @@ impl Entry {
                 answer.row_count(),
                 answer.columns.len()
             ));
-            text.push_str(&answer.columns.join(" | "));
-            text.push('\n');
-            for row in &answer.rows {
-                text.push_str(&row.join(" | "));
-                text.push('\n');
-            }
-            text.push_str(&answer.provenance);
+            push_rows(&mut text, answer);
         } else {
             text.push_str(&format!("{}: {}\n", self.state.label(), self.missing));
+            if let Some(answer) = &self.answer {
+                text.push_str(&format!(
+                    "First {} rows only, more exist:\n",
+                    answer.row_count()
+                ));
+                push_rows(&mut text, answer);
+            }
         }
         text
     }
+}
+
+fn push_rows(text: &mut String, answer: &Answer) {
+    text.push_str(&answer.columns.join(" | "));
+    text.push('\n');
+    for row in &answer.rows {
+        text.push_str(&row.join(" | "));
+        text.push('\n');
+    }
+    text.push_str(&answer.provenance);
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -267,24 +278,20 @@ pub(crate) fn from_reason(subject: Subject, question: Question, reason: Reason) 
 
 #[derive(Debug)]
 pub(crate) struct LibraryError {
-    pub subject: Subject,
-    pub question: Question,
-    pub entry: Entry,
+    pub entry: Box<Entry>,
 }
 
 impl LibraryError {
     pub(crate) fn new(subject: Subject, question: Question, reason: Reason) -> Self {
         Self {
-            entry: from_reason(subject, question, reason),
-            subject,
-            question,
+            entry: Box::new(from_reason(subject, question, reason)),
         }
     }
 }
 
 #[derive(Debug)]
 pub(crate) enum LibraryResult {
-    Ok(Entry),
+    Ok(Box<Entry>),
     Err(LibraryError),
 }
 
@@ -639,6 +646,8 @@ mod tests {
         assert!(entry.answer.is_some());
         assert!(entry.detail().contains("Failed: truncated"));
         assert!(!entry.detail().contains("Answered: 1 rows"));
+        assert!(entry.detail().contains("First 1 rows only, more exist:"));
+        assert!(entry.detail().contains("111111111111"));
         let entries = vec![entry];
         let counts = counts(&entries);
         assert_eq!(counts.failed, 1);

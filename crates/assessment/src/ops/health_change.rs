@@ -144,13 +144,13 @@ impl HealthEventRecord {
         }
         validate_event_arn(&self.event_arn)?;
         validate_source(&self.source_id)?;
-        let mut budget = admission::EventBudget::new(
-            &self.event_arn,
-            &self.source_id,
-            &self.region,
-            Some(&self.start),
-            self.end.as_deref(),
-        )?;
+        let mut budget = admission::EventBudget::new(&admission::EventMetadata {
+            event_arn: &self.event_arn,
+            source_id: &self.source_id,
+            region: &self.region,
+            start: Some(&self.start),
+            end: self.end.as_deref(),
+        })?;
         let mut affected_resources = Vec::new();
         for resource in resources {
             budget.admit_target(&resource)?;

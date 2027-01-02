@@ -197,11 +197,7 @@ async fn reject_forged_oam(catalog: &RuntimeCatalog<'_>, attack: &str) -> TestRe
     let sink = SINK.replace("us-east-1", home);
     let mut page = oam_page_in_scope(
         &store,
-        catalog,
-        "ListLinks",
-        "123456789012",
-        1,
-        (home, &inner_link, &sink),
+        &OamPageFixture { catalog, operation: "ListLinks", account: "123456789012", at: 1, home, link: &inner_link, sink: &sink },
     )
     .await?;
     let forged_attack = OamAttack {

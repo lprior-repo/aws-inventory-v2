@@ -50,6 +50,18 @@ impl<'source> ProvenanceIndex<'source> {
         if provenance.len() > MAX_SOURCE_PROVENANCE_ENTRIES {
             return Err(ConfigComparisonError::SourceProvenanceLimitExceeded);
         }
+        let paths = Self::collect_provenance_paths(provenance, repository, revision)?;
+        let ambiguous = Self::collect_ambiguous(&paths)?;
+        Ok(Self {
+            ambiguous: ambiguous.into_boxed_slice(),
+        })
+    }
+
+    fn collect_provenance_paths(
+        provenance: &[SourceProvenance<'source>],
+        repository: &str,
+        revision: &str,
+    ) -> Result<Vec<ProvenancePath<'source>>, ConfigComparisonError> {
         let mut paths = crate::try_vec_exact(provenance.len(), ConfigComparisonError::Allocation)?;
         for source in provenance {
             let key = source.key();
@@ -61,6 +73,12 @@ impl<'source> ProvenanceIndex<'source> {
             }
         }
         paths.sort_unstable_by(provenance_path_order);
+        Ok(paths)
+    }
+
+    fn collect_ambiguous(
+        paths: &[ProvenancePath<'source>],
+    ) -> Result<Vec<ProvenancePath<'source>>, ConfigComparisonError> {
         let mut ambiguous = crate::try_vec_exact(paths.len(), ConfigComparisonError::Allocation)?;
         for (index, current) in paths.iter().enumerate() {
             if paths
@@ -74,9 +92,7 @@ impl<'source> ProvenanceIndex<'source> {
                 ambiguous.push(*current);
             }
         }
-        Ok(Self {
-            ambiguous: ambiguous.into_boxed_slice(),
-        })
+        Ok(ambiguous)
     }
 
     fn is_ambiguous(&self, kind: SourceKind, path: &str) -> bool {
@@ -118,13 +134,7 @@ impl<'preview, 'artifact> AssociationMatcher<'preview, 'artifact> {
         previews: &'preview [DeclaredConfigPreview],
     ) -> Result<Self, ConfigComparisonError> {
         let stack_paths = cdk_stack_paths(input, previews)?;
-        let mut entries = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
-        for (index, preview) in previews.iter().enumerate() {
-            if let Some(key) = preview_key(input, preview, stack_paths.as_deref()) {
-                entries.push(LookupEntry { key, index });
-            }
-        }
-        entries.sort_unstable_by(|left, right| key_order(&left.key, &right.key));
+        let entries = Self::collect_entries(input, previews, stack_paths.as_deref())?;
         let mut associations =
             crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
         associations.resize_with(previews.len(), || None);
@@ -137,6 +147,21 @@ impl<'preview, 'artifact> AssociationMatcher<'preview, 'artifact> {
             ambiguous: RefCell::new(ambiguous),
             failed: std::cell::Cell::new(false),
         })
+    }
+
+    fn collect_entries<'a, 'b>(
+        input: &DeclaredConfigPreviewInput<'b>,
+        previews: &'a [DeclaredConfigPreview],
+        stack_paths: Option<&[CdkStackPath<'a, 'b>]>,
+    ) -> Result<Vec<LookupEntry<'a, 'b>>, ConfigComparisonError> {
+        let mut entries = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
+        for (index, preview) in previews.iter().enumerate() {
+            if let Some(key) = preview_key(input, preview, stack_paths) {
+                entries.push(LookupEntry { key, index });
+            }
+        }
+        entries.sort_unstable_by(|left, right| key_order(&left.key, &right.key));
+        Ok(entries)
     }
 
     fn locate<'key_id, 'key_artifact>(
@@ -514,14 +539,7 @@ fn cdk_stack_paths<'preview, 'path>(
     if report.coverage() != crate::iac::cdk_declarations::AssemblyCoverage::Complete {
         return Err(ConfigComparisonError::SourceAssociationInvalid);
     }
-    let mut stack_ids = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
-    for preview in previews {
-        if let Some((stack_id, _)) = preview.declaration_id().rsplit_once('/') {
-            stack_ids.push(stack_id);
-        }
-    }
-    stack_ids.sort_unstable();
-    stack_ids.dedup();
+    let stack_ids = collect_stack_ids(previews)?;
     let mut paths: Vec<CdkStackPath<'preview, 'path>> =
         crate::try_vec_exact(stack_ids.len(), ConfigComparisonError::Allocation)?;
     for declaration in report.declarations() {
@@ -549,6 +567,20 @@ fn cdk_stack_paths<'preview, 'path>(
         }
     }
     Ok(Some(paths))
+}
+
+fn collect_stack_ids(
+    previews: &[DeclaredConfigPreview],
+) -> Result<Vec<&str>, ConfigComparisonError> {
+    let mut stack_ids = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
+    for preview in previews {
+        if let Some((stack_id, _)) = preview.declaration_id().rsplit_once('/') {
+            stack_ids.push(stack_id);
+        }
+    }
+    stack_ids.sort_unstable();
+    stack_ids.dedup();
+    Ok(stack_ids)
 }
 
 fn keys_equal(left: &DeclarationKey<'_, '_>, right: &DeclarationKey<'_, '_>) -> bool {
