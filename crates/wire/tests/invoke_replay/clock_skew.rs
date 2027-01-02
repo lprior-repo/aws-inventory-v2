@@ -28,8 +28,11 @@ async fn a_rejected_skewed_call_is_signed_again_once_on_the_server_clock() -> Te
         let result = invoke(
             services()?,
             &context,
-            "dynamodb",
-            "ListTables",
+            OperationTarget {
+                service: "dynamodb",
+                operation: "ListTables",
+                signing_name: None,
+            },
             limited_list_tables_input()?,
         )
         .await;
@@ -55,8 +58,11 @@ async fn a_rejected_call_on_a_correct_clock_is_not_repeated() -> TestResult {
     let result = invoke(
         services()?,
         &context,
-        "dynamodb",
-        "ListTables",
+        OperationTarget {
+            service: "dynamodb",
+            operation: "ListTables",
+            signing_name: None,
+        },
         limited_list_tables_input()?,
     )
     .await;

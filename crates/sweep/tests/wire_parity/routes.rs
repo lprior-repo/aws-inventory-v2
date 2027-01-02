@@ -33,8 +33,11 @@ async fn transcribe_preserves_the_complete_legacy_status_query_name() -> TestRes
     let result = inventory_wire::invoke(
         &services,
         &scoped,
-        &service.name,
-        &operation.name,
+        inventory_wire::OperationTarget {
+            service: &service.name,
+            operation: &operation.name,
+            signing_name: None,
+        },
         input.clone(),
     )
     .await;
@@ -93,8 +96,11 @@ async fn route_mutation_is_rejected(change_method: bool) -> TestResult {
     let result = inventory_wire::invoke(
         &services,
         &scoped,
-        service_name,
-        operation_name,
+        inventory_wire::OperationTarget {
+            service: service_name,
+            operation: operation_name,
+            signing_name: None,
+        },
         input.clone(),
     )
     .await;

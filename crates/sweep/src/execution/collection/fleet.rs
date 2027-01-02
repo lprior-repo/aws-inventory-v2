@@ -7,15 +7,25 @@ use super::{
 use crate::execution::{ResumeMode, SharedSweep, SweepTarget, shared};
 use inventory_core::inventory::Region;
 
-pub(in crate::execution) async fn collect_shared(
-    shared: &SharedSweep<'_, '_>,
-    store: &impl InventoryStore,
-    config: &SweepConfig,
-    credentials: &impl CredentialSource,
+pub(in crate::execution) struct SharedCollection<'a, 'b, S: InventoryStore, C: CredentialSource> {
+    pub shared: &'a SharedSweep<'a, 'b>,
+    pub store: &'a S,
+    pub config: &'a SweepConfig,
+    pub credentials: &'a C,
+}
+
+pub(in crate::execution) async fn collect_shared<S: InventoryStore, C: CredentialSource>(
+    collection: SharedCollection<'_, '_, S, C>,
     resources: &Resources,
     target: SweepTarget<'_>,
     progress: &Progress,
 ) -> Result<SweepSummary, SweepError> {
+    let SharedCollection {
+        shared,
+        store,
+        config,
+        credentials,
+    } = collection;
     let bootstrap = resources.bootstrap(shared.catalog(), config, credentials, &shared.services);
     store.validate_runtime_catalog(shared.catalog()).await?;
     let started = Instant::now();
@@ -54,11 +64,13 @@ pub(in crate::execution) async fn collect_shared(
         }
         match collection::plan_for_work(
             store,
-            &account,
-            &home,
-            work,
-            filtered,
-            selected_regions.clone(),
+            collection::WorkPlanSelection {
+                account: &account,
+                home: &home,
+                work,
+                filtered,
+                selected_regions: selected_regions.clone(),
+            },
         )? {
             Some(plan) => {
                 context

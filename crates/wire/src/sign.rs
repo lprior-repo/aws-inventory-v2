@@ -43,26 +43,11 @@ fn settings(
 }
 
 pub fn sign(
-    signing_mode: SigningMode,
-    payload_header_policy: PayloadHeaderPolicy,
-    path_mode: EndpointPathMode,
-    signing_name: &str,
-    region: &str,
+    config: SigningConfig<'_>,
     credentials: Credentials,
     request: &mut Request<Bytes>,
 ) -> Result<(), BoxError> {
-    sign_at(
-        SigningConfig {
-            signing_mode,
-            payload_header_policy,
-            path_mode,
-            signing_name,
-            region,
-        },
-        credentials,
-        SystemTime::now(),
-        request,
-    )
+    sign_at(config, credentials, SystemTime::now(), request)
 }
 
 pub(crate) struct SigningConfig<'a> {

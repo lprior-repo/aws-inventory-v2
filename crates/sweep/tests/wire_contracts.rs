@@ -301,8 +301,11 @@ async fn list_buckets_uses_the_decoded_continuation_token_for_the_next_request()
             Default::default(),
             1_048_576,
         )?,
-        "s3",
-        "ListBuckets",
+        inventory_wire::OperationTarget {
+            service: "s3",
+            operation: "ListBuckets",
+            signing_name: None,
+        },
         Value::Map(Default::default()),
     )
     .await?;
@@ -329,8 +332,11 @@ async fn list_buckets_uses_the_decoded_continuation_token_for_the_next_request()
             Default::default(),
             1_048_576,
         )?,
-        "s3",
-        "ListBuckets",
+        inventory_wire::OperationTarget {
+            service: "s3",
+            operation: "ListBuckets",
+            signing_name: None,
+        },
         Value::Map([(Key::Field(input_token), Value::Text(text_token.to_owned()))].into()),
     )
     .await?;
@@ -407,8 +413,11 @@ async fn organizations_member_exclusion_removes_name_but_retains_account_identit
     let result = inventory_wire::invoke(
         &wire,
         &context.with_call_scope("us-east-1", endpoint, exclusions, 1_048_576)?,
-        "organizations",
-        "ListAccounts",
+        inventory_wire::OperationTarget {
+            service: "organizations",
+            operation: "ListAccounts",
+            signing_name: None,
+        },
         Value::Map(Default::default()),
     )
     .await?;
@@ -461,8 +470,11 @@ async fn throttling_error_preserves_status_and_retry_after_metadata() -> TestRes
             Default::default(),
             1_048_576,
         )?,
-        "s3",
-        "ListBuckets",
+        inventory_wire::OperationTarget {
+            service: "s3",
+            operation: "ListBuckets",
+            signing_name: None,
+        },
         Value::Map(Default::default()),
     )
     .await
@@ -533,8 +545,11 @@ async fn virtual_mfa_secrets_are_not_persisted_in_inventory_records() -> TestRes
             Default::default(),
             1_048_576,
         )?,
-        "iam",
-        "ListVirtualMFADevices",
+        inventory_wire::OperationTarget {
+            service: "iam",
+            operation: "ListVirtualMFADevices",
+            signing_name: None,
+        },
         Value::Map(Default::default()),
     )
     .await?;
@@ -615,8 +630,11 @@ async fn resource_explorer_decodes_iso8601_timestamp_offsets() -> TestResult {
             Default::default(),
             1_048_576,
         )?,
-        "resource-explorer-2",
-        "GetIndex",
+        inventory_wire::OperationTarget {
+            service: "resource-explorer-2",
+            operation: "GetIndex",
+            signing_name: None,
+        },
         Value::Map(Default::default()),
     )
     .await?;

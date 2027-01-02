@@ -136,15 +136,23 @@ fn direct_connect_partner(message: &str, account: &str, region: &str) -> bool {
     )
 }
 
+pub(super) struct ServiceOperationCode<'a> {
+    pub(super) service: &'a str,
+    pub(super) operation: &'a str,
+    pub(super) code: &'a str,
+}
+
+pub(super) struct AccountRegion<'a> {
+    pub(super) account: &'a str,
+    pub(super) region: &'a str,
+}
+
 pub(super) fn verdict(
-    service: &str,
-    operation: &str,
-    code: &str,
+    key: ServiceOperationCode<'_>,
     message: &str,
-    account: &str,
-    region: &str,
+    scope: AccountRegion<'_>,
 ) -> Option<Verdict> {
-    if (service, operation, code, message)
+    if (key.service, key.operation, key.code, message)
         == (
             "bedrock",
             "ListPromptRouters",
@@ -154,8 +162,8 @@ pub(super) fn verdict(
     {
         return Some(Verdict::Denied);
     }
-    let (verdict, rule) = rule(service, operation, code)?;
-    rule.matches(operation, account, region, message)
+    let (verdict, rule) = rule(key.service, key.operation, key.code)?;
+    rule.matches(key.operation, scope.account, scope.region, message)
         .then_some(verdict)
 }
 

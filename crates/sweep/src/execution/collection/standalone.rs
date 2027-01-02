@@ -286,11 +286,13 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 }
                 match collection::plan_for_work(
                     store,
-                    &account,
-                    &home,
-                    work,
-                    filtered,
-                    selected_regions.clone(),
+                    collection::WorkPlanSelection {
+                        account: &account,
+                        home: &home,
+                        work,
+                        filtered,
+                        selected_regions: selected_regions.clone(),
+                    },
                 )? {
                     Some(plan) => {
                         context

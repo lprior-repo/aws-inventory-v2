@@ -2,7 +2,8 @@ use super::previous::{
     ChildFamily, HISTORY_OVERLAP_MS, ParentIdentity, ParentMatch, PreviousComplete,
 };
 use crate::change_history::{
-    ChangeWindow, HistoryOutcome, HistoryReader, LookupEventsReader, evaluate_history,
+    ChangeWindow, HistoryOutcome, HistoryReader, HistoryRuntime, HistoryScope, LookupEventsReader,
+    evaluate_history,
 };
 use crate::execution::RuntimeContext;
 use crate::execution::page::PageStage;
@@ -100,12 +101,16 @@ async fn ensure_history<S: InventoryStore>(
         overlap_ms: HISTORY_OVERLAP_MS,
     };
     let history = match LookupEventsReader::new(
-        context.bootstrap.catalog,
-        context.bootstrap.client,
-        context.bootstrap.executor,
-        context.bootstrap.metrics,
-        context.account.as_str(),
-        region,
+        HistoryRuntime {
+            catalog: context.bootstrap.catalog,
+            context: context.bootstrap.client,
+            executor: context.bootstrap.executor,
+            metrics: context.bootstrap.metrics,
+        },
+        HistoryScope {
+            account: context.account.as_str().to_owned(),
+            region: region.to_owned(),
+        },
     ) {
         Ok(reader) => match reader
             .read_for(

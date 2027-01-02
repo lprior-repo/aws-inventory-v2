@@ -3,7 +3,7 @@ use inventory_core::catalog::runtime::{ItemPlan, PlanScope, RuntimeCatalog};
 use inventory_core::inventory::{AccountId, Region, ResourceId};
 use inventory_core::record::{Key, Record, Value, ValueRef};
 use inventory_sdk_runtime::Context;
-use inventory_wire::{Services, invoke_at};
+use inventory_wire::{OperationTarget, Services, invoke_at};
 
 use super::{CloudFormationReadOnlyOptIn, ConfigComparisonError};
 use crate::iac::cloudformation_stack::{StackId, StackRecord};
@@ -82,10 +82,12 @@ async fn get_template(
     let page = invoke_at(
         services,
         context,
-        "cloudformation",
-        "GetTemplate",
+        OperationTarget {
+            service: "cloudformation",
+            operation: "GetTemplate",
+            signing_name: Some("cloudformation"),
+        },
         input,
-        "cloudformation",
     )
     .await
     .map_err(|_| ConfigComparisonError::CloudFormationOperation("GetTemplate failed"))?;
@@ -141,10 +143,12 @@ async fn list_stack_resources(
         let page = invoke_at(
             services,
             context,
-            "cloudformation",
-            "ListStackResources",
+            OperationTarget {
+                service: "cloudformation",
+                operation: "ListStackResources",
+                signing_name: Some("cloudformation"),
+            },
             input,
-            "cloudformation",
         )
         .await
         .map_err(|_| ConfigComparisonError::CloudFormationOperation("ListStackResources failed"))?;

@@ -556,7 +556,17 @@ async fn verify_case(
         MAX_CAPTURE,
     )?;
     let result =
-        inventory_wire::invoke(services, &scoped, &ir.name, &operation.name, input.clone()).await;
+        inventory_wire::invoke(
+            services,
+            &scoped,
+            inventory_wire::OperationTarget {
+                service: &ir.name,
+                operation: &operation.name,
+                signing_name: None,
+            },
+            input.clone(),
+        )
+        .await;
     let capture = transport.take_capture(&result)?;
     let page = result.map_err(|error| format!("wire invocation failed: {error:?}"))?;
     let scheme = capture
@@ -641,7 +651,17 @@ async fn missing_required_payload_member_fails_invocation() -> TestResult {
         MAX_CAPTURE,
     )?;
     let result =
-        inventory_wire::invoke(&services, &scoped, PINNED_SERVICE, PINNED_OPERATION, input).await;
+        inventory_wire::invoke(
+            &services,
+            &scoped,
+            inventory_wire::OperationTarget {
+                service: PINNED_SERVICE,
+                operation: PINNED_OPERATION,
+                signing_name: None,
+            },
+            input,
+        )
+        .await;
     let error = result
         .err()
         .ok_or("missing required payload was accepted")?;
@@ -725,8 +745,11 @@ async fn misbound_payload_is_detected_by_body_parity() -> TestResult {
     let result = inventory_wire::invoke(
         &services,
         &scoped,
-        PINNED_SERVICE,
-        PINNED_OPERATION,
+        inventory_wire::OperationTarget {
+            service: PINNED_SERVICE,
+            operation: PINNED_OPERATION,
+            signing_name: None,
+        },
         swapped.clone(),
     )
     .await;
