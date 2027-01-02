@@ -611,7 +611,7 @@ impl<'a> CompleteInventory<'a> {
         sweep_id: &str,
         sequence: u64,
         coverage: &super::s02::ScopeCoverage,
-        scope: &super::s06::Scope,
+        scope: &super::s06::AuthorityScope<'_>,
     ) -> Result<super::s19::MissTransition, super::s19::MissError> {
         use super::s02::SweepCompletion;
         use super::s06::RecordOutcome;
@@ -631,7 +631,7 @@ impl<'a> CompleteInventory<'a> {
         if outcome.sequence != sequence {
             return Ok(MissTransition::Ignored);
         }
-        if coverage.outcome() != super::s02::ScopeOutcome::Complete
+        if coverage.outcome() != ScopeOutcome::Complete
             || identity.completion() != SweepCompletion::Complete
             || identity.mode() != super::s02::SweepMode::Full
         {
@@ -699,11 +699,7 @@ impl<'a> CompleteInventory<'a> {
         scope_outcome: MissScopeOutcome<'_>,
     ) -> Result<super::s19::MissTransition, super::s19::MissError> {
         use super::s02::SweepCompletion;
-        use super::s06::RecordOutcome;
-        use super::s19::{
-            ComparableAuthority, CompletedSweepEvidence, MissError, MissTransition,
-            ResourceObservation,
-        };
+        use super::s19::MissTransition;
 
         let Some(authority) = self._evidence.native_authority() else {
             return Ok(MissTransition::Ignored);

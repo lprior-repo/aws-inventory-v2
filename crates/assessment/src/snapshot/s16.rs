@@ -240,7 +240,6 @@ impl AggregateTotals {
 }
 
 fn aggregate_facet(
-    key: &str,
     facet: &RecordFacet<'_>,
     totals: &mut AggregateTotals,
 ) -> Result<(), MergeError> {
@@ -355,7 +354,7 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
         {
             return Err(MergeError::Unauthorized);
         }
-        aggregate_facet(key, facet, &mut totals)?;
+        aggregate_facet(facet, &mut totals)?;
     }
 
     if totals.exclusions
@@ -467,11 +466,11 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
 
     let mut excluded_fields = Vec::<Vec<FieldId>>::new();
     excluded_fields
-        .try_reserve_exact(aggregate_exclusions)
+        .try_reserve_exact(totals.exclusions)
         .map_err(|_| MergeError::ExclusionLimit)?;
     let mut excluded_map_keys = Vec::<MapKeyExclusion>::new();
     excluded_map_keys
-        .try_reserve_exact(aggregate_map_key_exclusions)
+        .try_reserve_exact(totals.map_key_exclusions)
         .map_err(|_| MergeError::ExclusionLimit)?;
     let mut provenance = Vec::<FacetProvenance>::new();
     provenance
@@ -1199,6 +1198,7 @@ fn compare_grant_to_field_exclusion(grant: &[Key], observed: &[FieldId]) -> Orde
             (Some(Key::Field(field)), Some(present_observed)) => field.cmp(present_observed),
             (Some(Key::Name(_)), Some(_)) => Ordering::Greater,
             (Some(Key::Field(_)), None) | (None, Some(_)) | (None, None) => Ordering::Equal,
+            (Some(Key::Name(_)), None) => Ordering::Greater,
         };
         if ordering != Ordering::Equal {
             return ordering;
