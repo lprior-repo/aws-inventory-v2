@@ -1,4 +1,4 @@
-use super::{MAX_SQL_BYTES, SqlError};
+use super::{MAX_SQL_BYTES, SqlDomainError};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SqlLexState<'a> {
@@ -17,9 +17,9 @@ struct Lexer<'a> {
     ended: bool,
 }
 
-pub fn validate(sql: &str) -> Result<(), SqlError> {
+pub fn validate(sql: &str) -> Result<(), SqlDomainError> {
     if sql.is_empty() || sql.len() > MAX_SQL_BYTES || sql.contains('\0') {
-        return Err(SqlError::QueryDenied(
+        return Err(SqlDomainError::QueryDenied(
             "empty, oversized, or NUL-containing SQL",
         ));
     }
@@ -34,19 +34,19 @@ pub fn validate(sql: &str) -> Result<(), SqlError> {
             .enumerate()
             .try_fold(lexer, |mut item_lexer, (index, byte)| {
                 item_lexer.step(sql.as_bytes(), index, byte)?;
-                Ok::<_, SqlError>(item_lexer)
+                Ok::<_, SqlDomainError>(item_lexer)
             })?;
     if !matches!(
         inner_lexer.state,
         SqlLexState::Normal | SqlLexState::LineComment
     ) {
-        return Err(SqlError::QueryDenied("unterminated SQL literal or comment"));
+        return Err(SqlDomainError::QueryDenied("unterminated SQL literal or comment"));
     }
     Ok(())
 }
 
 impl<'a> Lexer<'a> {
-    fn step(&mut self, sql: &'a [u8], index: usize, byte: u8) -> Result<(), SqlError> {
+    fn step(&mut self, sql: &'a [u8], index: usize, byte: u8) -> Result<(), SqlDomainError> {
         if self.skip > 0 {
             self.skip = self.skip.saturating_sub(1);
             return Ok(());
@@ -111,14 +111,14 @@ impl<'a> Lexer<'a> {
         start: usize,
         end: usize,
         next: Option<u8>,
-    ) -> Result<(), SqlError> {
+    ) -> Result<(), SqlDomainError> {
         if next == Some(b'"') {
             self.skip = 1;
             return Ok(());
         }
         let identifier = sql
             .get(start..end)
-            .ok_or(SqlError::QueryDenied("invalid quoted identifier"))?;
+            .ok_or(SqlDomainError::QueryDenied("invalid quoted identifier"))?;
         reject_control_name(quoted_bytes(identifier))?;
         self.state = SqlLexState::Normal;
         Ok(())
@@ -130,7 +130,7 @@ impl<'a> Lexer<'a> {
         index: usize,
         byte: u8,
         next: Option<u8>,
-    ) -> Result<(), SqlError> {
+    ) -> Result<(), SqlDomainError> {
         if byte.is_ascii_whitespace() {
             return Ok(());
         }
@@ -145,7 +145,7 @@ impl<'a> Lexer<'a> {
             return Ok(());
         }
         if self.ended {
-            return Err(SqlError::QueryDenied(
+            return Err(SqlDomainError::QueryDenied(
                 "multiple SQL statements are forbidden",
             ));
         }
@@ -169,15 +169,15 @@ impl<'a> Lexer<'a> {
     }
 }
 
-fn reject_control_identifier(sql: &[u8], index: usize) -> Result<(), SqlError> {
+fn reject_control_identifier(sql: &[u8], index: usize) -> Result<(), SqlDomainError> {
     if !token_start(sql, index) {
         return Ok(());
     }
     let tail = sql
         .get(index..)
-        .ok_or(SqlError::QueryDenied("invalid SQL identifier"))?;
+        .ok_or(SqlDomainError::QueryDenied("invalid SQL identifier"))?;
     if tail.starts_with(b"U&\"") || tail.starts_with(b"u&\"") {
-        return Err(SqlError::QueryDenied(
+        return Err(SqlDomainError::QueryDenied(
             "Unicode-escaped SQL identifiers are forbidden",
         ));
     }
@@ -190,7 +190,7 @@ fn reject_control_identifier(sql: &[u8], index: usize) -> Result<(), SqlError> {
         .count();
     let identifier = tail
         .get(..length)
-        .ok_or(SqlError::QueryDenied("invalid SQL identifier"))?;
+        .ok_or(SqlDomainError::QueryDenied("invalid SQL identifier"))?;
     reject_write_keyword(identifier)?;
     reject_control_name(identifier.iter().copied())
 }
@@ -200,12 +200,12 @@ const WRITE_KEYWORDS: &[&str] = &[
     "revoke", "call", "do", "share",
 ];
 
-fn reject_write_keyword(identifier: &[u8]) -> Result<(), SqlError> {
+fn reject_write_keyword(identifier: &[u8]) -> Result<(), SqlDomainError> {
     if WRITE_KEYWORDS
         .iter()
         .any(|keyword| identifier.eq_ignore_ascii_case(keyword.as_bytes()))
     {
-        return Err(SqlError::QueryDenied(
+        return Err(SqlDomainError::QueryDenied(
             "data-modifying SQL keywords are forbidden",
         ));
     }
@@ -257,7 +257,7 @@ const SQL_EXECUTORS: &[&str] = &[
     "dblink_current_query",
 ];
 
-fn reject_control_name(identifier: impl Iterator<Item = u8> + Clone) -> Result<(), SqlError> {
+fn reject_control_name(identifier: impl Iterator<Item = u8> + Clone) -> Result<(), SqlDomainError> {
     let inner_identifier = identifier.map(|byte| byte.to_ascii_lowercase());
     let names = [
         "pg_advisory_lock",
@@ -278,7 +278,7 @@ fn reject_control_name(identifier: impl Iterator<Item = u8> + Clone) -> Result<(
         .iter()
         .any(|name| inner_identifier.clone().eq(name.bytes()))
     {
-        return Err(SqlError::QueryDenied(
+        return Err(SqlDomainError::QueryDenied(
             "advisory locks and backend control functions are forbidden",
         ));
     }
@@ -286,7 +286,7 @@ fn reject_control_name(identifier: impl Iterator<Item = u8> + Clone) -> Result<(
         .iter()
         .any(|name| inner_identifier.clone().eq(name.bytes()))
     {
-        return Err(SqlError::QueryDenied(
+        return Err(SqlDomainError::QueryDenied(
             "SQL-executing functions are forbidden",
         ));
     }
@@ -294,12 +294,12 @@ fn reject_control_name(identifier: impl Iterator<Item = u8> + Clone) -> Result<(
         .iter()
         .any(|name| inner_identifier.clone().eq(name.bytes()))
     {
-        return Err(SqlError::QueryDenied(
+        return Err(SqlDomainError::QueryDenied(
             "notification and logical message functions are forbidden",
         ));
     }
     if inner_identifier.eq("set_config".bytes()) {
-        return Err(SqlError::QueryDenied(
+        return Err(SqlDomainError::QueryDenied(
             "session configuration functions are forbidden",
         ));
     }
@@ -329,7 +329,7 @@ fn dollar_delimiter(sql: &[u8], index: usize) -> Option<&[u8]> {
     sql.get(index..index.checked_add(end)?.checked_add(2)?)
 }
 
-fn validate_query_prefix(sql: &str) -> Result<(), SqlError> {
+fn validate_query_prefix(sql: &str) -> Result<(), SqlDomainError> {
     let mut lexer = Lexer {
         state: SqlLexState::Normal,
         skip: 0,
@@ -350,14 +350,14 @@ fn validate_query_prefix(sql: &str) -> Result<(), SqlError> {
         }
     });
     let Some(index) = first else {
-        return Err(SqlError::QueryDenied("missing SQL query"));
+        return Err(SqlDomainError::QueryDenied("missing SQL query"));
     };
     let keyword = sql
         .get(index..)
-        .ok_or(SqlError::QueryDenied("invalid SQL prefix"))?
+        .ok_or(SqlDomainError::QueryDenied("invalid SQL prefix"))?
         .split(|ch: char| !ch.is_ascii_alphabetic())
         .next()
-        .ok_or(SqlError::QueryDenied("missing SQL keyword"))?;
+        .ok_or(SqlDomainError::QueryDenied("missing SQL keyword"))?;
     let allowed = ["SELECT", "WITH", "VALUES", "EXPLAIN", "TABLE", "SHOW"];
     if allowed
         .iter()
@@ -365,7 +365,7 @@ fn validate_query_prefix(sql: &str) -> Result<(), SqlError> {
     {
         return Ok(());
     }
-    Err(SqlError::QueryDenied(
+    Err(SqlDomainError::QueryDenied(
         "only SELECT, WITH, VALUES, EXPLAIN, TABLE or SHOW queries are permitted",
     ))
 }

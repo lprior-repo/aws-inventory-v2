@@ -1,4 +1,4 @@
-use super::SqlError;
+use super::SqlDomainError;
 
 pub(crate) const MAX_QUERY_ROWS: usize = 10_000;
 pub(crate) const MAX_QUERY_BYTES: usize = 8_388_608;
@@ -27,7 +27,7 @@ impl Default for Bounds {
 }
 
 impl Bounds {
-    pub fn validate(self) -> Result<(), SqlError> {
+    pub fn validate(self) -> Result<(), SqlDomainError> {
         let defaults = Self::default();
         if self.rows == 0
             || self.rows > defaults.rows
@@ -40,7 +40,7 @@ impl Bounds {
             || self.millis == 0
             || self.millis > defaults.millis
         {
-            return Err(SqlError::InvalidBounds);
+            return Err(SqlDomainError::InvalidBounds);
         }
         Ok(())
     }
@@ -55,7 +55,7 @@ pub struct Budget {
 }
 
 impl Budget {
-    pub fn new(bounds: Bounds) -> Result<Self, SqlError> {
+    pub fn new(bounds: Bounds) -> Result<Self, SqlDomainError> {
         bounds.validate()?;
         Ok(Self {
             bounds,
@@ -68,14 +68,14 @@ impl Budget {
     pub fn charge_columns<'a>(
         &mut self,
         names: impl IntoIterator<Item = &'a str>,
-    ) -> Result<(), SqlError> {
+    ) -> Result<(), SqlDomainError> {
         names.into_iter().enumerate().try_for_each(|(index, name)| {
             charge(index, 1, self.bounds.columns, "columns")?;
             self.charge_bytes(name.len())
         })
     }
 
-    pub fn charge_row(&mut self, columns: usize) -> Result<(), SqlError> {
+    pub fn charge_row(&mut self, columns: usize) -> Result<(), SqlDomainError> {
         let rows = charge(self.rows, 1, self.bounds.rows, "rows")?;
         let cells = charge(self.cells, columns, self.bounds.cells, "cells")?;
         self.rows = rows;
@@ -83,7 +83,7 @@ impl Budget {
         Ok(())
     }
 
-    pub fn charge_bytes(&mut self, bytes: usize) -> Result<(), SqlError> {
+    pub fn charge_bytes(&mut self, bytes: usize) -> Result<(), SqlDomainError> {
         self.bytes = charge(self.bytes, bytes, self.bounds.bytes, "bytes")?;
         Ok(())
     }
@@ -94,8 +94,8 @@ fn charge(
     amount: usize,
     limit: usize,
     bound: &'static str,
-) -> Result<usize, SqlError> {
+) -> Result<usize, SqlDomainError> {
     used.checked_add(amount)
         .filter(|total| *total <= limit)
-        .ok_or(SqlError::ResultTooLarge { bound })
+        .ok_or(SqlDomainError::ResultTooLarge { bound })
 }

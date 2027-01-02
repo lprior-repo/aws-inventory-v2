@@ -1,4 +1,4 @@
-use super::{Budget, SqlError};
+use super::{Budget, SqlDomainError};
 use sqlx::{
     Column, Row, TypeInfo, ValueRef,
     postgres::{PgRow, PgValueFormat},
@@ -17,22 +17,22 @@ pub enum SqlValue {
     Json(String),
 }
 
-pub(super) fn decode(row: &PgRow, index: usize, budget: &mut Budget) -> Result<SqlValue, SqlError> {
+pub(super) fn decode(row: &PgRow, index: usize, budget: &mut Budget) -> Result<SqlValue, SqlDomainError> {
     let column = row
         .columns()
         .get(index)
-        .ok_or(SqlError::InvalidValue("missing column"))?;
+        .ok_or(SqlDomainError::InvalidValue("missing column"))?;
     let raw = row.try_get_raw(index)?;
     let kind = binary::Kind::parse(column.name(), column.type_info().name())?;
     if raw.is_null() {
         return Ok(SqlValue::Null);
     }
     if raw.format() != PgValueFormat::Binary {
-        return Err(SqlError::InvalidValue("expected binary protocol"));
+        return Err(SqlDomainError::InvalidValue("expected binary protocol"));
     }
     let bytes = raw
         .as_bytes()
-        .map_err(|_| SqlError::InvalidValue("missing binary payload"))?;
+        .map_err(|_| SqlDomainError::InvalidValue("missing binary payload"))?;
     budget.charge_bytes(bytes.len())?;
     kind.decode(bytes)
 }

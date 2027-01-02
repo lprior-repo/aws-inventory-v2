@@ -1,4 +1,4 @@
-use super::{PageCommit, SchemaRegistry, StoreError};
+use super::{PageCommit, SchemaRegistry, StoreDomainError};
 
 #[cfg(test)]
 mod tests {
@@ -129,13 +129,13 @@ mod tests {
         let unregistered = page(lease, vec![child]);
         assert!(matches!(
             registry.admit_page(&unregistered),
-            Err(StoreError::Invalid(
+            Err(StoreDomainError::Invalid(
                 "child work is not in this sweep, account, or bound catalog"
             ))
         ));
         assert!(matches!(
             registry.admit_page(&unregistered),
-            Err(StoreError::Invalid(
+            Err(StoreDomainError::Invalid(
                 "child work is not in this sweep, account, or bound catalog"
             ))
         ));
@@ -161,7 +161,7 @@ impl<'a> AdmittedPage<'a> {
 }
 
 impl SchemaRegistry {
-    pub fn admit_page<'a>(&'a self, page: &'a PageCommit) -> Result<AdmittedPage<'a>, StoreError> {
+    pub fn admit_page<'a>(&'a self, page: &'a PageCommit) -> Result<AdmittedPage<'a>, StoreDomainError> {
         validate_page(self, page)?;
         super::commit::edges::references(self, page)?;
         Ok(AdmittedPage {
@@ -174,20 +174,20 @@ impl SchemaRegistry {
 pub(super) fn validate_page(
     registry: &SchemaRegistry,
     page: &PageCommit,
-) -> Result<(), StoreError> {
+) -> Result<(), StoreDomainError> {
     let charge = page.page_charge();
     charge
         .validate_bounds()
         .and_then(|()| charge.validate_continuation())
         .and_then(|()| charge.validate_identity())
-        .map_err(|error| StoreError::Invalid(error.as_str()))?;
+        .map_err(|error| StoreDomainError::Invalid(error.as_str()))?;
     for child in &page.children {
         child.validate_context()?;
         if child.sweep() != page.lease.sweep()
             || child.scope().account() != page.lease.scope().account()
             || !registry.allows(child.scope())
         {
-            return Err(StoreError::Invalid(
+            return Err(StoreDomainError::Invalid(
                 "child work is not in this sweep, account, or bound catalog",
             ));
         }

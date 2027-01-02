@@ -1,4 +1,4 @@
-use super::{SqlError, SqlValue};
+use super::{SqlDomainError, SqlValue};
 use std::io::{Cursor, Write};
 
 pub(super) enum Kind {
@@ -16,7 +16,7 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    pub(super) fn parse(column: &str, name: &str) -> Result<Self, SqlError> {
+    pub(super) fn parse(column: &str, name: &str) -> Result<Self, SqlDomainError> {
         match name {
             "BOOL" => Ok(Self::Bool),
             "INT2" => Ok(Self::Int2),
@@ -29,19 +29,19 @@ impl Kind {
             "TIMESTAMPTZ" => Ok(Self::Timestamptz),
             "JSON" => Ok(Self::Json),
             "JSONB" => Ok(Self::Jsonb),
-            _ => Err(SqlError::UnsupportedType {
+            _ => Err(SqlDomainError::UnsupportedType {
                 column: column.to_owned(),
                 type_name: name.to_owned(),
             }),
         }
     }
 
-    pub(super) fn decode(self, bytes: &[u8]) -> Result<SqlValue, SqlError> {
+    pub(super) fn decode(self, bytes: &[u8]) -> Result<SqlValue, SqlDomainError> {
         match self {
             Self::Bool => match bytes {
                 [0] => Ok(SqlValue::Bool(false)),
                 [1] => Ok(SqlValue::Bool(true)),
-                _ => Err(SqlError::InvalidValue("bool")),
+                _ => Err(SqlDomainError::InvalidValue("bool")),
             },
             Self::Int2 => Ok(SqlValue::Int(i64::from(i16::from_be_bytes(array(bytes)?)))),
             Self::Int4 => Ok(SqlValue::Int(i64::from(i32::from_be_bytes(array(bytes)?)))),
@@ -53,7 +53,7 @@ impl Kind {
                 let mut owned = Vec::new();
                 owned
                     .try_reserve_exact(bytes.len())
-                    .map_err(|_| SqlError::Allocation)?;
+                    .map_err(|_| SqlDomainError::Allocation)?;
                 owned.extend_from_slice(bytes);
                 Ok(SqlValue::Bytes(owned))
             }
@@ -61,53 +61,53 @@ impl Kind {
             Self::Json => Ok(SqlValue::Json(text(bytes)?)),
             Self::Jsonb => match bytes.split_first() {
                 Some((1, json)) => Ok(SqlValue::Json(text(json)?)),
-                _ => Err(SqlError::InvalidValue("jsonb version")),
+                _ => Err(SqlDomainError::InvalidValue("jsonb version")),
             },
         }
     }
 }
 
-fn float4(value: f32) -> Result<f64, SqlError> {
+fn float4(value: f32) -> Result<f64, SqlDomainError> {
     let mut decimal = Cursor::new([0_u8; 64]);
-    write!(&mut decimal, "{value}").map_err(|_| SqlError::InvalidValue("float4 decimal"))?;
+    write!(&mut decimal, "{value}").map_err(|_| SqlDomainError::InvalidValue("float4 decimal"))?;
     let length = usize::try_from(decimal.position())
-        .map_err(|_| SqlError::InvalidValue("float4 decimal length"))?;
+        .map_err(|_| SqlDomainError::InvalidValue("float4 decimal length"))?;
     let bytes = decimal
         .get_ref()
         .get(..length)
-        .ok_or(SqlError::InvalidValue("float4 decimal length"))?;
+        .ok_or(SqlDomainError::InvalidValue("float4 decimal length"))?;
     std::str::from_utf8(bytes)
-        .map_err(|_| SqlError::InvalidValue("float4 decimal UTF-8"))?
+        .map_err(|_| SqlDomainError::InvalidValue("float4 decimal UTF-8"))?
         .parse()
-        .map_err(|_| SqlError::InvalidValue("float4 decimal"))
+        .map_err(|_| SqlDomainError::InvalidValue("float4 decimal"))
 }
 
-fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], SqlError> {
+fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], SqlDomainError> {
     bytes
         .try_into()
-        .map_err(|_| SqlError::InvalidValue("binary length"))
+        .map_err(|_| SqlDomainError::InvalidValue("binary length"))
 }
 
-fn text(bytes: &[u8]) -> Result<String, SqlError> {
-    let text = std::str::from_utf8(bytes).map_err(|_| SqlError::InvalidValue("UTF-8"))?;
+fn text(bytes: &[u8]) -> Result<String, SqlDomainError> {
+    let text = std::str::from_utf8(bytes).map_err(|_| SqlDomainError::InvalidValue("UTF-8"))?;
     let mut owned = String::new();
     owned
         .try_reserve_exact(text.len())
-        .map_err(|_| SqlError::Allocation)?;
+        .map_err(|_| SqlDomainError::Allocation)?;
     owned.push_str(text);
     Ok(owned)
 }
 
-fn timestamp(micros: i64) -> Result<SqlValue, SqlError> {
+fn timestamp(micros: i64) -> Result<SqlValue, SqlDomainError> {
     if matches!(micros, i64::MIN | i64::MAX) {
-        return Err(SqlError::InvalidValue("infinite timestamp; cast to text"));
+        return Err(SqlDomainError::InvalidValue("infinite timestamp; cast to text"));
     }
     let seconds = micros
         .div_euclid(1_000_000)
         .checked_add(946_684_800)
-        .ok_or(SqlError::InvalidValue("timestamp overflow"))?;
+        .ok_or(SqlDomainError::InvalidValue("timestamp overflow"))?;
     let converted_micros = u32::try_from(micros.rem_euclid(1_000_000))
-        .map_err(|_| SqlError::InvalidValue("timestamp fraction"))?;
+        .map_err(|_| SqlDomainError::InvalidValue("timestamp fraction"))?;
     Ok(SqlValue::Timestamp {
         seconds,
         micros: converted_micros,
@@ -178,7 +178,7 @@ mod tests {
                 Some(format!("invalid PostgreSQL value: {reason}")),
                 "{name}"
             );
-            assert!(matches!(error, Some(SqlError::InvalidValue(actual)) if actual == *reason));
+            assert!(matches!(error, Some(SqlDomainError::InvalidValue(actual)) if actual == *reason));
         }
     }
 }
@@ -191,7 +191,7 @@ mod conversion_tests {
     #[test]
     fn unknown_type_preserves_column_and_type() {
         assert!(
-            matches!(Kind::parse("cost", "NUMERIC"), Err(SqlError::UnsupportedType { column, type_name }) if column == "cost" && type_name == "NUMERIC")
+            matches!(Kind::parse("cost", "NUMERIC"), Err(SqlDomainError::UnsupportedType { column, type_name }) if column == "cost" && type_name == "NUMERIC")
         );
     }
 
@@ -199,7 +199,7 @@ mod conversion_tests {
     fn jsonb_version_one_requires_utf8() {
         assert!(matches!(
             Kind::Jsonb.decode(&[1, 255]),
-            Err(SqlError::InvalidValue("UTF-8"))
+            Err(SqlDomainError::InvalidValue("UTF-8"))
         ));
     }
 
