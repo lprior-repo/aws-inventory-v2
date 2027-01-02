@@ -122,6 +122,6 @@ fn reference(
     match fields.get(key)? {
         Some(ValueRef::Int(raw)) => target(raw, count).map(Some),
         None => Ok(None),
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
+        _ => Err(CatalogError::Field(key)),
     }
 }

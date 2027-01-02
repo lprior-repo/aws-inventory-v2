@@ -58,7 +58,7 @@ fn parent(
                 0 => TagEndpointSource::Response,
                 1 => TagEndpointSource::Request,
                 2 => TagEndpointSource::OwnerIdentity,
-        3.. => return Err(RuntimeCatalogError::Capability),
+                _ => return Err(RuntimeCatalogError::Capability),
             };
             Some(TagEndpointRequestPlan {
                 input,

@@ -95,7 +95,7 @@ fn read_values(
                     }
                     Ok(ResourceProjectionPlan::SensitiveMapDigest { path, key })
                 }
-        3.. => Err(RuntimeCatalogError::Capability),
+                _ => Err(RuntimeCatalogError::Capability),
             }
         })
         .transpose()?;

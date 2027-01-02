@@ -99,7 +99,7 @@ fn decode_branch(map: MapRef<'_>) -> Result<Option<&str>, ContextError> {
     match map.get_field(FieldId::new(7)?)? {
         None => Ok(None),
         Some(ValueRef::Text(branch)) => Ok(Some(branch)),
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(ContextError::Invalid),
+        _ => Err(ContextError::Invalid),
     }
 }
 

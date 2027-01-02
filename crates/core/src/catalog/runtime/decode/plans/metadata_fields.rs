@@ -16,14 +16,14 @@ pub(super) fn endpoint(
     let class = match fields.integer(4)? {
         0 => EndpointClass::Global,
         1 => EndpointClass::Regional,
-        2.. => return Err(RuntimeCatalogError::Capability),
+        _ => return Err(RuntimeCatalogError::Capability),
     };
     let path_mode = match fields.integer(5)? {
         0 => EndpointPathMode::Standard,
         1 => EndpointPathMode::S3,
         2 => EndpointPathMode::S3Control,
         3 => EndpointPathMode::NoNormalization,
-        4.. => return Err(RuntimeCatalogError::Capability),
+        _ => return Err(RuntimeCatalogError::Capability),
     };
     let payload_header_policy = match (version, fields.get(7)?, fields.get(8)?) {
         (..=8, None, None) | (9, Some(ValueRef::Int(0)), Some(ValueRef::Int(0))) => {
@@ -140,7 +140,7 @@ pub(super) fn purpose(
             fields.only_fields(&[1])?;
             Ok(PlanPurpose::EndpointDiscovery)
         }
-        5.. => Err(RuntimeCatalogError::Capability),
+        _ => Err(RuntimeCatalogError::Capability),
     }
 }
 

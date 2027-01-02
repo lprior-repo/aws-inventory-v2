@@ -51,7 +51,7 @@ pub(super) fn read_indexed(
             crate::inventory::RegionId::parse(&region)?;
             Ok(RequestRouting::S3MultiRegionAccessPoint { region })
         }
-        8.. => Err(RuntimeCatalogError::Capability),
+        _ => Err(RuntimeCatalogError::Capability),
     }
 }
 fn discovered(map: MapRef<'_>) -> Result<RequestRouting, RuntimeCatalogError> {
@@ -108,18 +108,18 @@ fn branch(value: &ValueRef<'_>) -> Result<ExecutionBranch, RuntimeCatalogError> 
             crate::inventory::RegionId::parse(region)?;
             Some(region.to_owned())
         }
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(RuntimeCatalogError::Capability),
+        _ => return Err(RuntimeCatalogError::Capability),
     };
     let emission = match map.get_field(FieldId::new(5)?)? {
         None => None,
         Some(ValueRef::Int(0)) => Some(crate::catalog::runtime::Emission::EmitMetadata),
         Some(ValueRef::Int(1)) => Some(crate::catalog::runtime::Emission::DiscoveryOnly),
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(RuntimeCatalogError::Capability),
+        _ => return Err(RuntimeCatalogError::Capability),
     };
     let owner_service = match map.get_field(FieldId::new(7)?)? {
         None => None,
         Some(ValueRef::Text(service)) if !service.is_empty() => Some(service.into()),
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(RuntimeCatalogError::Capability),
+        _ => return Err(RuntimeCatalogError::Capability),
     };
     Ok(ExecutionBranch {
         discriminator,

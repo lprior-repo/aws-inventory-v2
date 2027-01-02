@@ -132,6 +132,6 @@ fn binding(fields: &Fields<'_>) -> Result<(), CatalogError> {
                 ValueRef::Text(_),
             ),
         ) => Ok(()),
-        ValueRef::Bool(_) | ValueRef::Bytes(_) | ValueRef::Float(_) | ValueRef::Int(_) | ValueRef::List(_) | ValueRef::Map(_) | ValueRef::Null | ValueRef::Text(_) | ValueRef::Time(_) => Err(CatalogError::Reference),
+        _ => Err(CatalogError::Reference),
     }
 }

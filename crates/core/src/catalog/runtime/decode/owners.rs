@@ -20,7 +20,7 @@ pub(super) fn read_owner(fields: MapRef<'_>) -> Result<ReferenceOwnerRule, Runti
         region: match metadata::integer(resolved_fields, 5)? {
             0 => ArnRegionRule::Source,
             1 => ArnRegionRule::Global,
-        2.. => return Err(RuntimeCatalogError::Capability),
+            _ => return Err(RuntimeCatalogError::Capability),
         },
     };
     if !matches!(rule.partition.as_str(), "aws" | "aws-cn" | "aws-us-gov")

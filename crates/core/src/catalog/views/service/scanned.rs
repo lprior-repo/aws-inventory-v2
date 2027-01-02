@@ -14,7 +14,7 @@ impl<'a> Service<'a> {
         let shapes = list(map, CatalogKey::Shapes)?;
         let offsets = match map.get_field(CatalogKey::ShapeOffsets.field()?)? {
             Some(ValueRef::Bytes(bytes_bytes)) => bytes_bytes,
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(CatalogError::Field(CatalogKey::ShapeOffsets)),
+            _ => return Err(CatalogError::Field(CatalogKey::ShapeOffsets)),
         };
         let (shape_count, shapes_bytes) = validate_shapes(
             shapes,

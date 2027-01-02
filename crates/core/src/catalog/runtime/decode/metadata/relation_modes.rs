@@ -39,7 +39,7 @@ pub(super) fn target_mode(fields: MapRef<'_>) -> Result<RelationTargetMode, Runt
             RelationTargetMode::SelectedFields
         }),
         Some(ValueRef::Int(value)) => choose(value, &TARGET_MODES),
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(RuntimeCatalogError::Capability),
+        _ => Err(RuntimeCatalogError::Capability),
     }
 }
 

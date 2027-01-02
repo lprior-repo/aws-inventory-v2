@@ -83,6 +83,6 @@ const fn scalar(value: i64) -> Result<ScalarType, RuntimeCatalogError> {
         3 => Ok(ScalarType::Text),
         4 => Ok(ScalarType::Blob),
         5 => Ok(ScalarType::Timestamp),
-        6.. => Err(RuntimeCatalogError::Capability),
+        _ => Err(RuntimeCatalogError::Capability),
     }
 }

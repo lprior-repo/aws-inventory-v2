@@ -161,7 +161,7 @@ fn models(fields: MapRef<'_>) -> Result<ModelSourceProvenance, RuntimeCatalogErr
             only_fields(fields, &[1, 2])?;
             Ok(ModelSourceProvenance::CompiledCatalog { sha256 })
         }
-        2.. => Err(RuntimeCatalogError::Capability),
+        _ => Err(RuntimeCatalogError::Capability),
     }
 }
 

@@ -42,7 +42,7 @@ pub(super) fn no_error_wrapping(
     let values = match value {
         None => return Ok(false),
         Some(ValueRef::List(values)) => values,
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(CatalogError::Field(CatalogKey::NoErrorWrapping)),
+        _ => return Err(CatalogError::Field(CatalogKey::NoErrorWrapping)),
     };
     texts(values)?.try_fold(false, |found, resolved_value| {
         Ok(resolved_value? == protocol || found)

@@ -157,6 +157,6 @@ fn optional_u64(map: MapRef<'_>, key: CatalogKey) -> Result<Option<u64>, Catalog
         Some(ValueRef::Int(value)) => u64::try_from(value)
             .map(Some)
             .map_err(|_| CatalogError::Field(key)),
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
+        _ => Err(CatalogError::Field(key)),
     }
 }

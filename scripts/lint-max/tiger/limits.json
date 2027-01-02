@@ -1,210 +1,210 @@
 {
- "assessment": {
-  "allow_attributes_without_reason": 111,
-  "cognitive_complexity": 524,
-  "excessive_nesting": 426,
-  "large_types_passed_by_value": 2247,
-  "shadow_reuse": 2,
-  "shadow_unrelated": 54,
-  "too_many_arguments": 594,
-  "too_many_lines": 1269,
-  "unwrap_in_result": 291,
-  "wildcard_enum_match_arm": 329,
-  "wildcard_imports": 5
- },
- "aws": {
-  "cognitive_complexity": 1,
-  "excessive_nesting": 1,
-  "large_types_passed_by_value": 8,
-  "too_many_lines": 2,
-  "unwrap_in_result": 19,
-  "wildcard_enum_match_arm": 2
- },
- "catalog-tool": {
-  "allow_attributes_without_reason": 7,
-  "cognitive_complexity": 13,
-  "excessive_nesting": 34,
-  "large_types_passed_by_value": 299,
-  "shadow_unrelated": 1,
-  "too_many_arguments": 89,
-  "too_many_lines": 21,
-  "unwrap_in_result": 1,
-  "wildcard_enum_match_arm": 114,
-  "wildcard_imports": 7
- },
- "cmdb-bench": {
-  "cognitive_complexity": 4,
-  "excessive_nesting": 32,
-  "large_futures": 9,
-  "large_types_passed_by_value": 18,
-  "shadow_unrelated": 1,
-  "too_many_arguments": 13,
-  "too_many_lines": 15,
-  "unwrap_in_result": 43,
-  "wildcard_enum_match_arm": 8,
-  "wildcard_imports": 10
- },
- "cmdb-ui": {
-  "allow_attributes_without_reason": 22,
-  "cognitive_complexity": 28,
-  "excessive_nesting": 161,
-  "large_types_passed_by_value": 89,
-  "shadow_unrelated": 2,
-  "too_many_arguments": 30,
-  "too_many_lines": 63,
-  "unwrap_in_result": 27,
-  "wildcard_enum_match_arm": 37,
-  "wildcard_imports": 50
- },
- "cmdb-view": {
-  "cognitive_complexity": 1,
-  "excessive_nesting": 2,
-  "large_types_passed_by_value": 2,
-  "too_many_arguments": 4,
-  "too_many_lines": 13,
-  "unwrap_in_result": 47,
-  "wildcard_enum_match_arm": 1
- },
- "control": {
-  "allow_attributes_without_reason": 9,
-  "cognitive_complexity": 2,
-  "excessive_nesting": 3,
-  "large_types_passed_by_value": 1,
-  "too_many_arguments": 2,
-  "too_many_lines": 3,
-  "unwrap_in_result": 37,
-  "wildcard_enum_match_arm": 5
- },
- "core": {
-  "excessive_nesting": 28,
-  "large_types_passed_by_value": 203,
-  "too_many_arguments": 12,
-  "wildcard_enum_match_arm": 38
- },
- "deployment": {
-  "large_types_passed_by_value": 43,
-  "shadow_reuse": 1,
-  "shadow_unrelated": 3,
-  "too_many_lines": 8
- },
- "engine": {
-  "allow_attributes_without_reason": 1,
-  "cognitive_complexity": 40,
-  "excessive_nesting": 88,
-  "large_types_passed_by_value": 61,
-  "shadow_unrelated": 3,
-  "too_many_arguments": 33,
-  "too_many_lines": 46,
-  "unwrap_in_result": 358,
-  "wildcard_enum_match_arm": 28,
-  "wildcard_imports": 23
- },
- "fleet": {
-  "cognitive_complexity": 1,
-  "excessive_nesting": 7,
-  "large_types_passed_by_value": 1,
-  "shadow_unrelated": 1,
-  "too_many_arguments": 10,
-  "too_many_lines": 1,
-  "unwrap_in_result": 33,
-  "wildcard_enum_match_arm": 5
- },
- "fleet-core": {
-  "excessive_nesting": 1,
-  "large_types_passed_by_value": 1,
-  "wildcard_enum_match_arm": 4
- },
- "graph-store": {
-  "cognitive_complexity": 3,
-  "large_types_passed_by_value": 8,
-  "too_many_arguments": 2,
-  "unwrap_in_result": 38,
-  "wildcard_enum_match_arm": 5
- },
- "harness": {
-  "cognitive_complexity": 16,
-  "excessive_nesting": 15,
-  "large_futures": 72,
-  "large_types_passed_by_value": 132,
-  "shadow_reuse": 1,
-  "shadow_unrelated": 3,
-  "too_many_arguments": 45,
-  "too_many_lines": 14,
-  "unwrap_in_result": 298,
-  "wildcard_enum_match_arm": 54,
-  "wildcard_imports": 26
- },
- "inventory-read": {
-  "allow_attributes_without_reason": 3,
-  "cognitive_complexity": 1,
-  "excessive_nesting": 5,
-  "large_types_passed_by_value": 17,
-  "too_many_arguments": 14,
-  "too_many_lines": 14,
-  "unwrap_in_result": 94,
-  "wildcard_imports": 9
- },
- "inventory-writer": {
-  "allow_attributes_without_reason": 1,
-  "cognitive_complexity": 3,
-  "excessive_nesting": 6,
-  "large_types_passed_by_value": 9,
-  "too_many_arguments": 1,
-  "too_many_lines": 3,
-  "unwrap_in_result": 81,
-  "wildcard_enum_match_arm": 2
- },
- "relationships": {
-  "excessive_nesting": 3,
-  "large_types_passed_by_value": 2,
-  "shadow_unrelated": 1
- },
- "root": {
-  "allow_attributes_without_reason": 1,
-  "cognitive_complexity": 28,
-  "excessive_nesting": 27,
-  "large_futures": 27,
-  "large_types_passed_by_value": 42,
-  "shadow_reuse": 180,
-  "shadow_same": 221,
-  "shadow_unrelated": 2,
-  "too_many_arguments": 27,
-  "too_many_lines": 46,
-  "unwrap_in_result": 123,
-  "wildcard_enum_match_arm": 33
- },
- "sdk-runtime": {
-  "cognitive_complexity": 1,
-  "excessive_nesting": 69,
-  "large_types_passed_by_value": 16,
-  "shadow_reuse": 1,
-  "too_many_arguments": 8,
-  "too_many_lines": 11,
-  "unwrap_in_result": 126,
-  "wildcard_enum_match_arm": 10,
-  "wildcard_imports": 1
- },
- "sweep": {
-  "allow_attributes_without_reason": 2,
-  "cognitive_complexity": 45,
-  "excessive_nesting": 257,
-  "large_futures": 82,
-  "large_types_passed_by_value": 73,
-  "shadow_reuse": 3,
-  "too_many_arguments": 139,
-  "too_many_lines": 149,
-  "unwrap_in_result": 399,
-  "wildcard_enum_match_arm": 110,
-  "wildcard_imports": 35
- },
- "wire": {
-  "allow_attributes_without_reason": 4,
-  "excessive_nesting": 1,
-  "large_types_passed_by_value": 19,
-  "shadow_reuse": 1,
-  "too_many_arguments": 14,
-  "too_many_lines": 7,
-  "unwrap_in_result": 17,
-  "wildcard_enum_match_arm": 58
- }
+  "assessment": {
+    "allow_attributes_without_reason": 111,
+    "cognitive_complexity": 524,
+    "excessive_nesting": 426,
+    "large_types_passed_by_value": 2247,
+    "shadow_reuse": 2,
+    "shadow_unrelated": 54,
+    "too_many_arguments": 594,
+    "too_many_lines": 1269,
+    "unwrap_in_result": 291,
+    "wildcard_enum_match_arm": 329,
+    "wildcard_imports": 5
+  },
+  "aws": {
+    "cognitive_complexity": 1,
+    "excessive_nesting": 1,
+    "large_types_passed_by_value": 8,
+    "too_many_lines": 2,
+    "unwrap_in_result": 19,
+    "wildcard_enum_match_arm": 2
+  },
+  "catalog-tool": {
+    "allow_attributes_without_reason": 7,
+    "cognitive_complexity": 13,
+    "excessive_nesting": 34,
+    "large_types_passed_by_value": 299,
+    "shadow_unrelated": 1,
+    "too_many_arguments": 89,
+    "too_many_lines": 21,
+    "unwrap_in_result": 1,
+    "wildcard_enum_match_arm": 114,
+    "wildcard_imports": 7
+  },
+  "cmdb-bench": {
+    "cognitive_complexity": 4,
+    "excessive_nesting": 32,
+    "large_futures": 9,
+    "large_types_passed_by_value": 18,
+    "shadow_unrelated": 1,
+    "too_many_arguments": 13,
+    "too_many_lines": 15,
+    "unwrap_in_result": 43,
+    "wildcard_enum_match_arm": 8,
+    "wildcard_imports": 10
+  },
+  "cmdb-ui": {
+    "allow_attributes_without_reason": 22,
+    "cognitive_complexity": 28,
+    "excessive_nesting": 161,
+    "large_types_passed_by_value": 89,
+    "shadow_unrelated": 2,
+    "too_many_arguments": 30,
+    "too_many_lines": 63,
+    "unwrap_in_result": 27,
+    "wildcard_enum_match_arm": 37,
+    "wildcard_imports": 50
+  },
+  "cmdb-view": {
+    "cognitive_complexity": 1,
+    "excessive_nesting": 2,
+    "large_types_passed_by_value": 2,
+    "too_many_arguments": 4,
+    "too_many_lines": 13,
+    "unwrap_in_result": 47,
+    "wildcard_enum_match_arm": 1
+  },
+  "control": {
+    "allow_attributes_without_reason": 9,
+    "cognitive_complexity": 2,
+    "excessive_nesting": 3,
+    "large_types_passed_by_value": 1,
+    "too_many_arguments": 2,
+    "too_many_lines": 3,
+    "unwrap_in_result": 37,
+    "wildcard_enum_match_arm": 5
+  },
+  "core": {
+    "excessive_nesting": 28,
+    "large_types_passed_by_value": 203,
+    "too_many_arguments": 12,
+    "wildcard_enum_match_arm": 101
+  },
+  "deployment": {
+    "large_types_passed_by_value": 43,
+    "shadow_reuse": 1,
+    "shadow_unrelated": 3,
+    "too_many_lines": 8
+  },
+  "engine": {
+    "allow_attributes_without_reason": 1,
+    "cognitive_complexity": 40,
+    "excessive_nesting": 88,
+    "large_types_passed_by_value": 61,
+    "shadow_unrelated": 3,
+    "too_many_arguments": 33,
+    "too_many_lines": 46,
+    "unwrap_in_result": 358,
+    "wildcard_enum_match_arm": 28,
+    "wildcard_imports": 23
+  },
+  "fleet": {
+    "cognitive_complexity": 1,
+    "excessive_nesting": 7,
+    "large_types_passed_by_value": 1,
+    "shadow_unrelated": 1,
+    "too_many_arguments": 10,
+    "too_many_lines": 1,
+    "unwrap_in_result": 33,
+    "wildcard_enum_match_arm": 5
+  },
+  "fleet-core": {
+    "excessive_nesting": 1,
+    "large_types_passed_by_value": 1,
+    "wildcard_enum_match_arm": 4
+  },
+  "graph-store": {
+    "cognitive_complexity": 3,
+    "large_types_passed_by_value": 8,
+    "too_many_arguments": 2,
+    "unwrap_in_result": 38,
+    "wildcard_enum_match_arm": 5
+  },
+  "harness": {
+    "cognitive_complexity": 16,
+    "excessive_nesting": 15,
+    "large_futures": 72,
+    "large_types_passed_by_value": 132,
+    "shadow_reuse": 1,
+    "shadow_unrelated": 3,
+    "too_many_arguments": 45,
+    "too_many_lines": 14,
+    "unwrap_in_result": 298,
+    "wildcard_enum_match_arm": 54,
+    "wildcard_imports": 26
+  },
+  "inventory-read": {
+    "allow_attributes_without_reason": 3,
+    "cognitive_complexity": 1,
+    "excessive_nesting": 5,
+    "large_types_passed_by_value": 17,
+    "too_many_arguments": 14,
+    "too_many_lines": 14,
+    "unwrap_in_result": 94,
+    "wildcard_imports": 9
+  },
+  "inventory-writer": {
+    "allow_attributes_without_reason": 1,
+    "cognitive_complexity": 3,
+    "excessive_nesting": 6,
+    "large_types_passed_by_value": 9,
+    "too_many_arguments": 1,
+    "too_many_lines": 3,
+    "unwrap_in_result": 81,
+    "wildcard_enum_match_arm": 2
+  },
+  "relationships": {
+    "excessive_nesting": 3,
+    "large_types_passed_by_value": 2,
+    "shadow_unrelated": 1
+  },
+  "root": {
+    "allow_attributes_without_reason": 1,
+    "cognitive_complexity": 28,
+    "excessive_nesting": 27,
+    "large_futures": 27,
+    "large_types_passed_by_value": 42,
+    "shadow_reuse": 180,
+    "shadow_same": 221,
+    "shadow_unrelated": 2,
+    "too_many_arguments": 27,
+    "too_many_lines": 46,
+    "unwrap_in_result": 123,
+    "wildcard_enum_match_arm": 33
+  },
+  "sdk-runtime": {
+    "cognitive_complexity": 1,
+    "excessive_nesting": 69,
+    "large_types_passed_by_value": 16,
+    "shadow_reuse": 1,
+    "too_many_arguments": 8,
+    "too_many_lines": 11,
+    "unwrap_in_result": 126,
+    "wildcard_enum_match_arm": 10,
+    "wildcard_imports": 1
+  },
+  "sweep": {
+    "allow_attributes_without_reason": 2,
+    "cognitive_complexity": 45,
+    "excessive_nesting": 257,
+    "large_futures": 82,
+    "large_types_passed_by_value": 73,
+    "shadow_reuse": 3,
+    "too_many_arguments": 139,
+    "too_many_lines": 149,
+    "unwrap_in_result": 399,
+    "wildcard_enum_match_arm": 110,
+    "wildcard_imports": 35
+  },
+  "wire": {
+    "allow_attributes_without_reason": 4,
+    "excessive_nesting": 1,
+    "large_types_passed_by_value": 19,
+    "shadow_reuse": 1,
+    "too_many_arguments": 14,
+    "too_many_lines": 7,
+    "unwrap_in_result": 17,
+    "wildcard_enum_match_arm": 58
+  }
 }

@@ -30,7 +30,7 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_item(
                 "list" => tags::shape(service, target)?
                     .element()?
                     .ok_or(RuntimeCatalogError::Capability),
-        ItemPlan::Path(_) | ItemPlan::Root(_) => Err(RuntimeCatalogError::Capability),
+                _ => Err(RuntimeCatalogError::Capability),
             };
         }
         ItemPlan::Select { path, kind } => (path, kind),

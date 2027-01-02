@@ -34,7 +34,7 @@ pub(super) fn binding<'a>(
             BindingSource::AccountList
         }
         15 => selection::filter_transformed(fields)?,
-        16.. => return Err(RuntimeCatalogError::Capability),
+        _ => return Err(RuntimeCatalogError::Capability),
     };
     Ok(BindingPlan { path, source })
 }
@@ -47,7 +47,7 @@ pub(super) fn transform_input(
         4 => operation(fields),
         5..=7 => selection::binding(fields),
         8 => operation_arn(fields),
-        9.. => Err(RuntimeCatalogError::Capability),
+        _ => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -57,7 +57,7 @@ fn basic(fields: MapRef<'_>, source_type: i64) -> Result<BindingSource, RuntimeC
             metadata::only_fields(fields, &[1, 2])?;
             Ok(match source_type {
                 0 => BindingSource::Account,
-        4.. => BindingSource::Region,
+                _ => BindingSource::Region,
             })
         }
         2 => {
@@ -72,7 +72,7 @@ fn basic(fields: MapRef<'_>, source_type: i64) -> Result<BindingSource, RuntimeC
                 path: metadata::selected_path(metadata::list(fields, 3)?)?,
             })
         }
-        4.. => Err(RuntimeCatalogError::Capability),
+        _ => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -117,7 +117,7 @@ fn context_from_branch(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatal
             5 => ContextSource::SelectedItem,
             6 => ContextSource::Response,
             7 => ContextSource::Request,
-        8.. => return Err(RuntimeCatalogError::Capability),
+            _ => return Err(RuntimeCatalogError::Capability),
         },
         path: metadata::selected_path(metadata::list(fields, 5)?)?,
     })

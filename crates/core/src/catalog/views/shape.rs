@@ -184,7 +184,7 @@ impl<'a> Shape<'a> {
         match self.map.get_field(CatalogKey::Arn.field()?)? {
             None => Ok(None),
             Some(ValueRef::Text(text)) => Ok(Some(text)),
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(CatalogKey::Arn)),
+            _ => Err(CatalogError::Field(CatalogKey::Arn)),
         }
     }
     pub fn references(self) -> Result<Option<&'a str>, CatalogError> {
@@ -218,7 +218,7 @@ impl<'a> Shape<'a> {
         match self.map.get_field(key.field()?)? {
             Some(ValueRef::Int(raw)) => target(raw, self.count).map(Some),
             None => Ok(None),
-        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
+            _ => Err(CatalogError::Field(key)),
         }
     }
     #[cfg(test)]
