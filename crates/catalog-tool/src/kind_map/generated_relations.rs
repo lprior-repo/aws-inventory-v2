@@ -187,6 +187,7 @@ fn parse(
                     relation,
                     scope,
                     guard: None,
+                    json_doc: None,
                 },
                 index,
             )?;

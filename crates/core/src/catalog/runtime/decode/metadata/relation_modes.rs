@@ -4,8 +4,9 @@ use super::{
 };
 use crate::{
     catalog::runtime::{
-        RelationGuard, RelationPathMode, RelationSource, RelationTargetMode, RelationshipPlan,
+        JsonDocKind, JsonDocPlan, RelationGuard, RelationPathMode, RelationSource, RelationTargetMode, RelationshipPlan,
     },
+    inventory::Kind,
     record::{FieldId, MapRef, ValueRef},
 };
 
@@ -14,9 +15,10 @@ const SOURCES: [(i64, RelationSource); 2] = [
     (1, RelationSource::Request),
 ];
 
-const PATH_MODES: [(i64, RelationPathMode); 2] = [
+const PATH_MODES: [(i64, RelationPathMode); 3] = [
     (0, RelationPathMode::Fields),
     (1, RelationPathMode::RootText),
+    (2, RelationPathMode::JsonDoc),
 ];
 
 const TARGET_MODES: [(i64, RelationTargetMode); 5] = [
@@ -29,6 +31,24 @@ const TARGET_MODES: [(i64, RelationTargetMode); 5] = [
 
 pub(super) fn source_mode(fields: MapRef<'_>) -> Result<RelationPathMode, RuntimeCatalogError> {
     optional_choose(fields, 11, RelationPathMode::Fields, &PATH_MODES)
+}
+
+pub(super) fn json_doc(fields: MapRef<'_>) -> Result<Option<JsonDocPlan>, RuntimeCatalogError> {
+    if fields.get_field(FieldId::new(15)?)?.is_none() {
+        return Ok(None);
+    }
+    let kind = match integer(fields, 15)? {
+        0 => JsonDocKind::RedrivePolicy,
+        1 => JsonDocKind::StateMachineDefinition,
+        _ => return Err(RuntimeCatalogError::Capability),
+    };
+    Ok(Some(JsonDocPlan {
+        kind,
+        target_kind: Kind::parse(&text(fields, 3)?)?,
+        target_path: selected_path(list(fields, 4)?)?,
+        relation: crate::inventory::Relation::parse(&text(fields, 5)?)?,
+        scope: super::relations::scope(fields)?,
+    }))
 }
 
 pub(super) fn target_mode(fields: MapRef<'_>) -> Result<RelationTargetMode, RuntimeCatalogError> {
@@ -77,6 +97,12 @@ pub(super) fn validate(relation: &RelationshipPlan) -> Result<(), RuntimeCatalog
                     | RelationTargetMode::CanonicalId
             )
     {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    if relation.source_path_mode == RelationPathMode::JsonDoc && relation.json_doc.is_none() {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    if relation.source_path_mode != RelationPathMode::JsonDoc && relation.json_doc.is_some() {
         return Err(RuntimeCatalogError::Capability);
     }
     if relation.source == RelationSource::Parent

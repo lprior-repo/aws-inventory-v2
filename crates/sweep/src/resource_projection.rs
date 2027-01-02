@@ -256,15 +256,23 @@ pub(super) fn reference_owner(
             .owner(text, &observation.as_ref().region)
             .map_err(SweepError::from),
         ReferenceOwnerRule::ExecutionAccount => {
-            let region = match relation.scope {
-                RelationScope::AccountRegion => observation.as_ref().region.clone(),
-                RelationScope::Account => Region::Global,
-                RelationScope::HomeRegion => Region::Regional(home.clone()),
-                RelationScope::ArnRegion => arn_region(text)?,
-            };
-            Ok((observation.as_ref().account.clone(), region))
+            match relation.scope {
+                RelationScope::AccountRegion => Ok((observation.as_ref().account.clone(), observation.as_ref().region.clone())),
+                RelationScope::Account => Ok((observation.as_ref().account.clone(), Region::Global)),
+                RelationScope::HomeRegion => Ok((observation.as_ref().account.clone(), Region::Regional(home.clone()))),
+                RelationScope::ArnRegion => Ok((observation.as_ref().account.clone(), arn_region(text)?)),
+                RelationScope::UrlRegion => url_region_owner(text),
+            }
         }
     }
+}
+
+fn url_region_owner(text: &str) -> Result<(AccountId, Region), SweepError> {
+    let mut parts = text.split('/');
+    let host = parts.next().ok_or(SweepError::Operation("URL-region relationship value is not a URL"))?;
+    let region = host.split('.').nth(1).filter(|r| !r.is_empty()).ok_or(SweepError::Operation("URL-region relationship value has no region"))?;
+    let account = parts.next().filter(|a| !a.is_empty()).ok_or(SweepError::Operation("URL-region relationship value has no account"))?;
+    Ok((AccountId::parse(account).map_err(|_| SweepError::Operation("URL-region relationship value has an invalid account"))?, Region::Regional(RegionId::parse(region).map_err(|_| SweepError::Operation("URL-region relationship value has an invalid region"))?)))
 }
 
 fn arn_region(text: &str) -> Result<Region, SweepError> {

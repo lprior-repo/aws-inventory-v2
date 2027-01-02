@@ -155,6 +155,7 @@ fn relation(hash: &mut Sha256, rule: &RelationshipPlan) -> Result<(), StoreError
         RelationScope::Account => 1,
         RelationScope::HomeRegion => 2,
         RelationScope::ArnRegion => 3,
+        RelationScope::UrlRegion => 4,
     }]);
     match &rule.owner {
         ReferenceOwnerRule::ExecutionAccount => hash.update([0]),
@@ -215,6 +216,7 @@ fn path_mode(mode: inventory_core::catalog::runtime::RelationPathMode) -> u8 {
     match mode {
         inventory_core::catalog::runtime::RelationPathMode::Fields => 0,
         inventory_core::catalog::runtime::RelationPathMode::RootText => 1,
+        inventory_core::catalog::runtime::RelationPathMode::JsonDoc => 2,
     }
 }
 fn target_mode(mode: inventory_core::catalog::runtime::RelationTargetMode) -> u8 {

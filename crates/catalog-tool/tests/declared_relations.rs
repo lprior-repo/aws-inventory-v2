@@ -124,6 +124,7 @@ fn given_reviewed_rule_for_same_path_and_kind_when_compiled_then_rule_wins_once(
         relation: "REVIEWED_REFERENCE",
         scope: "account_region",
         guard: None,
+        json_doc: None,
     };
     let (bytes, report) = compile(TargetState::Callable, &[rule])?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
@@ -254,6 +255,7 @@ fn reviewed_rule(path: &str) -> kind_map::RelationMapping<'_> {
         relation: "REVIEWED_REFERENCE",
         scope: "account_region",
         guard: None,
+        json_doc: None,
     }
 }
 

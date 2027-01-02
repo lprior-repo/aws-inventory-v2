@@ -219,3 +219,17 @@ fn given_missing_relation_provenance_when_decoded_then_reader_rejects_it() -> Te
     );
     Ok(())
 }
+
+#[test]
+fn legacy_relation_without_json_doc_field_loads_and_json_doc_mode_without_field_is_refused() -> TestResult {
+    let legacy = typed_relation([(11, Value::Int(0))])?;
+    let decoded = relation(ValueRef::Map(legacy.root()))?;
+    assert_eq!(decoded.source_path_mode, crate::catalog::runtime::RelationPathMode::Fields);
+    assert!(decoded.json_doc.is_none());
+    let json_doc_without_field = typed_relation([(11, Value::Int(2))])?;
+    assert!(matches!(
+        relation(ValueRef::Map(json_doc_without_field.root())),
+        Err(RuntimeCatalogError::Capability)
+    ));
+    Ok(())
+}

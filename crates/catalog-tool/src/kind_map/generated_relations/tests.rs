@@ -90,6 +90,7 @@ fn given_hand_row_with_same_source_when_loaded_then_hand_target_label_and_scope_
         relation: "REVIEWED",
         scope: "account",
         guard: None,
+        json_doc: None,
     };
     let base = given_map(&[hand])?;
     let expected = base.relations().to_vec();
@@ -264,6 +265,7 @@ fn given_hand_row_matching_rust_row_when_loaded_then_duplicate_is_an_error() -> 
         relation: "IN_VPC",
         scope: "account_region",
         guard: None,
+        json_doc: None,
     };
     let error = given_map(&[hand])?
         .with_hand_relations(GENERATED)

@@ -25,6 +25,7 @@ fn relation<'a>(
         source_kind: Kind::parse(&text(fields, 1)?)?,
         source_path: selected_path(list(fields, 2)?)?,
         source_path_mode: relation_modes::source_mode(fields)?,
+        json_doc: relation_modes::json_doc(fields)?,
         target_mode: relation_modes::target_mode(fields)?,
         guard: relation_modes::guard(fields)?,
         components: relation_modes::components(fields)?,
@@ -38,7 +39,7 @@ fn relation<'a>(
         owner: super::super::owners::read_owner(fields)?,
     };
     relation_modes::validate(&result)?;
-    only_fields(fields, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])?;
+    only_fields(fields, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])?;
     Ok(result)
 }
 
@@ -88,7 +89,7 @@ fn edge_source(fields: MapRef<'_>) -> Result<crate::inventory::EdgeSource, Runti
     }
 }
 
-fn scope(fields: MapRef<'_>) -> Result<RelationScope, RuntimeCatalogError> {
+pub(super) fn scope(fields: MapRef<'_>) -> Result<RelationScope, RuntimeCatalogError> {
     choose(
         integer(fields, 6)?,
         &[
@@ -96,6 +97,7 @@ fn scope(fields: MapRef<'_>) -> Result<RelationScope, RuntimeCatalogError> {
             (1, RelationScope::Account),
             (2, RelationScope::HomeRegion),
             (3, RelationScope::ArnRegion),
+            (4, RelationScope::UrlRegion),
         ],
     )
 }

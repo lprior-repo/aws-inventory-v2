@@ -154,6 +154,7 @@ fn kinds(operations: &[&str]) -> TestResult<kind_map::KindMap> {
             relation: "IN_PARENT",
             scope: "account_region",
             guard: None,
+            json_doc: None,
         }],
         api_only: &[
             kind_map::ApiOnlyMapping {
