@@ -292,8 +292,8 @@ impl RawAggregateBudget {
         if self.depth >= MAX_NESTING {
             return Err(UnknownReason::NestingLimitExceeded);
         }
-        if let RawValueKind::Invalid(reason) = &value.kind {
-            return Err(reason.clone());
+        if let RawValueKind::Invalid(reason) = value.kind {
+            return Err(reason);
         }
         Ok(())
     }
@@ -1165,8 +1165,8 @@ fn inspect_raw_step<'a>(
     current: &'a RawValue,
     current_depth: usize,
 ) -> Result<(), UnknownReason> {
-    if let RawValueKind::Invalid(reason) = &current.kind {
-        return Err(reason.clone());
+    if let RawValueKind::Invalid(reason) = current.kind {
+        return Err(reason);
     }
     if decision::depth_exceeded(current_depth, MAX_NESTING) {
         return Err(UnknownReason::NestingLimitExceeded);
@@ -1191,7 +1191,7 @@ fn inspect_raw_step<'a>(
         }
         RawValueKind::UnsupportedExpression => Err(UnknownReason::UnsupportedExpression),
         RawValueKind::UnresolvedExpression(reason) | RawValueKind::Invalid(reason) => {
-            Err(reason.clone())
+            Err(*reason)
         }
     }
 }

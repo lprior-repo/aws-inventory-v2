@@ -793,7 +793,7 @@ fn normalize_properties<'a>(
     for (key, value) in properties {
         let inner_value = convert_value(decoded, value, encoding, 0, &mut budget)
             .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
-        raw.insert(key.clone(), inner_value);
+        raw.insert(key, inner_value);
     }
     normalize_declared_configuration_for_source(source, resource_type, raw)
         .map_err(DeclaredConfigPreviewError::Configuration)
@@ -971,7 +971,7 @@ fn convert_object(
             .ok_or(UnknownReason::ValueLimitExceeded)?;
         let resolved_value =
             convert_value(decoded, value, encoding, depth.saturating_add(1), budget)?;
-        object.insert(key.clone(), resolved_value);
+        object.insert(key, resolved_value);
     }
     Ok(RawValue::object(object))
 }
