@@ -708,6 +708,8 @@ pub enum ProjectionError {
     CurrencyMismatch,
     TamperedProjection,
     AmountTooLarge,
+    NonUsdCurrency,
+    NonMonthlyBillingPeriod,
     SubjectKeyMismatch,
     EvidencePeriodMismatch,
     EvidenceReferenceMismatch,
@@ -757,6 +759,8 @@ impl ProjectionError {
                 "savings projection amount or identity changed after validation"
             }
             Self::AmountTooLarge => "savings amount exceeds the report bound",
+            Self::NonUsdCurrency => "priced savings currency is not USD",
+            Self::NonMonthlyBillingPeriod => "priced savings billing period is not Monthly",
             Self::SubjectKeyMismatch => "finding subject key does not match the deployed resource",
             Self::EvidencePeriodMismatch => "finding period does not match the evidence period",
             Self::EvidenceReferenceMismatch => {
@@ -1060,6 +1064,22 @@ fn encode_assessment_outcomes<'a>(
         .map_err(AssessmentReportError::Report)
 }
 
+fn validate_priced_currency_and_period(
+    amount_scaled: Option<i128>,
+    currency: Currency,
+    billing_period: BillingPeriod,
+) -> Result<(), ProjectionError> {
+    if amount_scaled.is_some() {
+        if currency != Currency::USD {
+            return Err(ProjectionError::NonUsdCurrency);
+        }
+        if billing_period != BillingPeriod::Monthly {
+            return Err(ProjectionError::NonMonthlyBillingPeriod);
+        }
+    }
+    Ok(())
+}
+
 fn recommendation_input<'projection, 'data>(
     projection: &'projection SavingsProjection<'data>,
 ) -> Result<crate::report::csv::savings::SavingsRecommendationInput<'projection>, ProjectionError>
@@ -1086,6 +1106,11 @@ where
     }
     let requested_currency =
         Currency::parse(projection.currency).map_err(|_| ProjectionError::InvalidCurrency)?;
+    validate_priced_currency_and_period(
+        binding.amount_scaled,
+        requested_currency,
+        projection.billing_period,
+    )?;
     if requested_currency != binding.currency {
         return Err(ProjectionError::CurrencyMismatch);
     }
@@ -1101,6 +1126,38 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn priced_non_usd_currency_is_rejected() {
+        assert_eq!(
+            validate_priced_currency_and_period(Some(1), Currency::parse("EUR").unwrap(), BillingPeriod::Monthly),
+            Err(ProjectionError::NonUsdCurrency)
+        );
+    }
+
+    #[test]
+    fn priced_non_monthly_period_is_rejected() {
+        assert_eq!(
+            validate_priced_currency_and_period(Some(1), Currency::USD, BillingPeriod::Hourly),
+            Err(ProjectionError::NonMonthlyBillingPeriod)
+        );
+    }
+
+    #[test]
+    fn priced_currency_error_wins_over_period_error() {
+        assert_eq!(
+            validate_priced_currency_and_period(Some(1), Currency::parse("EUR").unwrap(), BillingPeriod::Hourly),
+            Err(ProjectionError::NonUsdCurrency)
+        );
+    }
+
+    #[test]
+    fn unpriced_row_with_non_usd_or_non_monthly_is_unchanged() {
+        assert_eq!(
+            validate_priced_currency_and_period(None, Currency::parse("EUR").unwrap(), BillingPeriod::Hourly),
+            Ok(())
+        );
+    }
 
     #[test]
     fn burstable_profile_preserves_the_exact_small_size() -> Result<(), &'static str> {
