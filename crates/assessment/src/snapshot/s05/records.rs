@@ -197,7 +197,7 @@ fn verify_record_bytes<'a>(
     let has_grants = match (bytes.first(), pinned) {
         (Some(0x82), false) => false,
         (Some(0x83), true) => true,
-        (Some(0x82), true) | (Some(0x83), false) | (Some(_), _) | (None, _) => return Err(CodecError::Resolution),
+        (Some(_), _) | (None, _) => return Err(CodecError::Resolution),
     };
     let mut encoded = Encoder::new(RecordsBytes(bytes));
     let emitted_count =
