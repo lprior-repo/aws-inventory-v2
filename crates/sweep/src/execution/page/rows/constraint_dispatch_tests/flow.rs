@@ -157,13 +157,15 @@ pub(super) async fn prepare(
         headers: http::HeaderMap::new(),
     };
     Ok(assembly::prepare(
-        &context,
-        lease,
-        plan,
+        assembly::PageSource {
+            context: &context,
+            lease,
+            plan,
+            request: &request,
+            ancestry: &ancestry,
+        },
         cursor::Cursor::decode(lease.token())?,
         response,
-        &request,
-        &ancestry,
     )
     .await?)
 }

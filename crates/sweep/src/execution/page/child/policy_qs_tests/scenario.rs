@@ -208,13 +208,15 @@ impl<'a, 'c> Scenario<'a, 'c> {
             max_pages: 10,
         };
         let parts = assembly::prepare(
-            &context,
-            &lease,
-            plan,
+            assembly::PageSource {
+                context: &context,
+                lease: &lease,
+                plan,
+                request: &inner_request,
+                ancestry: &ancestry,
+            },
             cursor::Cursor::decode(lease.token())?,
             response,
-            &inner_request,
-            &ancestry,
         )
         .await?;
         let done = parts.next.is_none();

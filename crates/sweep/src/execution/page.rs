@@ -560,13 +560,15 @@ async fn stage_response(
         .evidence
         .check_versions(&lease, plan, &response.record);
     let parts = match assembly::prepare(
-        &assembly,
-        &lease,
-        setup.plan,
+        assembly::PageSource {
+            context: &assembly,
+            lease: &lease,
+            plan: setup.plan,
+            request: &request,
+            ancestry: &setup.ancestry,
+        },
         setup.cursor,
         response,
-        &request,
-        &setup.ancestry,
     )
     .await
     {

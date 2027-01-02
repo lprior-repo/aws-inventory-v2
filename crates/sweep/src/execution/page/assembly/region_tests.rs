@@ -80,20 +80,22 @@ async fn prepare_page(
         max_pages: 10,
     };
     let parts = prepare(
-        &context,
-        &lease,
-        plan,
+        PageSource {
+            context: &context,
+            lease: &lease,
+            plan,
+            request: &PageRequest {
+                record: prepared.base,
+                region: region.clone(),
+            },
+            ancestry: &DiscoveryContext::empty(),
+        },
         cursor::Cursor::default(),
         call::DecodedResponse {
             record,
             headers: http::HeaderMap::new(),
             http_version: None,
         },
-        &PageRequest {
-            record: prepared.base,
-            region: region.clone(),
-        },
-        &DiscoveryContext::empty(),
     )
     .await?;
     Ok((parts, region))

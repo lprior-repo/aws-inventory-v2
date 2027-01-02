@@ -92,11 +92,13 @@ async fn verify_expiration_after_complete_misses(
     key: &ResourceKey,
 ) -> TestResult {
     complete_empty_listing(
-        store,
-        context,
-        list,
-        account,
-        home,
+        ListingFixture {
+            store,
+            context,
+            plan: list,
+            account,
+            home,
+        },
         "work-only-miss-one",
         ScopeOutcome::Complete,
     )
@@ -107,11 +109,13 @@ async fn verify_expiration_after_complete_misses(
             .is_some()
     );
     complete_empty_listing(
-        store,
-        context,
-        list,
-        account,
-        home,
+        ListingFixture {
+            store,
+            context,
+            plan: list,
+            account,
+            home,
+        },
         "work-only-incomplete",
         ScopeOutcome::Partial,
     )
@@ -122,11 +126,13 @@ async fn verify_expiration_after_complete_misses(
             .is_some()
     );
     complete_empty_listing(
-        store,
-        context,
-        list,
-        account,
-        home,
+        ListingFixture {
+            store,
+            context,
+            plan: list,
+            account,
+            home,
+        },
         "work-only-miss-two",
         ScopeOutcome::Complete,
     )
@@ -155,13 +161,15 @@ async fn run_work_only_listing(
         region: home.clone(),
     };
     let parts = assembly::prepare(
-        context,
-        &lease,
-        plan,
+        assembly::PageSource {
+            context,
+            lease: &lease,
+            plan,
+            request: &request,
+            ancestry: &DiscoveryContext::empty(),
+        },
         cursor::Cursor::default(),
         response(roles_record()?)?,
-        &request,
-        &DiscoveryContext::empty(),
     )
     .await?;
     store
@@ -197,13 +205,15 @@ async fn describe_role<S: InventoryStore>(
     };
     let ancestry = preparation::ancestry(lease.context(), lease.scope().context())?;
     let parts = assembly::prepare(
-        context,
-        &lease,
-        plan,
+        assembly::PageSource {
+            context,
+            lease: &lease,
+            plan,
+            request: &request,
+            ancestry: &ancestry,
+        },
         cursor::Cursor::default(),
         response(role_record()?)?,
-        &request,
-        &ancestry,
     )
     .await?;
     store
@@ -212,15 +222,26 @@ async fn describe_role<S: InventoryStore>(
     Ok(())
 }
 
+struct ListingFixture<'a, 'catalog> {
+    store: &'a PgStore,
+    context: &'a Context<'a, 'catalog>,
+    plan: &'a CallablePlan<'catalog>,
+    account: &'a AccountId,
+    home: &'a RegionId,
+}
+
 async fn complete_empty_listing(
-    store: &PgStore,
-    context: &Context<'_, '_>,
-    plan: &CallablePlan<'_>,
-    account: &AccountId,
-    home: &RegionId,
+    fixture: ListingFixture<'_, '_>,
     sweep_name: &str,
     outcome: ScopeOutcome,
 ) -> TestResult {
+    let ListingFixture {
+        store,
+        context,
+        plan,
+        account,
+        home,
+    } = fixture;
     let sweep = SweepId::new(sweep_name.to_owned())?;
     let work = list_role(&sweep, plan, account)?;
     crate::test_store::seed_planned(store, std::slice::from_ref(&work)).await?;
@@ -236,13 +257,15 @@ async fn complete_empty_listing(
         region: home.clone(),
     };
     let parts = assembly::prepare(
-        context,
-        &lease,
-        plan,
+        assembly::PageSource {
+            context,
+            lease: &lease,
+            plan,
+            request: &request,
+            ancestry: &DiscoveryContext::empty(),
+        },
         cursor::Cursor::default(),
         response(roles_record_empty()?)?,
-        &request,
-        &DiscoveryContext::empty(),
     )
     .await?;
     store

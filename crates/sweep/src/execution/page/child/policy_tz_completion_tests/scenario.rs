@@ -201,25 +201,27 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         };
         let ancestry = preparation::ancestry(lease.context(), lease.scope().context())?;
         let parts = assembly::prepare(
-            &context,
-            &lease,
-            plan,
+            assembly::PageSource {
+                context: &context,
+                lease: &lease,
+                plan,
+                request: &PageRequest {
+                    record: request.clone(),
+                    region: routing::request_region(
+                        plan,
+                        lease.scope().region(),
+                        &self.home,
+                        lease.scope().branch(),
+                    )?,
+                },
+                ancestry: &ancestry,
+            },
             cursor::Cursor::decode(lease.token())?,
             crate::call::DecodedResponse {
                 http_version: None,
                 record: response,
                 headers: http::HeaderMap::new(),
             },
-            &PageRequest {
-                record: request.clone(),
-                region: routing::request_region(
-                    plan,
-                    lease.scope().region(),
-                    &self.home,
-                    lease.scope().branch(),
-                )?,
-            },
-            &ancestry,
         )
         .await?;
         self.commit_parts(lease, parts).await

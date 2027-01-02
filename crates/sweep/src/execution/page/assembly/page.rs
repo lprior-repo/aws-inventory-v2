@@ -1,8 +1,9 @@
 use super::{
     CallablePlan, Context, DiscoveryContext, Emission, MAX_PAGE_ROWS, PageParts, PageRequest,
-    PlanPurpose, SweepError, WorkLease, YieldBudget, append, call, checkpoint, child, cursor,
-    record, resource_emissions, selection, tag_endpoint, yield_after_rows,
+    PageSource, PlanPurpose, SweepError, WorkLease, YieldBudget, append, call, checkpoint, child,
+    cursor, record, resource_emissions, selection, tag_endpoint, yield_after_rows,
 };
+use super::chunk::PartsState;
 use inventory_core::{catalog::runtime::ExecutionBranch, record::RecordView};
 
 pub(super) struct Page<'a, 'catalog> {
@@ -18,26 +19,19 @@ pub(super) struct Page<'a, 'catalog> {
 }
 
 impl<'a, 'catalog> Page<'a, 'catalog> {
-    pub(super) fn new(
-        context: &'a Context<'a, 'catalog>,
-        lease: &'a WorkLease,
-        plan: &'a CallablePlan<'catalog>,
-        response: call::DecodedResponse,
-        request: &'a PageRequest,
-        ancestry: &'a DiscoveryContext,
-    ) -> Result<Self, SweepError> {
-        let branch = super::super::super::routing::execution_branch(plan, lease.scope().branch())?;
-        let emission = plan.effective_emission(branch);
+    pub(super) fn new(source: PageSource<'a, 'catalog>, response: call::DecodedResponse) -> Result<Self, SweepError> {
+        let branch = super::super::super::routing::execution_branch(source.plan, source.lease.scope().branch())?;
+        let emission = source.plan.effective_emission(branch);
         Ok(Self {
-            context,
-            lease,
-            plan,
-            request,
+            context: source.context,
+            lease: source.lease,
+            plan: source.plan,
+            request: source.request,
             response,
-            ancestry,
+            ancestry: source.ancestry,
             branch,
             emission,
-            bulk_lambda: crate::execution::lambda::is_bulk(plan, &request.record)?,
+            bulk_lambda: crate::execution::lambda::is_bulk(source.plan, &source.request.record)?,
         })
     }
 
@@ -118,9 +112,11 @@ impl<'a, 'catalog> Page<'a, 'catalog> {
             let next = self.parts(
                 &child_context,
                 chunk,
-                &mut collected.budget,
-                &mut context_projection,
-                cache_context_projection,
+                PartsState {
+                    budget: &mut collected.budget,
+                    projection: &mut context_projection,
+                    cache_projection: cache_context_projection,
+                },
             )?;
             append(&mut collected.parts, next, &mut collected.tag_pairs)?;
             yield_after_rows(&mut collected.yield_budget, processed_rows).await;

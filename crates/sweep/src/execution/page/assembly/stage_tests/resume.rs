@@ -62,7 +62,15 @@ async fn given_native_proton_stages_when_rooted_projected_and_reopened_per_page_
             "duplicate or cross-stage work admitted"
         );
         let body = native_page(plan, &lease, &request.record)?;
-        apply_page(&store, &context, plan, lease, request, body).await?;
+        apply_page(ApplyPage {
+            store: &store,
+            context: &context,
+            plan,
+            lease,
+            request,
+            response: body,
+        })
+        .await?;
     }
     assert_eq!(seen.len(), 14);
     let summary = store.sweep_summary(&sweep).await?;
