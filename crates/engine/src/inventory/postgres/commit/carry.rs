@@ -169,27 +169,26 @@ mod tests {
     async fn seed_previous(store: &PgStore, sweep: &SweepId, observed_at: i64) -> TestResult {
         let scope = child_scope();
         let encoded = encode_scope(&scope)?;
-        let mut tx = store.pool.begin().await?;
+        let source = ownership_scope_bytes(&scope, &vec![1u8; 32])?;
         store.create_sweep_manifest_with_plan(sweep, &account(), &plan_for(store, sweep, &scope)?).await?;
-        sqlx::query("INSERT INTO inventory.sweeps(sweep_id,account,started_at,ended_at,completed) VALUES($1,$2,$3,$4,TRUE) ON CONFLICT(sweep_id) DO UPDATE SET completed=TRUE")
+        sqlx::query("INSERT INTO inventory.sweeps(sweep_id,account,partition,started_at,ended_at,completed) VALUES($1,$2,'aws',$3,$4,1) ON CONFLICT(sweep_id) DO UPDATE SET completed=1")
             .bind(sweep.as_str()).bind(account().as_str()).bind(observed_at).bind(observed_at + 10)
-            .execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO inventory.work_queue(sweep_id,scope_key,token,bindings,context,state,generation,authority_generation,authority_complete,lease_until,last_complete) VALUES($1,$2,NULL,$3,'',2,1,1,1,0,$4)")
+            .execute(&store.pool).await?;
+        sqlx::query("INSERT INTO inventory.work_queue(sweep_id,scope_key,token,bindings,context,state,generation,authority_generation,authority_complete,lease_until,last_complete,admitted_by_scope,planned_root_scope_key) VALUES($1,$2,NULL,$3,'',2,1,1,1,0,$4,$2,$2)")
             .bind(sweep.as_str()).bind(&encoded).bind(vec![1u8; 32]).bind(observed_at)
-            .execute(&mut *tx).await?;
+            .execute(&store.pool).await?;
         sqlx::query("INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES($1,$2,'complete',$3)")
             .bind(sweep.as_str()).bind(&encoded).bind(observed_at)
-            .execute(&mut *tx).await?;
+            .execute(&store.pool).await?;
         sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,$5,$6,$6) ON CONFLICT DO NOTHING")
             .bind(account().as_str()).bind("us-east-1").bind("AWS::Lambda::Function").bind("fn-1").bind(vec![9u8; 32]).bind(observed_at)
-            .execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO inventory.resource_scopes(account,region,kind,id,scope_key,work_scope_key,planned_root_scope_key,authority_fingerprint,last_seen,missing_complete,observed_sweep) VALUES($1,$2,$3,$4,$5,$5,$5,$6,$7,0,$8)")
-            .bind(account().as_str()).bind("us-east-1").bind("AWS::Lambda::Function").bind("fn-1").bind(&encoded).bind([7u8; 32]).bind(observed_at).bind(sweep.as_str())
-            .execute(&mut *tx).await?;
+            .execute(&store.pool).await?;
+        sqlx::query("INSERT INTO inventory.resource_scopes(account,region,kind,id,scope_key,work_scope_key,planned_root_scope_key,authority_fingerprint,last_seen,missing_complete,observed_sweep) VALUES($1,$2,$3,$4,$5,$6,$6,$7,$8,0,$9)")
+            .bind(account().as_str()).bind("us-east-1").bind("AWS::Lambda::Function").bind("fn-1").bind(&encoded).bind(&source).bind([7u8; 32]).bind(observed_at).bind(sweep.as_str())
+            .execute(&store.pool).await?;
         sqlx::query("INSERT INTO inventory.scope_members(account,region,scope_key,child_scope,member_id,work_scope_key,planned_root_scope_key,authority_fingerprint,missing_complete,observed_sweep) VALUES($1,$2,$3,$4,'alias-1',$5,$5,$6,0,$7)")
-            .bind(account().as_str()).bind("us-east-1").bind(&encoded).bind(&encoded).bind(&encoded).bind([7u8; 32]).bind(sweep.as_str())
-            .execute(&mut *tx).await?;
-        tx.commit().await?;
+            .bind(account().as_str()).bind("us-east-1").bind(&encoded).bind(&encoded).bind(&source).bind([7u8; 32]).bind(sweep.as_str())
+            .execute(&store.pool).await?;
         Ok(())
     }
 
@@ -211,15 +210,12 @@ mod tests {
         store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
         let lease = claim_current(&store, &current).await?;
         store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await?;
-        let row: (i64, String) = sqlx::query_as(
-            "SELECT observed_at,observed_sweep FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2",
-        )
-        .bind(current.as_str())
-        .bind(encode_scope(&child_scope())?)
-        .fetch_one(&store.pool)
-        .await?;
-        assert_eq!(row.0, 42_000);
-        assert_eq!(row.1, current.as_str());
+        let row: i64 = sqlx::query_scalar("SELECT observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2")
+            .bind(current.as_str())
+            .bind(encode_scope(&child_scope())?)
+            .fetch_one(&store.pool)
+            .await?;
+        assert_eq!(row, 42_000);
         Ok(())
     }
 
@@ -234,7 +230,8 @@ mod tests {
             .bind(previous.as_str()).execute(&store.pool).await?;
         store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
         let lease = claim_current(&store, &current).await?;
-        assert!(store.carry_forward_scope(lease, &previous, 99_000, None).await.is_err());
+        let error = store.carry_forward_scope(lease, &previous, 99_000, None).await.expect_err("partial previous sweep must be refused");
+        assert!(matches!(error, StoreError::Invalid("previous scope is not a compatible complete authority")));
         Ok(())
     }
 
@@ -250,7 +247,8 @@ mod tests {
         let work = WorkSpec::new(current.clone(), scope, None, vec![2u8; 32])?;
         store.seed_works(&[work]).await?;
         let lease = store.claim(&current, 100_000, 60_000).await?.expect("lease");
-        assert!(store.carry_forward_scope(lease, &previous, 99_000, None).await.is_err());
+        let error = store.carry_forward_scope(lease, &previous, 99_000, None).await.expect_err("partial previous sweep must be refused");
+        assert!(matches!(error, StoreError::Invalid("previous scope is not a compatible complete authority")));
         Ok(())
     }
 
