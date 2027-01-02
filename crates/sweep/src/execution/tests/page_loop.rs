@@ -424,3 +424,39 @@ async fn given_two_page_slots_when_a_successor_is_staged_then_staging_overlaps_c
     assert_eq!(slots.available_permits(), 2);
     fixture.finish().await
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_zero_versions_first_page_no_next_then_alias_is_skipped() -> TestResult {
+    let fixture = Fixture::new("page-loop-zero-versions").await?;
+    let pager = Pager::new(&fixture, 1, None);
+    let lease = pager.fixture.seed().await?;
+    let evidence = crate::execution::evidence::Evidence::test_machines();
+    let stage = pager.stage(lease.clone(), true);
+    let pending = evidence.pending(&lease, &stage);
+    assert!(pending.is_some());
+    let signal = pending.unwrap();
+    let mut rx = signal.subscribe();
+    let mut context = crate::execution::test_transport::Resources::new("us-east-1").await?;
+    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
+    let context = context.runtime(&catalog, &fixture.store, &crate::control::Progress::new(None))?;
+    crate::execution::page::commit_stage(&context, stage, lease).await?;
+    assert_eq!(rx.wait_for(Option::is_some).await.unwrap(), Ok(Some(true)));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_failed_versions_listing_then_alias_signal_is_false() -> TestResult {
+    let fixture = Fixture::new("page-loop-failed-versions").await?;
+    let pager = Pager::new(&fixture, 1, Some(1));
+    let lease = pager.fixture.seed().await?;
+    let evidence = crate::execution::evidence::Evidence::test_machines();
+    let stage = pager.stage(lease.clone(), true);
+    let pending = evidence.pending(&lease, &stage);
+    assert!(pending.is_none());
+    let signal = evidence.signal(lease.scope()).unwrap();
+    let mut rx = signal.subscribe();
+    assert_eq!(rx.wait_for(Option::is_some).await.unwrap(), Ok(Some(false)));
+    Ok(())
+}

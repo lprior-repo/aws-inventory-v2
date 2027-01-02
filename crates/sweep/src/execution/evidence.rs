@@ -51,6 +51,14 @@ impl Evidence {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn test_machines() -> Self {
+        Self {
+            machines: Some(Mutex::default()),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn full(catalog: &RuntimeCatalog<'_>, selectors: &[String], uncapped: bool) -> Self {
         Self {
             rules: false,
