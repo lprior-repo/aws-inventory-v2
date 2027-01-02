@@ -81,7 +81,6 @@ pub(crate) enum Rule {
     },
     OrganizationAccount,
     LambdaAlias,
-    LambdaVersion,
     LambdaChild,
     EngineGroup {
         engine: Engine,

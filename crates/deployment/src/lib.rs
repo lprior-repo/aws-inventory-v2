@@ -164,8 +164,7 @@ fn decide(
             Some(_) => present,
         },
         Rule::OrganizationAccount => organization_account(root, catalog, stored)?,
-        Rule::LambdaAlias => evidence::lambda_function_alias(root, stored, catalog, scope)?,
-        Rule::LambdaVersion => evidence::lambda_version(root, stored, catalog, scope)?,
+        Rule::LambdaAlias => lambda_alias(root, catalog, stored, evidence)?,
         Rule::LambdaChild => match evidence.lambda_parent(*stored) {
             Some(deployment) => deployment,
             None => Deployment::Unclassified,
@@ -258,23 +257,6 @@ fn lambda_function_parts<'a>(
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
     let qualifier = parts.next();
     (parts.next().is_none() && valid).then_some((function, qualifier))
-}
-
-fn lambda_version_arn<'a>(
-    root: MapRef<'a>,
-    stored: &Stored<'_>,
-    catalog: Catalog<'_>,
-    name: &str,
-    version: &str,
-) -> Result<bool, ClassifyError> {
-    let Some(arn) = text(root, &["FunctionArn"], catalog)? else {
-        return Ok(true);
-    };
-    let Some((function, qualifier)) = lambda_function_parts(arn, stored.account, stored.region)
-    else {
-        return Ok(false);
-    };
-    Ok(function == name && qualifier == Some(version) && stored.id == arn)
 }
 
 fn lambda_alias(

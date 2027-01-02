@@ -594,48 +594,6 @@ pub fn needs_evidence(kind: &str) -> bool {
     )
 }
 
-pub(super) fn lambda_version(
-    root: MapRef<'_>,
-    stored: &Stored<'_>,
-    catalog: &Catalog<'_>,
-    scope: &Scope,
-) -> Result<Deployment, ClassifyError> {
-    let version = match text(root, &["Version"], catalog)? {
-        Some("$LATEST") => return Ok(Deployment::Excluded),
-        Some(version) if !version.is_empty() => version,
-        _ => return Ok(Deployment::Unclassified),
-    };
-    let Some(name) = text(root, &["FunctionName"], catalog)?.filter(|name| !name.is_empty()) else {
-        return Ok(Deployment::Unclassified);
-    };
-    if !super::lambda_version_arn(root, stored, catalog, name, version)? {
-        return Ok(Deployment::Unclassified);
-    }
-    let key = format!("{}\u{0}{}\u{0}{name}", stored.account, stored.region);
-    Ok(match scope.functions.contains_key(&key) {
-        true => Deployment::Deployed,
-        false => Deployment::Unclassified,
-    })
-}
-
-pub(super) fn lambda_function_alias(
-    root: MapRef<'_>,
-    stored: &Stored<'_>,
-    catalog: &Catalog<'_>,
-    scope: &Scope,
-) -> Result<Deployment, ClassifyError> {
-    let Some(arn) = super::lambda_alias_function_arn(root, stored, catalog)? else {
-        return Ok(Deployment::Unclassified);
-    };
-    let Some(key) = lambda_parent_key(arn, stored.account, stored.region) else {
-        return Ok(Deployment::Unclassified);
-    };
-    Ok(match scope.functions.contains_key(&key) {
-        true => Deployment::Deployed,
-        false => Deployment::Unclassified,
-    })
-}
-
 pub(super) fn role_policy(
     root: MapRef<'_>,
     id: &str,
