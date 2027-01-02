@@ -163,35 +163,9 @@ pub async fn repeat_scan_stage<S: InventoryStore>(
 mod tests {
     use super::*;
     use crate::change_history::decision::{ChangeWindow, evaluate_history};
-    use crate::change_history::events::{ChangeEvent, EventName, ParentRef};
+    use crate::change_history::events::{ChangeEvent, EventName, HistoryError, ParentRef};
     use inventory_core::inventory::{AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId};
     use inventory_engine::inventory::{CompletedSweep, SweepId};
-
-    fn scope(service: &str, operation: &str, parent: ResourceKey) -> ScopeKey {
-        ScopeKey::new(AccountId::parse("123456789012").unwrap(), Region::parse("us-east-1").unwrap(), ServiceId::parse(service).unwrap(), OperationId::parse(operation).unwrap(), Some(parent)).unwrap()
-    }
-    fn parent_key(id: &str) -> ResourceKey {
-        ResourceKey { account: AccountId::parse("123456789012").unwrap(), region: Region::parse("us-east-1").unwrap(), kind: Kind::parse("AWS::Lambda::Function").unwrap(), id: ResourceId::parse(id).unwrap() }
-    }
-    fn previous() -> PreviousComplete {
-        PreviousComplete::from_snapshot(CompletedSweep { sweep_id: SweepId::new("prev".to_owned()).unwrap(), started_at_ms: 1_000, authority_fingerprint: [7; 32], observations: vec![(scope("lambda", "ListAliases", parent_key("fn-1")), 1_000)] })
-    }
-    #[test]
-    fn history_records_to_carry_or_full_read() {
-        let prev = previous();
-        let window = ChangeWindow { since_ms: prev.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
-        let changed = evaluate_history(window, vec![ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_500 }], &ChildFamily::Lambda.known_event_names());
-        assert!(needs_full_read(&prev, &changed, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
-        let empty = evaluate_history(window, vec![], &ChildFamily::Lambda.known_event_names());
-        assert!(!needs_full_read(&prev, &empty, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
-    }
-}
-
-#[cfg(test)]
-mod needs_full_read_tests {
-    use super::*;
-    use crate::change_history::decision::{ChangeWindow, evaluate_history};
-    use crate::change_history::events::{ChangeEvent, EventName, HistoryError, ParentRef};
 
     fn scope(service: &str, operation: &str, parent: ResourceKey) -> ScopeKey {
         ScopeKey::new(AccountId::parse("123456789012").unwrap(), Region::parse("us-east-1").unwrap(), ServiceId::parse(service).unwrap(), OperationId::parse(operation).unwrap(), Some(parent)).unwrap()
@@ -204,6 +178,15 @@ mod needs_full_read_tests {
     }
     fn previous() -> PreviousComplete {
         PreviousComplete::from_snapshot(CompletedSweep { sweep_id: SweepId::new("prev".to_owned()).unwrap(), started_at_ms: 1_000, authority_fingerprint: [7; 32], observations: vec![(scope("lambda", "ListAliases", parent_key("fn-1")), 1_000)] })
+    }
+    #[test]
+    fn history_records_to_carry_or_full_read() {
+        let prev = previous();
+        let window = ChangeWindow { since_ms: prev.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
+        let changed = evaluate_history(window, vec![ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_500 }], &ChildFamily::Lambda.known_event_names());
+        assert!(needs_full_read(&prev, &changed, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
+        let empty = evaluate_history(window, vec![], &ChildFamily::Lambda.known_event_names());
+        assert!(!needs_full_read(&prev, &empty, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
     }
     #[test]
     fn parentless_scope_needs_full_read() {
