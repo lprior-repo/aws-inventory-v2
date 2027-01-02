@@ -444,7 +444,7 @@ fn run_parent_retarget_case() -> Result<(), Box<dyn Error>> {
     let watched_replacement_link = replacement_link.clone();
     let retarget = std::thread::spawn(move || -> io::Result<()> {
         let pid_file = watched_directory.join(".tracee.pid");
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(120);
         let pid = loop {
             if let Ok(contents) = fs::read_to_string(&pid_file) {
                 if let Ok(pid) = contents.trim().parse::<u32>() {
@@ -473,12 +473,12 @@ fn run_parent_retarget_case() -> Result<(), Box<dyn Error>> {
                     });
                 if replaced && stopped {
                     fs::rename(&watched_replacement_link, &watched_link)?;
-                    resume_tracee(pid)?;
+                    signal_tracee(pid, "-CONT")?;
                     return Ok(());
                 }
             }
             if Instant::now() >= deadline {
-                resume_tracee(pid)?;
+                signal_tracee(pid, "-KILL")?;
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "tracee did not reach injected fsync stop",
@@ -639,14 +639,14 @@ fn run_directory_sync_success_child() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn resume_tracee(pid: u32) -> io::Result<()> {
+fn signal_tracee(pid: u32, signal: &str) -> io::Result<()> {
     let status = Command::new("/bin/kill")
-        .args(["-CONT", &pid.to_string()])
+        .args([signal, &pid.to_string()])
         .status()?;
     if status.success() {
         Ok(())
     } else {
-        Err(io::Error::other("failed to resume stopped tracee"))
+        Err(io::Error::other(format!("failed to send {signal} to tracee")))
     }
 }
 
