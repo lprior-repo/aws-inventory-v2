@@ -95,7 +95,7 @@ impl<'a> Pager<'a> {
                 commit, keep, rows, ..
             } => (commit, keep, rows),
             page::PageStage::Failure { error, .. } => return Err(error),
-            page::PageStage::Finalize { .. } => {
+            page::PageStage::Finalize { .. } | page::PageStage::FinalizeAt { .. } => {
                 return Err(SweepError::Operation("unexpected finalize stage"));
             }
         };

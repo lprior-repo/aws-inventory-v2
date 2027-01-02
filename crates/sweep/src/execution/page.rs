@@ -21,7 +21,7 @@ use inventory_core::{
 };
 use inventory_engine::inventory::{InventoryStore, PageCommit, StoreError, WorkLease, WorkSpec};
 use inventory_sdk_runtime::dispatch;
-use settlement::{finalize, finish_error, summary};
+use settlement::{finalize, finalize_at, finish_error, summary};
 
 use super::{RuntimeContext, discovery, now_ms};
 use crate::{CredentialSource, ScopeOutcomes, SweepError, SweepSummary, call};
@@ -127,6 +127,9 @@ async fn stage_lease(
     };
     let plan = setup.plan;
     if let Some(stage) = excluded_stage(context, &lease, plan, &setup.cursor) {
+        return stage;
+    }
+    if let Some(stage) = crate::repeat_scan::stage::repeat_scan_stage(context, &lease, plan).await {
         return stage;
     }
     if let Some(stage) = derived_empty_stage(context, &lease, plan).await {
@@ -485,7 +488,7 @@ struct PageParts {
     rows: u64,
     skipped_child_requests: u64,
 }
-pub(super) enum PageStage {
+pub(crate) enum PageStage {
     Commit {
         commit: Box<PageCommit>,
         keep: bool,
@@ -496,6 +499,11 @@ pub(super) enum PageStage {
     Finalize {
         outcome: StoredOutcome,
         detail: Option<&'static str>,
+    },
+    FinalizeAt {
+        outcome: StoredOutcome,
+        detail: Option<&'static str>,
+        observed_at_ms: i64,
     },
     Failure {
         error: SweepError,
@@ -512,7 +520,10 @@ impl PageStage {
                 .next_token
                 .as_ref()
                 .map(|token| lease.provisional_continuation(token.clone())),
-            Self::Commit { .. } | Self::Finalize { .. } | Self::Failure { .. } => None,
+            Self::Commit { .. }
+            | Self::Finalize { .. }
+            | Self::FinalizeAt { .. }
+            | Self::Failure { .. } => None,
         }
     }
 }
@@ -684,6 +695,14 @@ pub(super) async fn commit_stage(
         PageStage::Finalize { outcome, detail } => settled(
             context.bootstrap.metrics,
             finalize(context.store, lease, outcome, detail).await,
+        ),
+        PageStage::FinalizeAt {
+            outcome,
+            detail,
+            observed_at_ms,
+        } => settled(
+            context.bootstrap.metrics,
+            finalize_at(context.store, lease, outcome, detail, observed_at_ms).await,
         ),
         PageStage::Failure {
             error: SweepError::Api(inventory_engine::limiter::ApiError::BucketSaturated),

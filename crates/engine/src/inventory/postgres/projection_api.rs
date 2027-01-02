@@ -5,7 +5,7 @@ use super::{
 use crate::inventory::{
     ChangeStats, CommitResult, InventoryStore, PageCommit, PendingProjection, ProjectionAck,
     ProjectionIdentity, ProjectionState, ProjectionStore, SchemaRegistry, StoreError, SweepId,
-    SweepPlan, SweepSummary, WorkLease, WorkSpec,
+    SweepPlan, SweepSummary, WorkLease, WorkSpec, decode_scope_key,
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
@@ -156,6 +156,31 @@ impl InventoryStore for PgStore {
     }
     async fn sweep_summary(&self, sweep: &SweepId) -> Result<SweepSummary, StoreError> {
         PgStore::sweep_summary(self, sweep).await
+    }
+    async fn previous_complete_observations(
+        &self,
+        account: &AccountId,
+    ) -> Result<Vec<(inventory_core::inventory::ScopeKey, i64)>, StoreError> {
+        let last: Option<(String,)> = sqlx::query_as(
+            "SELECT sweep_id FROM inventory.sweeps WHERE account=$1 AND completed=1 ORDER BY ended_at DESC,sweep_id DESC LIMIT 1",
+        )
+        .bind(account.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((sweep_id,)) = last else {
+            return Ok(Vec::new());
+        };
+        let rows: Vec<(Vec<u8>, i64)> = sqlx::query_as(
+            "SELECT scope_key,observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1",
+        )
+        .bind(&sweep_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(bytes, observed_at)| {
+                decode_scope_key(&bytes).map(|scope| (scope, observed_at))
+            })
+            .collect()
     }
     fn registry(&self) -> &SchemaRegistry {
         &self.registry

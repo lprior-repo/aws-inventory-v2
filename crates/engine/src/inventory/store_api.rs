@@ -146,6 +146,13 @@ pub trait InventoryStore: Send + Sync {
         &self,
         sweep: &SweepId,
     ) -> impl Future<Output = Result<SweepSummary, StoreError>> + Send;
+    fn previous_complete_observations(
+        &self,
+        _account: &AccountId,
+    ) -> impl Future<Output = Result<Vec<(inventory_core::inventory::ScopeKey, i64)>, StoreError>> + Send
+    {
+        async { Ok(Vec::new()) }
+    }
     fn registry(&self) -> &SchemaRegistry;
 }
 

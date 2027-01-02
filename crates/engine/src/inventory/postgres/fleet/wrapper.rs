@@ -199,6 +199,13 @@ impl InventoryStore for PgFleetStore<'_> {
         self.store.sweep_summary(sweep).await
     }
 
+    async fn previous_complete_observations(
+        &self,
+        account: &AccountId,
+    ) -> Result<Vec<(inventory_core::inventory::ScopeKey, i64)>, StoreError> {
+        self.store.previous_complete_observations(account).await
+    }
+
     fn registry(&self) -> &SchemaRegistry {
         self.store.registry()
     }

@@ -29,6 +29,7 @@ mod bucket;
 pub use attempts::AttemptedOperations;
 pub use bucket::{cold_quota_group, throttle_spacing};
 mod call;
+pub(crate) mod change_history;
 mod cold_start;
 #[cfg(test)]
 #[path = "tests/completion.rs"]
@@ -43,7 +44,7 @@ mod credentials;
 #[path = "../../catalog-tool/tests/support/declared.rs"]
 pub mod declared_fixture;
 mod error_detail;
-mod execution;
+pub(crate) mod execution;
 mod input;
 mod lookup;
 mod metrics;
@@ -52,6 +53,7 @@ mod pinned_model;
 mod probe;
 mod record;
 mod regional_emulators;
+pub(crate) mod repeat_scan;
 mod resource_projection;
 mod row_policy;
 #[cfg(test)]

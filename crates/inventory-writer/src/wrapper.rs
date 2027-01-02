@@ -175,6 +175,14 @@ impl InventoryStore for BufferedFleetStore<'_> {
         self.inner.sweep_summary(sweep).await
     }
 
+    async fn previous_complete_observations(
+        &self,
+        account: &AccountId,
+    ) -> Result<Vec<(inventory_core::inventory::ScopeKey, i64)>, StoreError> {
+        self.writer.flush_account(&self.account_barrier).await?;
+        self.inner.previous_complete_observations(account).await
+    }
+
     fn registry(&self) -> &SchemaRegistry {
         self.inner.registry()
     }
