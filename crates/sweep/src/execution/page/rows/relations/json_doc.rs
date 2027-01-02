@@ -25,6 +25,10 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
             if seen.insert((target_kind.clone(), value.clone())) {
                 let mut plan = relation.clone();
                 plan.scope = scope;
+                plan.target_kind = target_kind.clone();
+                plan.target_kinds = Box::new([target_kind.clone()]);
+                plan.target_path = target_path.clone();
+                plan.relation = rel.clone();
                 plan.json_doc = Some(JsonDocPlan { kind: doc.kind, target_kind, target_path, relation: rel, scope });
                 self.push(&plan, &value, output, limit)?;
             }
