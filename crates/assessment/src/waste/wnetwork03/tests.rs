@@ -1,4 +1,4 @@
-use crate::evidence::fact::Eligibility;
+use crate::evidence::fact::{AmountBasis, Eligibility};
 use crate::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
     SectionInput, SectionStatus, ViewBuilder,
@@ -795,17 +795,69 @@ fn savings_csv_eur_rate_keeps_the_finding_without_an_amount() -> Result<(), Repo
     Ok(())
 }
 
+fn amount_coverage(csv: &str) -> Vec<(&str, &str)> {
+    let mut rows: Vec<_> = csv
+        .lines()
+        .skip(1)
+        .map(|line| {
+            let fields: Vec<_> = line.split(',').collect();
+            assert_eq!(fields.len(), 5);
+            assert_eq!(fields[2], "USD");
+            assert_eq!(fields[3], "monthly");
+            (fields[1], fields[4])
+        })
+        .collect();
+    rows.sort_unstable();
+    rows
+}
+
 #[test]
-fn savings_csv_zero_rate_keeps_both_findings() -> Result<(), ReportError> {
+fn savings_csv_preserves_known_zero_and_positive_beside_unknowns() -> Result<(), ReportError> {
     let policy = PolicyId::EmptyTransitGateway;
     let mut consumer = ReportConsumer::new();
     let zero = report_request_with_rate(policy, resource_for(policy, "tgw-zero"), 0);
     let priced = report_request(policy, resource_for(policy, "tgw-priced"));
-    consumer.apply(&[zero, priced])?;
-    assert!(matches!(
-        consumer.savings_csv(&priced_policy()),
-        Err(ReportError::NonPositiveAmount)
-    ));
+    let tiny = report_request_with_rate(policy, resource_for(policy, "tgw-tiny"), 1);
+    let eur = report_request_with_currency(policy, resource_for(policy, "tgw-eur"), *b"EUR");
+    let resource = resource_for(policy, "tgw-missing");
+    let (observation, _) = report_evidence(policy, &resource);
+    let missing = ReportRequest::new(Request::new(observation, None), resource)?;
+    consumer.apply(&[zero, priced, tiny, eur, missing])?;
+
+    let findings = consumer.finding_records()?;
+    assert_eq!(findings.len(), 5);
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|finding| finding.envelope().amount_basis() == AmountBasis::KnownZero)
+            .count(),
+        1
+    );
+    assert_eq!(
+        findings
+            .iter()
+            .filter(|finding| matches!(
+                finding.envelope().amount_basis(),
+                AmountBasis::Gross {
+                    usd_micros: 3_650_000_000
+                }
+            ))
+            .count(),
+        1
+    );
+    let csv = consumer.savings_csv(&priced_policy())?;
+    assert_eq!(
+        amount_coverage(&csv),
+        [
+            ("", "known"),
+            ("", "unknown"),
+            ("", "unknown"),
+            ("", "unknown"),
+            ("3650", "known"),
+        ]
+    );
+    let withheld = consumer.savings_csv(&RedactionPolicy::new(&[], &[], &[]))?;
+    assert_eq!(amount_coverage(&withheld), [("", "unknown"); 5]);
     Ok(())
 }
 
