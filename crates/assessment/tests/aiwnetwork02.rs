@@ -16,7 +16,7 @@
 use inventory_assessment::waste::wnetwork02::{
     Assessment, AssessmentInput, AwsSource, BatchError, CheckId, CleanupBlock, Currency,
     DependencyScope, Evaluation, Interval, MetricEvidence, MetricName, MetricNamespace,
-    MetricSample, NetworkKind, NoMatchReason, Observation, PriceComponent, PriceComponentId,
+    MetricSample, Match, NetworkKind, NoMatchReason, Observation, PriceComponent, PriceComponentId,
     PriceDecision, PriceProvenance, PriceSource, Protection, Retention, Statistic, Subject, Unit,
     UnknownReason, UnpricedReason, assess, assess_batch, evaluate, policy,
 };
