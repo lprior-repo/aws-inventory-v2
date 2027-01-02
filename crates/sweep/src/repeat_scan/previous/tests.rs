@@ -224,6 +224,18 @@ fn incomplete_previous_is_not_complete() {
     assert!(prev.is_complete());
 }
 
+#[test]
+fn an_old_observation_is_not_reused_even_when_the_previous_sweep_is_recent() {
+    let old = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-old")));
+    let recent = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-recent")));
+    let now = 1_000 + super::MAX_AGE_MS + 1;
+    let prev = previous(vec![(old.clone(), 1_000), (recent.clone(), 1_001)]);
+    assert_eq!(prev.reusable_observed_at(&old, now), None);
+    assert_eq!(prev.reusable_observed_at(&recent, now), Some(1_001));
+    assert_eq!(prev.reusable_observed_at(&recent, 1_000), None);
+}
+
+#[test]
 fn is_new_detects_unknown_scopes() {
     let known = scope(
         "lambda",

@@ -191,6 +191,12 @@ impl PreviousComplete {
     }
 
     #[must_use]
+    pub fn reusable_observed_at(&self, scope: &ScopeKey, now_ms: i64) -> Option<i64> {
+        self.previous_observed_at_exact(scope)
+            .filter(|observed_at_ms| (0..=MAX_AGE_MS).contains(&now_ms.saturating_sub(*observed_at_ms)))
+    }
+
+    #[must_use]
     pub fn compatible(&self, fingerprint: Option<[u8; 32]>) -> bool {
         self.watermark_ms > 0
             && self.min_observed_at() > 0

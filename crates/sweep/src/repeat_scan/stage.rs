@@ -180,9 +180,7 @@ pub async fn repeat_scan_stage<S: InventoryStore>(
     if changed {
         return None;
     }
-    let Some(observed_at_ms) = previous.previous_observed_at_exact(lease.scope()) else {
-        return None;
-    };
+    let observed_at_ms = previous.reusable_observed_at(lease.scope(), now_ms())?;
     Some(PageStage::CarryForward {
         previous_sweep: previous.sweep_id,
         observed_at_ms,
