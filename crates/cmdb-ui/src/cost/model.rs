@@ -334,7 +334,10 @@ mod tests {
         assert_eq!(words("old_manual_db_snapshot"), "Old manual DB snapshot");
         assert_eq!(words("ebs"), "EBS");
         assert_eq!(words("cold_ia_objects"), "Cold IA objects");
-        assert_eq!(words("overprovisioned_asg_floor"), "Overprovisioned ASG floor");
+        assert_eq!(
+            words("overprovisioned_asg_floor"),
+            "Overprovisioned ASG floor"
+        );
         assert_eq!(dollars(1_234_560_000), "$1,234.56");
         assert_eq!(dollars(9_999), "under $0.01");
     }
