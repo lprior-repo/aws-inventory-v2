@@ -191,13 +191,16 @@ fn groups_count_components_and_standalone_resources() {
     assert_eq!(layout.node_count(), 14);
     assert_eq!(layout.connected_groups(), 3, "two VPCs and lambda/role");
     assert_eq!(layout.standalone(), 6, "five buckets and one topic");
-    assert_eq!(layout.edges().len(), 5, "one line per connected pair");
+    assert_eq!(layout.edges().len(), 6, "one line per directed pair");
     let captions: Vec<&str> = model
         .captions()
         .iter()
         .map(|caption| caption.text.as_str())
         .collect();
-    assert_eq!(captions, ["S3 · 5 resources", "SNS · 1 resource"]);
+    assert_eq!(
+        captions,
+        ["S3 standalone · 5 resources", "SNS standalone · 1 resource"]
+    );
 }
 
 #[test]
@@ -215,7 +218,23 @@ fn largest_service_group_is_the_service_with_most_standalone_resources() {
 #[test]
 fn missing_connections_counts_edges_whose_endpoint_is_not_drawn() {
     let model = EstateModel::build(&estate());
-    assert_eq!(model.missing_connections(), 1);
+    assert_eq!(model.missing_connections(), 3);
+}
+
+#[test]
+fn duplicate_key_rows_collapse_to_the_first_row() {
+    let mut estate = Estate::default();
+    estate.nodes = vec![row("AWS::S3::Bucket", "dup"), row("AWS::S3::Bucket", "dup")].into();
+    let model = EstateModel::build(&estate);
+    assert_eq!(model.layout().node_count(), 1);
+    assert_eq!(model.duplicate_nodes(), 1);
+}
+
+#[test]
+fn visual_edges_keep_direction_and_self_loops() {
+    let layout = EstateLayout::compute(&["a".into(), "b".into()], &[0, 0], &[(1, 0), (0, 0)]);
+    assert_eq!(layout.edges().len(), 2);
+    assert_eq!(layout.edges()[0], EstateLayout::compute(&["a".into(), "b".into()], &[0, 0], &[(0, 0)]).edges()[0]);
 }
 
 #[test]
@@ -226,7 +245,7 @@ fn zero_degree_nodes_are_grouped_as_standalone_even_when_only_self_edges_exist()
     assert_eq!(layout.groups().len(), 1);
     assert_eq!(layout.groups()[0].size, 1);
     assert_eq!(layout.groups()[0].service, Some(7));
-    assert_eq!(layout.dropped_edges(), 1);
+    assert_eq!(layout.dropped_edges(), 0);
 }
 
 #[test]

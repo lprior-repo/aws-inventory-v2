@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::layout::{EstateLayout, MAX_ESTATE_NODES, fnv};
 use super::tip::tip_text;
@@ -52,6 +52,7 @@ pub struct EstateModel {
     services: Vec<ServiceEntry>,
     captions: Vec<Caption>,
     missing_connections: usize,
+    duplicate_nodes: usize,
     fingerprint: u64,
 }
 
@@ -107,26 +108,32 @@ impl EstateModel {
     }
 
     pub(super) fn build_with_fingerprint_at(estate: &Estate, fingerprint: u64, now: i64) -> Self {
-        let rows = estate
+        let truncated = estate
             .nodes
             .get(..MAX_ESTATE_NODES)
             .map_or(estate.nodes.as_slice(), |rows| rows);
+        let mut seen: HashSet<&str> = HashSet::new();
+        let rows: Vec<Row> = truncated
+            .iter()
+            .filter(|row| seen.insert(row.key.as_str()))
+            .cloned()
+            .collect();
+        let duplicate_nodes = truncated.len().saturating_sub(rows.len());
         let index: HashMap<String, usize> = rows
             .iter()
             .enumerate()
-            .rev()
             .map(|(node, row)| (row.key.clone(), node))
             .collect();
-        let (ranked, service_rank) = rank_services(rows, &estate.records);
+        let (ranked, service_rank) = rank_services(&rows, &estate.records);
         let keys: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
         let edges: Vec<(usize, usize)> = estate
             .edges
             .iter()
             .filter_map(|edge| Some((*index.get(&edge.from)?, *index.get(&edge.to)?)))
             .collect();
-        let missing_connections = estate.edges.len().saturating_sub(edges.len());
         let layout =
-            EstateLayout::compute_bounded(&keys, estate.nodes.len(), &service_rank, &edges);
+            EstateLayout::compute_bounded(&keys, rows.len(), &service_rank, &edges);
+        let missing_connections = estate.edges.len().saturating_sub(layout.edges().len());
         let captions = captions(&layout, &ranked);
         let labels: Vec<String> = rows.iter().map(label_of).collect();
         let hub_labels = hub_labels(rows, &labels, &layout);
@@ -144,6 +151,7 @@ impl EstateModel {
             services,
             captions,
             missing_connections,
+            duplicate_nodes,
             keys: rows.iter().map(|row| row.key.clone()).collect(),
             labels,
             hub_labels,
@@ -317,6 +325,11 @@ impl EstateModel {
     }
 
     #[must_use]
+    pub const fn duplicate_nodes(&self) -> usize {
+        self.duplicate_nodes
+    }
+
+    #[must_use]
     pub fn largest_service_group(&self) -> Option<&super::layout::Group> {
         self.layout.largest_service_group()
     }
@@ -325,7 +338,7 @@ impl EstateModel {
 #[must_use]
 pub fn caption_text(name: &str, size: usize) -> String {
     format!(
-        "{name} · {}",
+        "{name} standalone · {}",
         crate::naming::items(size, "resource", "resources")
     )
 }
@@ -418,21 +431,8 @@ fn color_of(rank: usize) -> u32 {
     PALETTE.get(rank).copied().unwrap_or(OTHER)
 }
 
-fn service_names<'a>(kind: &'a str, known: &[&'a str]) -> &'a str {
-    let service = service_of(kind);
-    if !service.contains("::") {
-        return service;
-    }
-    let short = short_kind(service);
-    known
-        .iter()
-        .copied()
-        .find(|candidate| {
-            short
-                .get(..candidate.len())
-                .is_some_and(|head| head.eq_ignore_ascii_case(candidate))
-        })
-        .map_or(short, |head| head)
+fn service_names<'a>(kind: &'a str) -> &'a str {
+    service_of(kind)
 }
 
 #[derive(Default)]
@@ -459,7 +459,7 @@ fn rank_services<'a>(
     known.dedup();
     let services: Vec<&str> = rows
         .iter()
-        .map(|row| service_names(&row.kind, &known))
+        .map(|row| service_names(&row.kind))
         .collect();
     let mut totals: HashMap<&str, ServiceTotals> = HashMap::new();
     for service in &services {
@@ -468,7 +468,7 @@ fn rank_services<'a>(
     }
     for record in records {
         let service = totals
-            .entry(service_names(&record.kind, &known))
+            .entry(service_names(&record.kind))
             .or_default();
         match record.disposition {
             EstateDisposition::Deployed => {}

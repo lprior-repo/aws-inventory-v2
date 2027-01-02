@@ -1286,6 +1286,9 @@ fn estate_status(
     if layout.dropped_nodes() > 0 {
         parts.push(format!("{} not drawn", layout.dropped_nodes()));
     }
+    if model.duplicate_nodes() > 0 {
+        parts.push(format!("{} duplicate keys", model.duplicate_nodes()));
+    }
     parts.extend(missing_connections(model));
     parts.join(" · ")
 }
