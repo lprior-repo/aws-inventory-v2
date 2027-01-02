@@ -159,7 +159,7 @@ makepad_widgets::script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    mod.symmetry.tokens = {
+    mod.tokens = {
         bg: #071522
         surface: #0b1d2b
         surface_raised: #122e3d
@@ -201,7 +201,7 @@ makepad_widgets::script_mod! {
         width: Fill height: Fill
         flow: Down spacing: 16
         padding: Inset{left: 24 right: 24 top: 16 bottom: 24}
-        draw_bg.color: mod.symmetry.tokens.bg
+        draw_bg.color: mod.tokens.bg
     }
 
     mod.widgets.SymToolbar = View{
@@ -219,7 +219,7 @@ makepad_widgets::script_mod! {
 
     mod.widgets.SymTitle = Label{
         width: Fit height: Fit padding: 0
-        draw_text.color: mod.symmetry.tokens.text
+        draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_title_m
     }
 
@@ -232,14 +232,14 @@ makepad_widgets::script_mod! {
         width: Fill height: Fill
         flow: Down spacing: 16
         padding: Inset{left: 24 right: 24 top: 16 bottom: 24}
-        draw_bg.color: mod.symmetry.tokens.bg
+        draw_bg.color: mod.tokens.bg
     }
 
     mod.widgets.SymCard = RoundedView{
         width: Fill height: Fit
         flow: Down spacing: 16
         padding: Inset{left: 20 right: 20 top: 18 bottom: 18}
-        draw_bg.color: mod.symmetry.tokens.surface
+        draw_bg.color: mod.tokens.surface
         draw_bg.border_radius: 10.0
     }
 
@@ -259,38 +259,38 @@ makepad_widgets::script_mod! {
         flow: Down spacing: 8
         align: Align{x: 0.0 y: 0.5}
         padding: Inset{left: 20 right: 20 top: 0 bottom: 0}
-        draw_bg.color: mod.symmetry.tokens.surface
+        draw_bg.color: mod.tokens.surface
         draw_bg.border_radius: 10.0
     }
 
     mod.widgets.SymFigureValue = Label{
         width: Fill height: Fit padding: 0 max_lines: 1
         text: "—"
-        draw_text.color: mod.symmetry.tokens.text
+        draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_bold{font_size: 19}
     }
 
     mod.widgets.SymLabel = Label{
         height: Fit
-        draw_text.color: mod.symmetry.tokens.text_muted
+        draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
     mod.widgets.SymBody = Label{
         width: Fill height: Fit
-        draw_text.color: mod.symmetry.tokens.text
+        draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_body_m
     }
 
     mod.widgets.SymCaption = Label{
         width: Fit height: Fit padding: 0 max_lines: 1
-        draw_text.color: mod.symmetry.tokens.text_subtle
+        draw_text.color: mod.tokens.text_subtle
         draw_text.text_style: theme.font_body_s
     }
 
     mod.widgets.SymFieldKey = Label{
         height: Fit padding: 0
-        draw_text.color: mod.symmetry.tokens.text_muted
+        draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
@@ -306,7 +306,7 @@ makepad_widgets::script_mod! {
         width: Fill height: Fit padding: 0
         max_lines: 2
         text_overflow: Ellipsis
-        draw_text.color: mod.symmetry.tokens.text
+        draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_body_s
     }
 
@@ -323,31 +323,31 @@ makepad_widgets::script_mod! {
         padding: Inset{left: 14 right: 14 top: 0 bottom: 0}
         align: Align{x: 0.5 y: 0.5}
         draw_bg +: {
-            color: mod.symmetry.tokens.surface_raised
-            color_hover: mod.symmetry.tokens.surface_hover
-            color_down: mod.symmetry.tokens.surface_selected
-            border_color: mod.symmetry.tokens.border
-            border_color_hover: mod.symmetry.tokens.border_strong
-            border_color_down: mod.symmetry.tokens.accent
+            color: mod.tokens.surface_raised
+            color_hover: mod.tokens.surface_hover
+            color_down: mod.tokens.surface_selected
+            border_color: mod.tokens.border
+            border_color_hover: mod.tokens.border_strong
+            border_color_down: mod.tokens.accent
             border_radius: theme.radius_s
         }
         draw_text +: {
-            color: mod.symmetry.tokens.text_secondary
-            color_hover: mod.symmetry.tokens.text
-            color_down: mod.symmetry.tokens.text_strong
+            color: mod.tokens.text_secondary
+            color_hover: mod.tokens.text
+            color_down: mod.tokens.text_strong
             text_style: theme.font_body_m
         }
     }
 
     mod.widgets.SymNote = Label{
         width: Fill height: Fit
-        draw_text.color: mod.symmetry.tokens.text_secondary
+        draw_text.color: mod.tokens.text_secondary
         draw_text.text_style: theme.font_body_s
     }
 
     mod.widgets.SymCell = Label{
         width: Fill height: Fit padding: 0
-        draw_text.color: mod.symmetry.tokens.text
+        draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_body_m
     }
 
@@ -355,7 +355,7 @@ makepad_widgets::script_mod! {
         width: Fill height: 32 margin: 0 padding: 0
         align: Align{x: 0.0 y: 0.5}
         label_align: Align{x: 0.0 y: 0.5}
-        draw_text.color: mod.symmetry.tokens.text_secondary
+        draw_text.color: mod.tokens.text_secondary
         draw_text.text_style: theme.font_bold
     }
 
@@ -367,7 +367,7 @@ makepad_widgets::script_mod! {
 
     mod.widgets.SymFigureKey = Label{
         height: Fit padding: 0
-        draw_text.color: mod.symmetry.tokens.text_muted
+        draw_text.color: mod.tokens.text_muted
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 }
