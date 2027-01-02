@@ -3,6 +3,8 @@ use inventory_core::inventory::{ResourceKey, ScopeKey};
 use inventory_engine::inventory::{CompletedSweep, SweepId};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub const HISTORY_OVERLAP_MS: i64 = 900_000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ChildFamily {
     Lambda,
@@ -73,18 +75,6 @@ impl ChildFamily {
                 "UntagResource",
             ]),
         }
-    }
-
-    #[must_use]
-    pub fn is_known_event(self, name: &str) -> bool {
-        self.known_event_names().iter().any(|base| {
-            name == *base
-                || (name.starts_with(base)
-                    && name[base.len()..]
-                        .chars()
-                        .next()
-                        .is_some_and(|digit| digit.is_ascii_digit()))
-        })
     }
 
     #[must_use]
@@ -192,7 +182,7 @@ impl PreviousComplete {
 
     #[must_use]
     pub fn window_since_ms(&self) -> i64 {
-        self.min_observed_at().saturating_sub(300_000)
+        self.min_observed_at().saturating_sub(HISTORY_OVERLAP_MS)
     }
 
     #[must_use]

@@ -1,5 +1,5 @@
 use super::previous::{
-    ChildFamily, ParentIdentity, ParentMatch, PreviousComplete,
+    ChildFamily, HISTORY_OVERLAP_MS, ParentIdentity, ParentMatch, PreviousComplete,
 };
 use crate::change_history::{
     ChangeWindow, HistoryOutcome, HistoryReader, LookupEventsReader, evaluate_history,
@@ -92,7 +92,7 @@ async fn ensure_history<S: InventoryStore>(
     let window = ChangeWindow {
         since_ms: previous.window_since_ms(),
         until_ms: now_ms(),
-        overlap_ms: 300_000,
+        overlap_ms: HISTORY_OVERLAP_MS,
     };
     let history = match LookupEventsReader::new(
         context.bootstrap.catalog,

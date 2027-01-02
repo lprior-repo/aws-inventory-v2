@@ -353,6 +353,114 @@ fn lookup_attribute(
     ])))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use inventory_core::catalog::runtime::RuntimeCatalog;
+    use inventory_core::record::{Key, Value};
+
+    fn fields_for(service: &ServiceIr) -> (EventFields, FieldId) {
+        let operation = service.operation("LookupEvents").expect("LookupEvents");
+        let output = service.shape(operation.output).expect("output");
+        let events_member = shape_member(output, "Events").expect("Events");
+        let token_field = shape_member(output, "NextToken").expect("NextToken").field;
+        let event_shape = member_element_shape(service, events_member).expect("event shape");
+        let resources_member = shape_member(event_shape, "Resources").expect("Resources");
+        let resource_shape = member_element_shape(service, resources_member).expect("resource shape");
+        (
+            EventFields {
+                events: events_member.field,
+                name: shape_member(event_shape, "EventName").expect("EventName").field,
+                time: shape_member(event_shape, "EventTime").expect("EventTime").field,
+                resources: resources_member.field,
+                resource_type: shape_member(resource_shape, "ResourceType").expect("ResourceType").field,
+                resource_name: shape_member(resource_shape, "ResourceName").expect("ResourceName").field,
+                source: shape_member(event_shape, "EventSource").expect("EventSource").field,
+                read_only: shape_member(event_shape, "ReadOnly").expect("ReadOnly").field,
+            },
+            token_field,
+        )
+    }
+
+    fn event_record(service: &ServiceIr, name: &str, source: &str, kind: &str, resource_name: &str, next: Option<&str>) -> Record {
+        let (fields, token_field) = fields_for(service);
+        let resource = Value::Map(BTreeMap::from([
+            (Key::Field(fields.resource_type), Value::Text(String::from(kind))),
+            (Key::Field(fields.resource_name), Value::Text(String::from(resource_name))),
+        ]));
+        let event = Value::Map(BTreeMap::from([
+            (Key::Field(fields.name), Value::Text(String::from(name))),
+            (Key::Field(fields.source), Value::Text(String::from(source))),
+            (Key::Field(fields.read_only), Value::Bool(false)),
+            (Key::Field(fields.time), Value::Time(Time::new(1_700_000_000, 0).expect("time"))),
+            (Key::Field(fields.resources), Value::List(vec![resource])),
+        ]));
+        let mut root = BTreeMap::from([(Key::Field(fields.events), Value::List(vec![event]))]);
+        if let Some(next) = next {
+            root.insert(Key::Field(token_field), Value::Text(String::from(next)));
+        }
+        Record::encode(&Value::Map(root)).expect("record")
+    }
+
+    static CATALOG_BYTES: std::sync::LazyLock<Box<[u8]>> = std::sync::LazyLock::new(|| {
+        std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+        )
+        .expect("catalog")
+        .into_boxed_slice()
+    });
+
+    fn cloudtrail_services() -> crate::inventory_wire::Services<'static> {
+        let runtime = RuntimeCatalog::from_bytes(&*CATALOG_BYTES).expect("runtime");
+        crate::inventory_wire::Services::from_runtime(&runtime).expect("services")
+    }
+
+    #[test]
+    fn truncated_page_forces_full_read() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let record = event_record(&service, "CreateFunction", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", Some("next"));
+        let (fields, token_field) = fields_for(&service);
+        let mut events = Vec::new();
+        append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events).expect("append");
+        assert_eq!(next_token(&record, token_field).expect("token").as_deref(), Some("next"));
+    }
+
+    #[test]
+    fn unknown_event_forces_full_read() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let record = event_record(&service, "MysteryEvent", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", None);
+        let (fields, _) = fields_for(&service);
+        let mut events = Vec::new();
+        assert!(matches!(
+            append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events),
+            Err(HistoryError::UnknownEvent(_))
+        ));
+    }
+
+    #[test]
+    fn unresolvable_parent_forces_full_read() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let record = event_record(&service, "CreateFunction", "lambda.amazonaws.com", "AWS::Lambda::Function", "", None);
+        let (fields, _) = fields_for(&service);
+        let mut events = Vec::new();
+        assert!(matches!(
+            append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events),
+            Err(HistoryError::UnresolvableParent)
+        ));
+    }
+
+    #[test]
+    fn throttled_and_denied_pages_classify_as_force_full_read() {
+        let throttled = SdkServiceError::new(Some(http::StatusCode::from_u16(429).ok()), Some("Throttling".to_owned()), "slow down", http::HeaderMap::new());
+        let denied = SdkServiceError::new(Some(http::StatusCode::from_u16(403).ok()), Some("AccessDenied".to_owned()), "denied", http::HeaderMap::new());
+        assert!(matches!(classify_error(throttled), HistoryError::Throttled));
+        assert!(matches!(classify_error(denied), HistoryError::Unreadable));
+    }
+}
+
 fn operation_input(
     service: &ServiceIr,
     input_id: ShapeId,
