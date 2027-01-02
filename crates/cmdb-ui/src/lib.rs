@@ -31,6 +31,7 @@ pub mod naming;
 pub mod operations;
 pub mod output;
 pub mod portable;
+pub mod scan_status;
 
 #[path = "table/age.rs"]
 pub mod age;

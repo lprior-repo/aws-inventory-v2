@@ -46,7 +46,7 @@ pub use cursor::Cursor;
 pub use error::{ReadError, StoreError};
 pub use export::{ExportMode, ExportOptions, ExportProjection, ExportSummary, read_export_item};
 pub use model::StoredResource;
-pub use progress::{ScanProgress, ServiceWait};
+pub use progress::{ScanOutcome, ScanProgress, ServiceWait};
 pub use query::{Query, QuerySpec, TagSpec};
 pub use reader::{HeaderPage, PageBudget, Reader, ReaderOptions, ResourceHeader, Snapshot};
 

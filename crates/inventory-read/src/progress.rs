@@ -14,11 +14,40 @@ impl ServiceWait {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScanOutcome {
+    Running,
+    Completed { ended_at_ms: i64 },
+    EndedIncomplete { ended_at_ms: i64 },
+}
+
+impl ScanOutcome {
+    #[must_use]
+    pub fn ended_at_ms(&self) -> Option<i64> {
+        match self {
+            Self::Running => None,
+            Self::Completed { ended_at_ms } | Self::EndedIncomplete { ended_at_ms } => {
+                Some(*ended_at_ms)
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn is_ended(&self) -> bool {
+        self.ended_at_ms().is_some()
+    }
+
+    #[must_use]
+    pub fn is_completed(&self) -> bool {
+        matches!(self, Self::Completed { .. })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScanProgress {
     pub sweep_id: String,
     pub account: String,
     pub started_at_ms: i64,
-    pub ended_at_ms: Option<i64>,
+    pub outcome: ScanOutcome,
     pub ready: u64,
     pub leased: u64,
     pub finished: u64,
@@ -42,11 +71,49 @@ impl ScanProgress {
     }
 
     #[must_use]
+    pub fn ended_at_ms(&self) -> Option<i64> {
+        self.outcome.ended_at_ms()
+    }
+
+    #[must_use]
     pub fn elapsed_ms(&self, now_ms: i64) -> i64 {
-        self.ended_at_ms
+        self.ended_at_ms()
             .unwrap_or(now_ms)
             .saturating_sub(self.started_at_ms)
             .max(0)
+    }
+
+    #[must_use]
+    pub fn total_still_growing(&self, previous_known_total: Option<u64>) -> bool {
+        previous_known_total.is_some_and(|previous| self.total() > previous)
+    }
+
+    #[must_use]
+    pub fn headline_growing(&self, now_ms: i64) -> String {
+        if self.outcome.is_ended() || self.pending() == 0 {
+            return self.headline(now_ms);
+        }
+        format!(
+            "Scan in progress · total still growing · {} elapsed",
+            duration(self.elapsed_ms(now_ms))
+        )
+    }
+
+    #[must_use]
+    fn ended_headline(&self, now_ms: i64) -> String {
+        let elapsed = duration(self.elapsed_ms(now_ms));
+        let base = match self.outcome {
+            ScanOutcome::Completed { .. } => format!("Scan finished in {elapsed}"),
+            ScanOutcome::EndedIncomplete { .. } => {
+                format!("Scan ended incomplete in {elapsed}")
+            }
+            ScanOutcome::Running => format!("All planned checks finished in {elapsed}"),
+        };
+        if self.pending() == 0 {
+            base
+        } else {
+            format!("{base} · {} remaining", grouped(self.pending()))
+        }
     }
 
     #[must_use]
@@ -59,13 +126,12 @@ impl ScanProgress {
 
     #[must_use]
     pub fn headline(&self, now_ms: i64) -> String {
+        if self.outcome.is_ended() {
+            return self.ended_headline(now_ms);
+        }
         let elapsed = duration(self.elapsed_ms(now_ms));
         if self.pending() == 0 {
-            if self.ended_at_ms.is_some() {
-                format!("Scan finished in {elapsed}")
-            } else {
-                format!("All planned checks finished in {elapsed}")
-            }
+            format!("All planned checks finished in {elapsed}")
         } else if let Some(percent) = self.percent_done() {
             format!("Scan in progress · {percent}% complete · {elapsed} elapsed")
         } else {
@@ -90,7 +156,7 @@ impl ScanProgress {
 
     #[must_use]
     pub fn waiting_summary(&self) -> Option<String> {
-        if self.pending() == 0 {
+        if self.outcome.is_ended() || self.pending() == 0 || self.services.is_empty() {
             return None;
         }
         let mut text = String::from("Waiting on");
@@ -162,7 +228,7 @@ mod tests {
             sweep_id: "s".to_owned(),
             account: "111111111111".to_owned(),
             started_at_ms: 1_000,
-            ended_at_ms: None,
+            outcome: ScanOutcome::Running,
             ready: 8_900,
             leased: 28,
             finished: 34_216,
@@ -212,7 +278,9 @@ mod tests {
         progress.finished = progress.total();
         progress.ready = 0;
         progress.leased = 0;
-        progress.ended_at_ms = Some(1_000 + 90_000);
+        progress.outcome = ScanOutcome::Completed {
+            ended_at_ms: 1_000 + 90_000,
+        };
         assert_eq!(progress.headline(9_000_000), "Scan finished in 1m 30s");
         assert_eq!(progress.counts_line(), "43,144 checks done");
         assert_eq!(progress.waiting_summary(), None);
@@ -227,8 +295,65 @@ mod tests {
         let mut progress = progress();
         progress.started_at_ms = 5_000;
         assert_eq!(progress.elapsed_ms(4_000), 0);
-        progress.ended_at_ms = Some(9_000);
+        progress.outcome = ScanOutcome::Completed { ended_at_ms: 9_000 };
         assert_eq!(progress.elapsed_ms(100), 4_000);
+    }
+
+    #[test]
+    fn ended_incomplete_reports_ended_incomplete_headline() {
+        let mut progress = progress();
+        progress.ready = 0;
+        progress.leased = 0;
+        progress.finished = progress.total();
+        progress.outcome = ScanOutcome::EndedIncomplete {
+            ended_at_ms: 1_000 + 90_000,
+        };
+        assert_eq!(
+            progress.headline(9_000_000),
+            "Scan ended incomplete in 1m 30s"
+        );
+        assert_eq!(
+            progress.headline_growing(9_000_000),
+            "Scan ended incomplete in 1m 30s"
+        );
+        assert_eq!(progress.waiting_summary(), None);
+    }
+
+    #[test]
+    fn running_reports_all_planned_checks_finished_when_pending_is_zero() {
+        let mut progress = progress();
+        progress.ready = 0;
+        progress.leased = 0;
+        progress.finished = 0;
+        progress.waiting_services = 0;
+        progress.services.clear();
+        assert_eq!(
+            progress.headline(2_000),
+            "All planned checks finished in 1s"
+        );
+    }
+
+    #[test]
+    fn empty_services_waiting_summary_is_none() {
+        let mut progress = progress();
+        progress.services.clear();
+        assert_eq!(progress.waiting_summary(), None);
+    }
+
+    #[test]
+    fn ended_incomplete_with_pending_work_reports_ended_incomplete() {
+        let mut progress = progress();
+        progress.outcome = ScanOutcome::EndedIncomplete {
+            ended_at_ms: 1_000 + 90_000,
+        };
+        assert_eq!(
+            progress.headline(9_000_000),
+            "Scan ended incomplete in 1m 30s · 8,928 remaining"
+        );
+        assert_eq!(
+            progress.headline_growing(9_000_000),
+            "Scan ended incomplete in 1m 30s · 8,928 remaining"
+        );
     }
 
     #[test]
