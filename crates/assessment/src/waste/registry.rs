@@ -3,6 +3,7 @@ use std::num::NonZeroU64;
 
 mod assess;
 mod ebs;
+mod empty_eks;
 mod policies;
 mod snapshots;
 
@@ -63,6 +64,7 @@ pub struct Context<'a> {
     pub observed_at_ms: i64,
     manual_snapshot: Option<snapshots::Fields<'a>>,
     ebs: Option<ebs::Inventory<'a>>,
+    empty_eks: Option<empty_eks::Inventory<'a>>,
     scope_complete: ScopeComplete<'a>,
 }
 
@@ -79,6 +81,9 @@ impl<'a> Context<'a> {
             manual_snapshot: snapshots::Fields::new(catalog),
             ebs: ebs::Inventory::build(catalog, records, |resource, operation| {
                 scope_complete(resource, "ec2", operation)
+            }),
+            empty_eks: empty_eks::Inventory::build(catalog, records, |resource, operation| {
+                scope_complete(resource, "eks", operation)
             }),
             observed_at_ms,
             scope_complete: Box::new(scope_complete),
