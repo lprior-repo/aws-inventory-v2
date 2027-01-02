@@ -522,7 +522,7 @@ mod tests {
             (
                 "backup.expired_recovery_point",
                 "AWS::Backup::RecoveryPoint",
-                "recovery point identity, creation date and storage tier",
+                "recovery point identity, status and CalculatedLifecycle DeleteAt",
             ),
             (
                 "backup.orphaned_cluster_snapshot",
@@ -537,7 +537,7 @@ mod tests {
             (
                 "backup.stale_ami_backing_chain",
                 "AWS::EC2::Image",
-                "image identity and backing snapshots, complete instance and launch-template inventory",
+                "image identity and backing snapshots, complete instance, launch-template and launch-configuration inventory",
             ),
             (
                 "backup.temporary_migration_backup",
@@ -677,7 +677,7 @@ mod tests {
             (
                 "ebs.unattached_volume",
                 "AWS::EC2::Volume",
-                "volume identity, size and attachment state",
+                "volume identity, state and attachment state",
             ),
             (
                 "ebs.underused_io2_iops",
@@ -877,7 +877,7 @@ mod tests {
             (
                 "other.unused_efs_throughput",
                 "AWS::EFS::FileSystem",
-                "file system identity, state and complete mount-target inventory",
+                "file system identity, throughput mode and provisioned throughput, complete mount-target inventory",
             ),
             (
                 "rds.excess_throughput",

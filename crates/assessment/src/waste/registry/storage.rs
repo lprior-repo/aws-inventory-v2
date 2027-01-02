@@ -16,6 +16,7 @@ const VOLUME_KIND: &str = "AWS::EC2::Volume";
 const IMAGE_KIND: &str = "AWS::EC2::Image";
 const INSTANCE_KIND: &str = "AWS::EC2::Instance";
 const LAUNCH_TEMPLATE_VERSION_KIND: &str = "AWS::EC2::LaunchTemplateVersion";
+const LAUNCH_CONFIGURATION_KIND: &str = "AWS::AutoScaling::LaunchConfiguration";
 const EFS_KIND: &str = "AWS::EFS::FileSystem";
 const EFS_MOUNT_TARGET_KIND: &str = "AWS::EFS::MountTarget";
 const RECOVERY_POINT_KIND: &str = "AWS::Backup::RecoveryPoint";
@@ -28,7 +29,18 @@ fn drill_field(
 ) -> Option<FieldId> {
     let plan = catalog.lookup(service, operation)?;
     let svc = plan.service();
-    let mut current = plan.operation().output().ok()?;
+    if let Some(start) = plan.resource_emissions().iter().find_map(|emission| item_shape(plan, emission)) {
+        if let Some(id) = drill_from(plan, start, path) {
+            return Some(id);
+        }
+    }
+    let start = plan.operation().output().ok()?;
+    drill_from(plan, start, path)
+}
+
+fn drill_from(plan: &inventory_core::catalog::runtime::CallablePlan<'_>, start: Target, path: &[&str]) -> Option<FieldId> {
+    let svc = plan.service();
+    let mut current = start;
     for name in path {
         let Target::Shape(index) = current else { return None };
         let shape = svc.shape(index).ok()??;
@@ -36,14 +48,17 @@ fn drill_field(
             let resolved = entry.ok()?;
             (resolved.name().ok()? == *name).then_some(resolved)
         })?;
-        if let Some(last) = path.last() {
-            if name == last {
-                return Some(member.id);
+        if name == path.last()? {
+            return Some(member.id);
+        }
+        current = member.target;
+        if let Target::Shape(next) = current {
+            if let Some(shape) = svc.shape(next).ok().flatten() {
+                if let Some(elem) = shape.element().ok().flatten() {
+                    current = elem;
+                }
             }
         }
-        let Target::Shape(next) = member.target else { return None };
-        let shape = svc.shape(next).ok()??;
-        current = shape.element().ok()??;
     }
     None
 }
@@ -73,33 +88,104 @@ fn text_field<'a>(root: MapRef<'a>, id: FieldId) -> Option<&'a str> {
     }
 }
 
-fn list_present(root: MapRef<'_>, id: FieldId) -> Option<bool> {
+fn int_field(root: MapRef<'_>, id: FieldId) -> Option<i64> {
     match field(root, id) {
-        Some(ValueRef::List(list)) => Some(list.try_iter().is_ok()),
-        Some(_) => Some(false),
-        None => None,
+        Some(ValueRef::Int(value)) => Some(value),
+        _ => None,
     }
 }
 
-fn list_non_empty(root: MapRef<'_>, id: FieldId) -> Option<bool> {
+fn bool_field(root: MapRef<'_>, id: FieldId) -> Option<bool> {
     match field(root, id) {
+        Some(ValueRef::Bool(value)) => Some(value),
+        _ => None,
+    }
+}
+
+#[derive(PartialEq)]
+enum ListState {
+    Missing,
+    Empty,
+    NonEmpty,
+    Unreadable,
+}
+
+fn list_state(root: MapRef<'_>, id: FieldId) -> ListState {
+    match field(root, id) {
+        None => ListState::Missing,
         Some(ValueRef::List(list)) => {
-            let Ok(entries) = list.try_iter() else { return Some(false); };
+            let Ok(entries) = list.try_iter() else {
+                return ListState::Unreadable;
+            };
             let mut any = false;
             for entry in entries {
-                if entry.is_ok() { any = true; }
+                if entry.is_err() {
+                    return ListState::Unreadable;
+                }
+                any = true;
             }
-            Some(any)
+            if any {
+                ListState::NonEmpty
+            } else {
+                ListState::Empty
+            }
         }
-        Some(_) => Some(false),
-        None => None,
+        Some(_) => ListState::Unreadable,
     }
 }
 
-fn time_day(root: MapRef<'_>, id: FieldId) -> Option<i64> {
+fn time_seconds(root: MapRef<'_>, id: FieldId) -> Option<i64> {
     match field(root, id) {
-        Some(ValueRef::Time(time)) => Some(time.seconds().div_euclid(86_400)),
+        Some(ValueRef::Time(time)) => Some(time.seconds()),
         _ => None,
+    }
+}
+
+fn delete_at_seconds(root: MapRef<'_>, calc_id: FieldId, delete_at_id: FieldId) -> Option<i64> {
+    let Some(ValueRef::Map(calc)) = field(root, calc_id) else {
+        return None;
+    };
+    match field(calc, delete_at_id) {
+        Some(ValueRef::Time(time)) => Some(time.seconds()),
+        _ => None,
+    }
+}
+
+#[derive(PartialEq)]
+enum MappingState {
+    Missing,
+    HasSnapshot,
+    NoSnapshot,
+    Unreadable,
+}
+
+fn mapping_state(root: MapRef<'_>, mappings_id: FieldId, ebs_id: FieldId, snapshot_id: FieldId) -> MappingState {
+    match field(root, mappings_id) {
+        None => MappingState::Missing,
+        Some(ValueRef::List(list)) => {
+            let Ok(entries) = list.try_iter() else {
+                return MappingState::Unreadable;
+            };
+            let mut any = false;
+            for entry in entries {
+                let Ok(ValueRef::Map(item)) = entry else {
+                    return MappingState::Unreadable;
+                };
+                any = true;
+                let Some(ValueRef::Map(ebs)) = field(item, ebs_id) else {
+                    return MappingState::Unreadable;
+                };
+                if text_field(ebs, snapshot_id).is_some() {
+                    return MappingState::HasSnapshot;
+                }
+            }
+            if any {
+                MappingState::NoSnapshot
+            } else {
+                MappingState::NoSnapshot
+            }
+        }
+        Some(_) => MappingState::Unreadable,
     }
 }
 
@@ -113,18 +199,24 @@ fn complete(context: &Context<'_>, resource: &ResourceKey, service: &str, operat
 
 pub(super) struct Inventory<'a> {
     volume_id: Option<FieldId>,
+    volume_state: Option<FieldId>,
     volume_attachments: Option<FieldId>,
     image_id: Option<FieldId>,
     image_mappings: Option<FieldId>,
+    image_ebs: Option<FieldId>,
+    image_snapshot: Option<FieldId>,
+    image_public: Option<FieldId>,
     instance_image_id: Option<FieldId>,
     launch_template_image_id: Option<FieldId>,
+    launch_config_image_id: Option<FieldId>,
     efs_id: Option<FieldId>,
-    efs_state: Option<FieldId>,
+    efs_throughput_mode: Option<FieldId>,
+    efs_provisioned: Option<FieldId>,
     efs_mount_id: Option<FieldId>,
-    efs_mount_state: Option<FieldId>,
     recovery_arn: Option<FieldId>,
-    recovery_created: Option<FieldId>,
-    recovery_tier: Option<FieldId>,
+    recovery_status: Option<FieldId>,
+    recovery_calc: Option<FieldId>,
+    recovery_delete_at: Option<FieldId>,
     scoped: BTreeMap<(&'a str, &'a str), Refs<'a>>,
 }
 
@@ -132,9 +224,11 @@ pub(super) struct Inventory<'a> {
 struct Refs<'a> {
     instance_image_ids: BTreeSet<&'a str>,
     launch_template_image_ids: BTreeSet<&'a str>,
+    launch_config_image_ids: BTreeSet<&'a str>,
     efs_mount_ids: BTreeSet<&'a str>,
     instance_unreadable: bool,
     launch_template_unreadable: bool,
+    launch_config_unreadable: bool,
     efs_mount_unreadable: bool,
     incomplete_ops: BTreeSet<(&'static str, &'static str)>,
 }
@@ -146,43 +240,30 @@ impl<'a> Inventory<'a> {
         complete: impl Fn(&ResourceKey, &str, &str) -> bool,
     ) -> Option<Self> {
         let volume_id = item_field(catalog, EC2, "DescribeVolumes", "VolumeId");
+        let volume_state = item_field(catalog, EC2, "DescribeVolumes", "State");
         let volume_attachments = item_field(catalog, EC2, "DescribeVolumes", "Attachments");
         let image_id = item_field(catalog, EC2, "DescribeImages", "ImageId");
         let image_mappings = item_field(catalog, EC2, "DescribeImages", "BlockDeviceMappings");
+        let image_ebs = drill_field(catalog, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs"]);
+        let image_snapshot = drill_field(catalog, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs", "SnapshotId"]);
+        let image_public = item_field(catalog, EC2, "DescribeImages", "PublicImages");
         let instance_image_id = drill_field(catalog, EC2, "DescribeInstances", &["Reservations", "Instances", "ImageId"]);
-        let launch_template_image_id = item_field(
-            catalog,
-            EC2,
-            "DescribeLaunchTemplateVersions",
-            "ImageId",
-        );
+        let launch_template_image_id = item_field(catalog, EC2, "DescribeLaunchTemplateVersions", "ImageId");
+        let launch_config_image_id = item_field(catalog, EC2, "DescribeLaunchConfigurations", "ImageId");
         let efs_id = item_field(catalog, EFS, "DescribeFileSystems", "FileSystemId");
-        let efs_state = item_field(catalog, EFS, "DescribeFileSystems", "LifeCycleState");
+        let efs_throughput_mode = item_field(catalog, EFS, "DescribeFileSystems", "ThroughputMode");
+        let efs_provisioned = item_field(catalog, EFS, "DescribeFileSystems", "ProvisionedThroughputInMibps");
         let efs_mount_id = item_field(catalog, EFS, "DescribeMountTargets", "FileSystemId");
-        let efs_mount_state = item_field(catalog, EFS, "DescribeMountTargets", "LifeCycleState");
-        let recovery_arn = item_field(
-            catalog,
-            BACKUP,
-            "ListRecoveryPointsByBackupVault",
-            "RecoveryPointArn",
-        );
-        let recovery_created = item_field(
-            catalog,
-            BACKUP,
-            "ListRecoveryPointsByBackupVault",
-            "CreationDate",
-        );
-        let recovery_tier = item_field(
-            catalog,
-            BACKUP,
-            "ListRecoveryPointsByBackupVault",
-            "Status",
-        );
+        let recovery_arn = item_field(catalog, BACKUP, "ListRecoveryPointsByBackupVault", "RecoveryPointArn");
+        let recovery_status = item_field(catalog, BACKUP, "ListRecoveryPointsByBackupVault", "Status");
+        let recovery_calc = item_field(catalog, BACKUP, "ListRecoveryPointsByBackupVault", "CalculatedLifecycle");
+        let recovery_delete_at = drill_field(catalog, BACKUP, "ListRecoveryPointsByBackupVault", &["CalculatedLifecycle", "DeleteAt"]);
         let mut scoped: BTreeMap<(&str, &str), Refs> = BTreeMap::new();
         for (resource, _) in records {
             let op: Option<(&'static str, &'static str)> = match resource.kind.as_str() {
                 INSTANCE_KIND => Some((EC2, "DescribeInstances")),
                 LAUNCH_TEMPLATE_VERSION_KIND => Some((EC2, "DescribeLaunchTemplateVersions")),
+                LAUNCH_CONFIGURATION_KIND => Some((EC2, "DescribeLaunchConfigurations")),
                 EFS_MOUNT_TARGET_KIND => Some((EFS, "DescribeMountTargets")),
                 _ => None,
             };
@@ -199,40 +280,34 @@ impl<'a> Inventory<'a> {
                     if let Some(id) = instance_image_id {
                         match text_field(record.root(), id) {
                             Some(image) => { refs.instance_image_ids.insert(image); }
-                            None if field(record.root(), id).is_some() => {
-                                refs.instance_unreadable = true;
-                            }
-                            _ => {}
+                            _ => { refs.instance_unreadable = true; }
                         }
                     }
                 }
                 LAUNCH_TEMPLATE_VERSION_KIND if complete(resource, EC2, "DescribeLaunchTemplateVersions") => {
                     if let Some(id) = launch_template_image_id {
                         match text_field(record.root(), id) {
-                            Some(image) => { refs.launch_template_image_ids.insert(image); }
-                            None if field(record.root(), id).is_some() => {
+                            Some(image) if image.starts_with("resolve:ssm:") => {
                                 refs.launch_template_unreadable = true;
                             }
-                            _ => {}
+                            Some(image) => { refs.launch_template_image_ids.insert(image); }
+                            None => {}
+                        }
+                    }
+                }
+                LAUNCH_CONFIGURATION_KIND if complete(resource, EC2, "DescribeLaunchConfigurations") => {
+                    if let Some(id) = launch_config_image_id {
+                        match text_field(record.root(), id) {
+                            Some(image) => { refs.launch_config_image_ids.insert(image); }
+                            _ => { refs.launch_config_unreadable = true; }
                         }
                     }
                 }
                 EFS_MOUNT_TARGET_KIND if complete(resource, EFS, "DescribeMountTargets") => {
-                    if let (Some(id), Some(state)) = (efs_mount_id, efs_mount_state) {
+                    if let Some(id) = efs_mount_id {
                         match text_field(record.root(), id) {
-                            Some(fs) => {
-                                if let Some(s) = text_field(record.root(), state) {
-                                    if s == "available" {
-                                        refs.efs_mount_ids.insert(fs);
-                                    }
-                                } else if field(record.root(), state).is_some() {
-                                    refs.efs_mount_unreadable = true;
-                                }
-                            }
-                            None if field(record.root(), id).is_some() => {
-                                refs.efs_mount_unreadable = true;
-                            }
-                            _ => {}
+                            Some(fs) => { refs.efs_mount_ids.insert(fs); }
+                            _ => { refs.efs_mount_unreadable = true; }
                         }
                     }
                 }
@@ -241,18 +316,24 @@ impl<'a> Inventory<'a> {
         }
         Some(Self {
             volume_id,
+            volume_state,
             volume_attachments,
             image_id,
             image_mappings,
+            image_ebs,
+            image_snapshot,
+            image_public,
             instance_image_id,
             launch_template_image_id,
+            launch_config_image_id,
             efs_id,
-            efs_state,
+            efs_throughput_mode,
+            efs_provisioned,
             efs_mount_id,
-            efs_mount_state,
             recovery_arn,
-            recovery_created,
-            recovery_tier,
+            recovery_status,
+            recovery_calc,
+            recovery_delete_at,
             scoped,
         })
     }
@@ -270,13 +351,11 @@ pub fn unattached_volume(
     let Some(inv) = &context.storage else {
         return Disposition::NotAssessed("reviewed EC2 DescribeVolumes catalog schema");
     };
-    let (Some(id), Some(attachments)) = (inv.volume_id, inv.volume_attachments) else {
+    let (Some(id), Some(state), Some(attachments)) = (inv.volume_id, inv.volume_state, inv.volume_attachments) else {
         return Disposition::NotAssessed("reviewed EC2 DescribeVolumes catalog schema");
     };
     if !complete(context, resource, EC2, "DescribeVolumes") {
-        return Disposition::NotAssessed(
-            "complete DescribeVolumes scope for this volume's account and region",
-        );
+        return Disposition::NotAssessed("complete DescribeVolumes scope for this volume's account and region");
     }
     let Some(volume) = text_field(record.root(), id) else {
         return Disposition::NotAssessed("VolumeId matching the inventory resource ID");
@@ -284,19 +363,21 @@ pub fn unattached_volume(
     if volume != resource.id.as_str() {
         return Disposition::NotAssessed("VolumeId matching the inventory resource ID");
     }
-    match list_present(record.root(), attachments) {
-        Some(true) => {
-            if list_non_empty(record.root(), attachments).unwrap_or(false) {
-                return Disposition::NoFinding;
-            }
-            Disposition::Finding {
-                reason: "volume with empty Attachments in complete DescribeVolumes scope; no attachment, duration or billed GiB-month evidence",
-                age_days: None,
-                savings: None,
-            }
-        }
-        Some(false) => Disposition::NotAssessed("readable Attachments list in DescribeVolumes scope"),
-        None => Disposition::NotAssessed("Attachments field present in DescribeVolumes scope"),
+    let Some(state) = text_field(record.root(), state) else {
+        return Disposition::NotAssessed("State field present in text form");
+    };
+    if state != "available" {
+        return Disposition::NoFinding;
+    }
+    match list_state(record.root(), attachments) {
+        ListState::Empty => Disposition::Finding {
+            reason: "available volume with empty Attachments in complete DescribeVolumes scope; no attachment, duration or billed GiB-month evidence",
+            age_days: None,
+            savings: None,
+        },
+        ListState::NonEmpty => Disposition::NoFinding,
+        ListState::Unreadable => Disposition::NotAssessed("readable Attachments list in DescribeVolumes scope"),
+        ListState::Missing => Disposition::NotAssessed("Attachments field present in DescribeVolumes scope"),
     }
 }
 
@@ -308,16 +389,15 @@ pub fn stale_ami_backing_chain(
     let Some(inv) = &context.storage else {
         return Disposition::NotAssessed("reviewed EC2 DescribeImages catalog schema");
     };
-    let (Some(id), Some(mappings)) = (inv.image_id, inv.image_mappings) else {
+    let (Some(id), Some(mappings), Some(ebs), Some(snapshot)) = (inv.image_id, inv.image_mappings, inv.image_ebs, inv.image_snapshot) else {
         return Disposition::NotAssessed("reviewed EC2 DescribeImages catalog schema");
     };
     if !complete(context, resource, EC2, "DescribeImages")
         || !complete(context, resource, EC2, "DescribeInstances")
         || !complete(context, resource, EC2, "DescribeLaunchTemplateVersions")
+        || !complete(context, resource, EC2, "DescribeLaunchConfigurations")
     {
-        return Disposition::NotAssessed(
-            "complete DescribeImages, DescribeInstances and DescribeLaunchTemplateVersions scope for this image's account and region",
-        );
+        return Disposition::NotAssessed("complete DescribeImages, DescribeInstances, DescribeLaunchTemplateVersions and DescribeLaunchConfigurations scope for this image's account and region");
     }
     let Some(image) = text_field(record.root(), id) else {
         return Disposition::NotAssessed("ImageId matching the inventory resource ID");
@@ -325,31 +405,30 @@ pub fn stale_ami_backing_chain(
     if image != resource.id.as_str() {
         return Disposition::NotAssessed("ImageId matching the inventory resource ID");
     }
-    match list_present(record.root(), mappings) {
-        Some(true) => {}
-        Some(false) => return Disposition::NotAssessed("readable BlockDeviceMappings in DescribeImages scope"),
-        None => return Disposition::NotAssessed("BlockDeviceMappings field present in DescribeImages scope"),
+    if let Some(public) = inv.image_public {
+        if bool_field(record.root(), public) == Some(true) {
+            return Disposition::NotAssessed("public image; other accounts may use it");
+        }
     }
-    let Some(refs) = inv.scoped.get(&scope(resource)) else {
-        return Disposition::Finding {
-            reason: "image with backing snapshot and no instance or launch template reference in complete scope; billed snapshot bytes unknown",
-            age_days: None,
-            savings: None,
-        };
-    };
-    if incomplete(refs, &[("ec2", "DescribeInstances"), ("ec2", "DescribeLaunchTemplateVersions")]) {
-        return Disposition::NotAssessed(
-            "complete DescribeInstances and DescribeLaunchTemplateVersions scope for this image's account and region",
-        );
+    match mapping_state(record.root(), mappings, ebs, snapshot) {
+        MappingState::HasSnapshot => {}
+        MappingState::NoSnapshot => return Disposition::NoFinding,
+        MappingState::Unreadable => return Disposition::NotAssessed("readable BlockDeviceMappings with Ebs SnapshotId in DescribeImages scope"),
+        MappingState::Missing => return Disposition::NotAssessed("BlockDeviceMappings field present in DescribeImages scope"),
     }
-    if refs.instance_unreadable || refs.launch_template_unreadable {
-        return Disposition::NotAssessed("readable ImageId in complete DescribeInstances and DescribeLaunchTemplateVersions scope");
+    let empty = Refs::default();
+    let refs = inv.scoped.get(&scope(resource)).unwrap_or(&empty);
+    if incomplete(refs, &[("ec2", "DescribeInstances"), ("ec2", "DescribeLaunchTemplateVersions"), ("ec2", "DescribeLaunchConfigurations")]) {
+        return Disposition::NotAssessed("complete DescribeInstances, DescribeLaunchTemplateVersions and DescribeLaunchConfigurations scope for this image's account and region");
     }
-    if refs.instance_image_ids.contains(image) || refs.launch_template_image_ids.contains(image) {
+    if refs.instance_unreadable || refs.launch_template_unreadable || refs.launch_config_unreadable {
+        return Disposition::NotAssessed("readable ImageId in complete DescribeInstances, DescribeLaunchTemplateVersions and DescribeLaunchConfigurations scope");
+    }
+    if refs.instance_image_ids.contains(image) || refs.launch_template_image_ids.contains(image) || refs.launch_config_image_ids.contains(image) {
         return Disposition::NoFinding;
     }
     Disposition::Finding {
-        reason: "image with backing snapshot and no instance or launch template reference in complete scope; billed snapshot bytes unknown",
+        reason: "image with backing snapshot and no instance, launch template or launch configuration reference in complete scope; billed snapshot bytes unknown and sharing with other accounts not known",
         age_days: None,
         savings: None,
     }
@@ -363,15 +442,13 @@ pub fn unused_efs_throughput(
     let Some(inv) = &context.storage else {
         return Disposition::NotAssessed("reviewed EFS DescribeFileSystems catalog schema");
     };
-    let (Some(id), Some(state)) = (inv.efs_id, inv.efs_state) else {
+    let (Some(id), Some(mode), Some(provisioned)) = (inv.efs_id, inv.efs_throughput_mode, inv.efs_provisioned) else {
         return Disposition::NotAssessed("reviewed EFS DescribeFileSystems catalog schema");
     };
     if !complete(context, resource, EFS, "DescribeFileSystems")
         || !complete(context, resource, EFS, "DescribeMountTargets")
     {
-        return Disposition::NotAssessed(
-            "complete DescribeFileSystems and DescribeMountTargets scope for this file system's account and region",
-        );
+        return Disposition::NotAssessed("complete DescribeFileSystems and DescribeMountTargets scope for this file system's account and region");
     }
     let Some(fs) = text_field(record.root(), id) else {
         return Disposition::NotAssessed("FileSystemId matching the inventory resource ID");
@@ -379,32 +456,31 @@ pub fn unused_efs_throughput(
     if fs != resource.id.as_str() {
         return Disposition::NotAssessed("FileSystemId matching the inventory resource ID");
     }
-    let Some(state) = text_field(record.root(), state) else {
-        return Disposition::NotAssessed("State field present in text form");
+    let Some(mode) = text_field(record.root(), mode) else {
+        return Disposition::NotAssessed("ThroughputMode field present in text form");
     };
-    if state != "available" {
+    if mode != "provisioned" {
         return Disposition::NoFinding;
     }
-    let Some(refs) = inv.scoped.get(&scope(resource)) else {
-        return Disposition::Finding {
-            reason: "available file system with no mount target in complete DescribeMountTargets scope; mount consumers and billed throughput unknown",
-            age_days: None,
-            savings: None,
-        };
+    let Some(provisioned) = int_field(record.root(), provisioned) else {
+        return Disposition::NotAssessed("ProvisionedThroughputInMibps field present in integer form");
     };
+    if provisioned <= 0 {
+        return Disposition::NoFinding;
+    }
+    let empty = Refs::default();
+    let refs = inv.scoped.get(&scope(resource)).unwrap_or(&empty);
     if incomplete(refs, &[(EFS, "DescribeMountTargets")]) {
-        return Disposition::NotAssessed(
-            "complete DescribeMountTargets scope for this file system's account and region",
-        );
+        return Disposition::NotAssessed("complete DescribeMountTargets scope for this file system's account and region");
     }
     if refs.efs_mount_unreadable {
-        return Disposition::NotAssessed("readable FileSystemId and State in DescribeMountTargets scope");
+        return Disposition::NotAssessed("readable FileSystemId in DescribeMountTargets scope");
     }
     if refs.efs_mount_ids.contains(fs) {
         return Disposition::NoFinding;
     }
     Disposition::Finding {
-        reason: "available file system with no mount target in complete DescribeMountTargets scope; mount consumers and billed throughput unknown",
+        reason: "provisioned file system with positive ProvisionedThroughputInMibps and no mount target in complete DescribeMountTargets scope; mount consumers and billed throughput unknown",
         age_days: None,
         savings: None,
     }
@@ -416,15 +492,13 @@ pub fn expired_recovery_point(
     record: &Record,
 ) -> Disposition {
     let Some(inv) = &context.storage else {
-        return Disposition::NotAssessed("reviewed Backup DescribeRecoveryPointsByBackupVault catalog schema");
+        return Disposition::NotAssessed("reviewed Backup ListRecoveryPointsByBackupVault catalog schema");
     };
-    let (Some(arn), Some(created), Some(tier)) = (inv.recovery_arn, inv.recovery_created, inv.recovery_tier) else {
-        return Disposition::NotAssessed("reviewed Backup DescribeRecoveryPointsByBackupVault catalog schema");
+    let (Some(arn), Some(status), Some(calc), Some(delete_at)) = (inv.recovery_arn, inv.recovery_status, inv.recovery_calc, inv.recovery_delete_at) else {
+        return Disposition::NotAssessed("reviewed Backup ListRecoveryPointsByBackupVault catalog schema");
     };
     if !complete(context, resource, BACKUP, "ListRecoveryPointsByBackupVault") {
-        return Disposition::NotAssessed(
-            "complete ListRecoveryPointsByBackupVault scope for this recovery point's account and region",
-        );
+        return Disposition::NotAssessed("complete ListRecoveryPointsByBackupVault scope for this recovery point's account and region");
     }
     let Some(arn) = text_field(record.root(), arn) else {
         return Disposition::NotAssessed("RecoveryPointArn matching the inventory resource ID");
@@ -432,17 +506,20 @@ pub fn expired_recovery_point(
     if arn != resource.id.as_str() {
         return Disposition::NotAssessed("RecoveryPointArn matching the inventory resource ID");
     }
-    let Some(tier) = text_field(record.root(), tier) else {
-        return Disposition::NotAssessed("StorageTier field present in text form");
+    let Some(status) = text_field(record.root(), status) else {
+        return Disposition::NotAssessed("Status field present in text form");
     };
-    let Some(day) = time_day(record.root(), created) else {
-        return Disposition::NotAssessed("valid CreationDate at or before the observation");
+    if status != "COMPLETE" {
+        return Disposition::NoFinding;
+    }
+    let Some(delete_at) = delete_at_seconds(record.root(), calc, delete_at) else {
+        return Disposition::NotAssessed("readable CalculatedLifecycle DeleteAt");
     };
-    let age = context.observed_at_ms.div_euclid(86_400_000) - day;
-    if tier == "COMPLETE" && age >= 30 {
+    let observed_seconds = context.observed_at_ms.div_euclid(1000);
+    if delete_at < observed_seconds {
         Disposition::Finding {
-            reason: "WARM recovery point older than 30 days in complete DescribeRecoveryPointsByBackupVault scope; retention expiry, legal-hold and Vault Lock state unknown",
-            age_days: Some(age),
+            reason: "COMPLETE recovery point with CalculatedLifecycle DeleteAt earlier than the observation in complete ListRecoveryPointsByBackupVault scope; retention expiry, legal-hold and Vault Lock state unknown",
+            age_days: None,
             savings: None,
         }
     } else {
@@ -470,6 +547,14 @@ mod tests {
         Record::encode(&Value::Map(std::collections::BTreeMap::from([(Key::Field(a), av), (Key::Field(b), bv)]))).expect("record encodes")
     }
 
+    fn record_three(a: FieldId, av: Value, b: FieldId, bv: Value, c: FieldId, cv: Value) -> Record {
+        Record::encode(&Value::Map(std::collections::BTreeMap::from([(Key::Field(a), av), (Key::Field(b), bv), (Key::Field(c), cv)]))).expect("record encodes")
+    }
+
+    fn record_four(a: FieldId, av: Value, b: FieldId, bv: Value, c: FieldId, cv: Value, d: FieldId, dv: Value) -> Record {
+        Record::encode(&Value::Map(std::collections::BTreeMap::from([(Key::Field(a), av), (Key::Field(b), bv), (Key::Field(c), cv), (Key::Field(d), dv)]))).expect("record encodes")
+    }
+
     fn key(kind: &str, id: &str) -> ResourceKey {
         ResourceKey {
             account: AccountId::parse("123456789012").expect("account"),
@@ -488,12 +573,13 @@ mod tests {
     fn unattached_volume_finding_no_finding_missing_scope_unreadable() {
         let cat = catalog();
         let id = item_field(&cat, EC2, "DescribeVolumes", "VolumeId").expect("VolumeId");
+        let state = item_field(&cat, EC2, "DescribeVolumes", "State").expect("State");
         let attachments = item_field(&cat, EC2, "DescribeVolumes", "Attachments").expect("Attachments");
         let vol = "vol-01234567";
-        assert!(matches!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol), record_two(id, Value::Text(vol.into()), attachments, Value::List(vec![])))], true, unattached_volume), Disposition::Finding { .. }));
-        assert_eq!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol), record_two(id, Value::Text(vol.into()), attachments, Value::List(vec![Value::Map(std::collections::BTreeMap::new())])))], true, unattached_volume), Disposition::NoFinding);
-        assert!(matches!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol), record_two(id, Value::Text(vol.into()), attachments, Value::Text("x".into())))], true, unattached_volume), Disposition::NotAssessed(_)));
-        assert!(matches!(eval(cat, vec![(key(VOLUME_KIND, vol), record_two(id, Value::Text(vol.into()), attachments, Value::List(vec![])))], false, unattached_volume), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol), record_three(id, Value::Text(vol.into()), state, Value::Text("available".into()), attachments, Value::List(vec![])))], true, unattached_volume), Disposition::Finding { .. }));
+        assert_eq!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol), record_three(id, Value::Text(vol.into()), state, Value::Text("available".into()), attachments, Value::List(vec![Value::Map(std::collections::BTreeMap::new())])))], true, unattached_volume), Disposition::NoFinding);
+        assert!(matches!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol), record_three(id, Value::Text(vol.into()), state, Value::Text("available".into()), attachments, Value::Text("x".into())))], true, unattached_volume), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat, vec![(key(VOLUME_KIND, vol), record_three(id, Value::Text(vol.into()), state, Value::Text("available".into()), attachments, Value::List(vec![])))], false, unattached_volume), Disposition::NotAssessed(_)));
     }
 
     #[test]
@@ -501,53 +587,64 @@ mod tests {
         let cat = catalog();
         let id = item_field(&cat, EC2, "DescribeImages", "ImageId").expect("ImageId");
         let mappings = item_field(&cat, EC2, "DescribeImages", "BlockDeviceMappings").expect("BlockDeviceMappings");
+        let ebs = drill_field(&cat, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs"]).expect("Ebs");
+        let snapshot = drill_field(&cat, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs", "SnapshotId"]).expect("SnapshotId");
         let image = "ami-01234567";
-        assert!(matches!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(std::collections::BTreeMap::new())])))], true, stale_ami_backing_chain), Disposition::Finding { .. }));
+        let mut ebs_map = std::collections::BTreeMap::new();
+        ebs_map.insert(Key::Field(snapshot), Value::Text("snap-01234567".into()));
+        let mut mappings_map = std::collections::BTreeMap::new();
+        mappings_map.insert(Key::Field(ebs), Value::Map(ebs_map));
+        assert!(matches!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(mappings_map.clone())])))], true, stale_ami_backing_chain), Disposition::Finding { .. }));
         let inst_id = drill_field(&cat, EC2, "DescribeInstances", &["Reservations", "Instances", "ImageId"]).expect("DescribeInstances ImageId");
-        assert_eq!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(std::collections::BTreeMap::new())]))), (key(INSTANCE_KIND, "i-01234567"), record_with(inst_id, Value::Text(image.into())))], true, stale_ami_backing_chain), Disposition::NoFinding);
-        assert!(matches!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::Text("x".into())))], true, stale_ami_backing_chain), Disposition::NotAssessed(_)));
-        assert!(matches!(eval(cat, vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(std::collections::BTreeMap::new())])))], false, stale_ami_backing_chain), Disposition::NotAssessed(_)));
+        assert_eq!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(mappings_map.clone())]))), (key(INSTANCE_KIND, "i-01234567"), record_with(inst_id, Value::Text(image.into())))], true, stale_ami_backing_chain), Disposition::NoFinding);
+        assert!(matches!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![])))], true, stale_ami_backing_chain), Disposition::NoFinding));
+        assert!(matches!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(std::collections::BTreeMap::new())])))], true, stale_ami_backing_chain), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat, vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(mappings_map)])))], false, stale_ami_backing_chain), Disposition::NotAssessed(_)));
     }
 
     #[test]
     fn unused_efs_throughput_finding_no_finding_missing_scope_unreadable() {
         let cat = catalog();
         let id = item_field(&cat, EFS, "DescribeFileSystems", "FileSystemId").expect("FileSystemId");
-        let state = item_field(&cat, EFS, "DescribeFileSystems", "LifeCycleState").expect("LifeCycleState");
+        let mode = item_field(&cat, EFS, "DescribeFileSystems", "ThroughputMode").expect("ThroughputMode");
+        let provisioned = item_field(&cat, EFS, "DescribeFileSystems", "ProvisionedThroughputInMibps").expect("ProvisionedThroughputInMibps");
         let fs = "fs-01234567";
-        assert!(matches!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_two(id, Value::Text(fs.into()), state, Value::Text("available".into())))], true, unused_efs_throughput), Disposition::Finding { .. }));
-        let mount_id = item_field(&cat, EFS, "DescribeMountTargets", "FileSystemId").expect("DescribeMountTargets FileSystemId");
-        let mount_state = item_field(&cat, EFS, "DescribeMountTargets", "LifeCycleState").expect("DescribeMountTargets LifeCycleState");
-        assert_eq!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_two(id, Value::Text(fs.into()), state, Value::Text("available".into()))), (key(EFS_MOUNT_TARGET_KIND, "mt-01234567"), record_two(mount_id, Value::Text(fs.into()), mount_state, Value::Text("available".into())))], true, unused_efs_throughput), Disposition::NoFinding);
-        assert!(matches!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_two(id, Value::Text(fs.into()), state, Value::Bool(true)))], true, unused_efs_throughput), Disposition::NotAssessed(_)));
-        assert!(matches!(eval(cat, vec![(key(EFS_KIND, fs), record_two(id, Value::Text(fs.into()), state, Value::Text("available".into())))], false, unused_efs_throughput), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_three(id, Value::Text(fs.into()), mode, Value::Text("provisioned".into()), provisioned, Value::Int(100)))], true, unused_efs_throughput), Disposition::Finding { .. }));
+        assert_eq!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_three(id, Value::Text(fs.into()), mode, Value::Text("bursting".into()), provisioned, Value::Int(100)))], true, unused_efs_throughput), Disposition::NoFinding);
+        assert_eq!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_three(id, Value::Text(fs.into()), mode, Value::Text("provisioned".into()), provisioned, Value::Int(0)))], true, unused_efs_throughput), Disposition::NoFinding);
+        assert!(matches!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_two(id, Value::Text(fs.into()), mode, Value::Text("provisioned".into())))], true, unused_efs_throughput), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat, vec![(key(EFS_KIND, fs), record_three(id, Value::Text(fs.into()), mode, Value::Text("provisioned".into()), provisioned, Value::Int(100)))], false, unused_efs_throughput), Disposition::NotAssessed(_)));
     }
 
     #[test]
     fn expired_recovery_point_finding_no_finding_missing_scope_unreadable() {
         let cat = catalog();
         let arn = item_field(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "RecoveryPointArn").expect("RecoveryPointArn");
-        let created = item_field(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "CreationDate").expect("CreationDate");
-        let tier = item_field(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "Status").expect("Status");
+        let status = item_field(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "Status").expect("Status");
+        let calc = item_field(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "CalculatedLifecycle").expect("CalculatedLifecycle");
+        let delete_at = drill_field(&cat, BACKUP, "ListRecoveryPointsByBackupVault", &["CalculatedLifecycle", "DeleteAt"]).expect("DeleteAt");
         let rp = "arn:aws:backup:us-east-1:123456789012:recovery-point:01234567";
         let mut m = std::collections::BTreeMap::new();
         m.insert(Key::Field(arn), Value::Text(rp.into()));
-        m.insert(Key::Field(created), Value::Time(inventory_core::record::Time::new(86_400 * 50, 0).expect("time")));
-        m.insert(Key::Field(tier), Value::Text("COMPLETE".into()));
+        m.insert(Key::Field(status), Value::Text("COMPLETE".into()));
+        let mut calc_map = std::collections::BTreeMap::new();
+        calc_map.insert(Key::Field(delete_at), Value::Time(inventory_core::record::Time::new(86_400 * 50, 0).expect("time")));
+        m.insert(Key::Field(calc), Value::Map(calc_map));
         let old = Record::encode(&Value::Map(m)).expect("record encodes");
         assert!(matches!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp), old.clone())], true, expired_recovery_point), Disposition::Finding { .. }));
         let mut m2 = std::collections::BTreeMap::new();
         m2.insert(Key::Field(arn), Value::Text(rp.into()));
-        m2.insert(Key::Field(created), Value::Time(inventory_core::record::Time::new(86_400 * 99, 0).expect("time")));
-        m2.insert(Key::Field(tier), Value::Text("COMPLETE".into()));
-        let cold = Record::encode(&Value::Map(m2)).expect("record encodes");
-        assert_eq!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp), cold)], true, expired_recovery_point), Disposition::NoFinding);
+        m2.insert(Key::Field(status), Value::Text("COMPLETE".into()));
+        let mut calc_map2 = std::collections::BTreeMap::new();
+        calc_map2.insert(Key::Field(delete_at), Value::Time(inventory_core::record::Time::new(86_400 * 200, 0).expect("time")));
+        m2.insert(Key::Field(calc), Value::Map(calc_map2));
+        let future = Record::encode(&Value::Map(m2)).expect("record encodes");
+        assert_eq!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp), future)], true, expired_recovery_point), Disposition::NoFinding);
         let mut m3 = std::collections::BTreeMap::new();
         m3.insert(Key::Field(arn), Value::Text(rp.into()));
-        m3.insert(Key::Field(created), Value::Text("2024-01-01".into()));
-        m3.insert(Key::Field(tier), Value::Text("COMPLETE".into()));
-        let bad = Record::encode(&Value::Map(m3)).expect("record encodes");
-        assert!(matches!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp), bad)], true, expired_recovery_point), Disposition::NotAssessed(_)));
+        m3.insert(Key::Field(status), Value::Text("COMPLETE".into()));
+        let missing = Record::encode(&Value::Map(m3)).expect("record encodes");
+        assert!(matches!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp), missing)], true, expired_recovery_point), Disposition::NotAssessed(_)));
         assert!(matches!(eval(cat, vec![(key(RECOVERY_POINT_KIND, rp), old)], false, expired_recovery_point), Disposition::NotAssessed(_)));
     }
 }
