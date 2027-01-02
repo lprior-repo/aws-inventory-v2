@@ -260,7 +260,6 @@ fn given_global_source_when_arn_region_relation_projects_owner_then_region_is_re
         guard: None,
         components: Box::new([]),
     json_doc: None,
-        json_doc: None,
     };
     let key = ResourceKey {
         account: AccountId::parse("123456789012")?,

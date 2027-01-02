@@ -98,7 +98,6 @@ fn typed_rule()
         guard: None,
         components: Box::new([]),
     json_doc: None,
-        json_doc: None,
         scope: RelationScope::AccountRegion,
         owner: ReferenceOwnerRule::ExecutionAccount,
     })

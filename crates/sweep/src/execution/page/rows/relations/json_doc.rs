@@ -40,7 +40,7 @@ fn extract(doc: &JsonDocPlan, root: &serde_json::Value) -> Result<Vec<(String, K
 }
 
 fn redrive(root: &serde_json::Value) -> Result<Vec<(String, Kind, Box<[inventory_core::record::FieldId]>, Relation, RelationScope)>, SweepError> {
-    let mut out = Vec::new();
+    let mut out: Vec<(String, Kind, Box<[inventory_core::record::FieldId]>, Relation, RelationScope)> = Vec::new();
     if let Some(obj) = root.as_object() {
         if let Some(arn) = obj.get("deadLetterTargetArn").and_then(|v| v.as_str()) {
             out.push((arn.to_owned(), Kind::parse("AWS::SQS::Queue")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_DLQ")?, RelationScope::ArnRegion));
@@ -81,31 +81,31 @@ fn walk_states(node: &serde_json::Value, depth: usize, out: &mut Vec<(String, Ki
 
 fn resource_kind(resource: &str, node: &serde_json::Value) -> Result<Option<(String, Kind, Box<[inventory_core::record::FieldId]>, Relation)>, SweepError> {
     if resource.starts_with("arn:aws:lambda:") || resource.starts_with("arn:aws:lambda") {
-        return Ok(Some((resource.to_owned(), Kind::parse("AWS::Lambda::Function")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_FUNCTION")?));
+        return Ok(Some((resource.to_owned(), Kind::parse("AWS::Lambda::Function")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_FUNCTION")?)));
     }
     if resource == "arn:aws:states:::lambda:invoke" {
         if let Some(name) = node.get("Parameters").and_then(|p| p.get("FunctionName")).and_then(|v| v.as_str()) {
-            return Ok(Some((name.to_owned(), Kind::parse("AWS::Lambda::Function")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_FUNCTION")?));
+            return Ok(Some((name.to_owned(), Kind::parse("AWS::Lambda::Function")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_FUNCTION")?)));
         }
     }
     if resource.ends_with(":sqs:sendMessage") {
         if let Some(url) = node.get("Parameters").and_then(|p| p.get("QueueUrl")).and_then(|v| v.as_str()) {
-            return Ok(Some((url.to_owned(), Kind::parse("AWS::SQS::Queue")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_QUEUE")?));
+            return Ok(Some((url.to_owned(), Kind::parse("AWS::SQS::Queue")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_QUEUE")?)));
         }
     }
     if resource.ends_with(":sns:publish") {
         if let Some(arn) = node.get("Parameters").and_then(|p| p.get("TopicArn")).and_then(|v| v.as_str()) {
-            return Ok(Some((arn.to_owned(), Kind::parse("AWS::SNS::Topic")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_TOPIC")?));
+            return Ok(Some((arn.to_owned(), Kind::parse("AWS::SNS::Topic")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_TOPIC")?)));
         }
     }
     if resource.starts_with("arn:aws:dynamodb:") {
         if let Some(table) = node.get("Parameters").and_then(|p| p.get("TableName")).and_then(|v| v.as_str()) {
-            return Ok(Some((table.to_owned(), Kind::parse("AWS::DynamoDB::Table")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_TABLE")?));
+            return Ok(Some((table.to_owned(), Kind::parse("AWS::DynamoDB::Table")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_TABLE")?)));
         }
     }
     if resource == "arn:aws:states:::states:startExecution" {
         if let Some(arn) = node.get("Parameters").and_then(|p| p.get("StateMachineArn")).and_then(|v| v.as_str()) {
-            return Ok(Some((arn.to_owned(), Kind::parse("AWS::StepFunctions::StateMachine")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_STATE_MACHINE")?));
+            return Ok(Some((arn.to_owned(), Kind::parse("AWS::StepFunctions::StateMachine")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_STATE_MACHINE")?)));
         }
     }
     Ok(None)
