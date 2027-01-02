@@ -1,3 +1,4 @@
+mod json_doc;
 mod target;
 
 use crate::{SweepError, record, resource_projection};
