@@ -67,13 +67,16 @@ fn verify_lambda_discovery(
     let mut expected = lambda_child_names();
     assert_eq!(ordinary.len(), expected.len());
     assert_eq!(child_operations(&ordinary), expected);
+    assert_getfunction_configuration_child(&ordinary, true)?;
     assert_lambda_children_bound_to_function(compiled, &ordinary)?;
     let optimized = lambda_children(
         compiled, parent, consumers, account, home, sweep, scope, true,
     )?;
-    assert_eq!(optimized.len(), expected.len() - 1);
+    assert_eq!(optimized.len(), expected.len() - 2);
     assert_bulk_version_child(&optimized, false)?;
+    assert_getfunction_configuration_child(&optimized, false)?;
     expected.remove("ListVersionsByFunction");
+    expected.remove("GetFunctionConfiguration");
     assert_eq!(optimized.len(), expected.len());
     assert_eq!(child_operations(&optimized), expected);
     assert_lambda_children_bound_to_function(compiled, &optimized)?;
@@ -117,6 +120,19 @@ fn assert_lambda_children_bound_to_function(
             "{operation} child must be bound to the selected function name"
         );
     }
+    Ok(())
+}
+
+fn assert_getfunction_configuration_child(children: &[WorkSpec], expected: bool) -> TestResult {
+    let configuration = children
+        .iter()
+        .filter(|child| child.scope().operation().as_str() == "GetFunctionConfiguration")
+        .count();
+    assert_eq!(
+        configuration,
+        usize::from(expected),
+        "bulk mode must retain a GetFunctionConfiguration producer only when the parent is not listed"
+    );
     Ok(())
 }
 
