@@ -2,7 +2,7 @@ use crate::dag::estate::layout::MAX_ESTATE_NODES;
 use crate::data::{Edge, Estate, Graph, Row};
 use inventory_read::model::{GraphEdge, GraphNode};
 use inventory_relationships::traversal::{Goal, Limits, Search, Trace};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 const INVALID: &str = "Trace unavailable · refresh the deployment snapshot and relationships";
@@ -16,7 +16,6 @@ pub(crate) struct Deployments {
 pub(crate) struct DeploymentTrace<'a> {
     snapshot: &'a Deployments,
     root: usize,
-    incoming: bool,
     trace: Trace,
 }
 
@@ -40,6 +39,25 @@ impl Deployments {
         from: &GraphNode,
         to: Option<&GraphNode>,
         limits: Limits,
+    ) -> Result<DeploymentTrace<'_>, String> {
+        self.trace_with_goal(from, to, limits, Goal::Incoming).await
+    }
+
+    pub(crate) async fn trace_bidirectional(
+        &self,
+        from: &GraphNode,
+        to: Option<&GraphNode>,
+        limits: Limits,
+    ) -> Result<DeploymentTrace<'_>, String> {
+        self.trace_with_goal(from, to, limits, Goal::Both).await
+    }
+
+    async fn trace_with_goal(
+        &self,
+        from: &GraphNode,
+        to: Option<&GraphNode>,
+        limits: Limits,
+        impact_goal: Goal,
     ) -> Result<DeploymentTrace<'_>, String> {
         let mut keys = HashMap::with_capacity(self.rows.len());
         let mut root = None;
@@ -67,7 +85,7 @@ impl Deployments {
         let goal = if to.is_some() {
             Goal::Directed(target.ok_or(missing)?)
         } else {
-            Goal::Incoming
+            impact_goal
         };
         let mut search = Search::new(goal);
         for (index, edge) in self.edges.iter().enumerate() {
@@ -87,7 +105,6 @@ impl Deployments {
         Ok(DeploymentTrace {
             snapshot: self,
             root: resolved_root,
-            incoming: to.is_none(),
             trace,
         })
     }
@@ -104,8 +121,15 @@ impl DeploymentTrace<'_> {
             truncated: self.limited(),
             ..Graph::default()
         };
+        graph.tag_root = graph.nodes.first().map(|row| row.key.as_str().into());
+        let mut visited = HashSet::from([self.root]);
         for step in &self.trace.steps {
-            let next = if self.incoming { step.from } else { step.to };
+            let next = if visited.contains(&step.from) {
+                step.to
+            } else {
+                step.from
+            };
+            visited.insert(next);
             graph
                 .nodes
                 .push(self.snapshot.rows.get(next).ok_or(INVALID)?.clone());

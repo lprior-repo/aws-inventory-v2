@@ -143,3 +143,39 @@ fn limits_are_explicit_and_the_target_is_preferred_over_an_unrelated_branch() {
         }]
     );
 }
+
+#[test]
+fn both_traverses_outgoing_and_incoming_edges_and_visits_each_node_once() {
+    let trace = fixture(Goal::Both).trace(1, LIMITS);
+    assert!(!trace.limited);
+    assert_eq!(
+        trace.steps,
+        [
+            Step {
+                from: 0,
+                to: 1,
+                edge: 0,
+                depth: 1
+            },
+            Step {
+                from: 1,
+                to: 2,
+                edge: 1,
+                depth: 1
+            },
+            Step {
+                from: 4,
+                to: 2,
+                edge: 3,
+                depth: 2
+            },
+        ]
+    );
+}
+
+#[test]
+fn both_self_loops_are_rejected_at_insertion() {
+    let mut search = Search::new(Goal::Both);
+    search.insert(7, 7, 9, "SELF");
+    assert_eq!(search.trace(7, LIMITS), Trace::default());
+}
