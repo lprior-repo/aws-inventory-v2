@@ -156,7 +156,7 @@ pub fn answer_json(
         .filter_map(|row| resource_column.and_then(|column| row.get(column)).cloned())
         .collect::<Vec<_>>();
     json!({
-        "status": "complete",
+        "status": if answer.truncated { "truncated" } else { "complete" },
         "query": {
             "id": query.id().to_string(),
             "name": query.name(),
