@@ -47,13 +47,6 @@ pub(super) async fn library_pass(
     }
 }
 
-fn all_scopes_complete(scopes: &[inventory_assessment::query::library::projection::CapturedScope]) -> bool {
-    !scopes.is_empty()
-        && scopes
-            .iter()
-            .all(|scope| scope.coverage() == inventory_assessment::query::library::projection::CapturedCoverage::Complete)
-}
-
 async fn run(
     url: &str,
     subject: Subject,
@@ -149,40 +142,4 @@ async fn run(
         }
     };
     Ok(from_outcome(subject, question, outcome))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::all_scopes_complete;
-    use inventory_assessment::query::library::projection::{CapturedCoverage, CapturedScope};
-    use inventory_core::inventory::{AccountId, Kind, Region};
-
-    fn scope(coverage: CapturedCoverage) -> CapturedScope {
-        CapturedScope::new(
-            AccountId::parse("111111111111").unwrap(),
-            Region::parse("us-east-1").unwrap(),
-            Kind::parse("ec2-instance").unwrap(),
-            coverage,
-        )
-    }
-
-    #[test]
-    fn all_complete_scopes_pass_the_gate() {
-        assert!(all_scopes_complete(&[scope(CapturedCoverage::Complete)]));
-    }
-
-    #[test]
-    fn one_incomplete_scope_refuses_the_capture() {
-        assert!(!all_scopes_complete(&[
-            scope(CapturedCoverage::Complete),
-            scope(CapturedCoverage::Unknown(
-                inventory_assessment::query::library::projection::CoverageFailure::Partial,
-            )),
-        ]));
-    }
-
-    #[test]
-    fn empty_capture_fails_the_gate() {
-        assert!(!all_scopes_complete(&[]));
-    }
 }

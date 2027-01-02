@@ -93,12 +93,12 @@ impl QuestionPanel {
         }
     }
 
-    fn selected_entry_index(selected: Option<usize>, len: usize) -> Option<usize> {
-        selected.filter(|index| *index < len)
+    fn visible_selection(selected: Option<usize>, matches: &[usize]) -> Option<usize> {
+        selected.filter(|index| matches.contains(index))
     }
 
     fn selected_entry(&self) -> Option<&Entry> {
-        Self::selected_entry_index(self.selected, self.entries.len())
+        Self::visible_selection(self.selected, &self.matches)
             .and_then(|index| self.entries.get(index))
     }
 
@@ -277,13 +277,13 @@ mod tests {
     }
 
     #[test]
-    fn selected_entry_uses_entry_index_not_position() {
-        assert_eq!(QuestionPanel::selected_entry_index(Some(2), 3), Some(2));
-        assert_eq!(QuestionPanel::selected_entry_index(Some(1), 3), Some(1));
-        assert_eq!(QuestionPanel::selected_entry_index(Some(3), 3), None);
-        assert_eq!(QuestionPanel::selected_entry_index(None, 3), None);
+    fn the_detail_belongs_to_a_row_that_the_search_still_shows() {
+        assert_eq!(QuestionPanel::visible_selection(Some(7), &[2, 7]), Some(7));
+        assert_eq!(QuestionPanel::visible_selection(Some(1), &[2, 7]), None);
+        assert_eq!(QuestionPanel::visible_selection(None, &[2, 7]), None);
     }
 
+    #[test]
     fn row_count_text_uses_singular_for_one() {
         assert_eq!(row_count_text(1), "1 row");
         assert_eq!(row_count_text(2), "2 rows");
