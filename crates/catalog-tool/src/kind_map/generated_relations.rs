@@ -1,6 +1,6 @@
 use super::{
-    fingerprint, operations, rows, validation::row_error, KindMap, KindMapError, RelationMapping,
-    RelationPath, RelationSource, RelationTarget,
+    KindMap, KindMapError, RelationMapping, RelationPath, RelationSource, RelationTarget,
+    fingerprint, operations, rows, validation::row_error,
 };
 use crate::smithy::fields::publish::read_bytes;
 use std::{collections::BTreeSet, path::Path};

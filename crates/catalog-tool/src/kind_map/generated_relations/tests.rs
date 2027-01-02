@@ -210,8 +210,8 @@ fn given_exactly_10000_blank_lines_when_loaded_then_line_bound_accepts_input() -
 }
 
 #[test]
-fn given_missing_generated_file_when_repository_loaded_then_generation_error_is_returned(
-) -> TestResult {
+fn given_missing_generated_file_when_repository_loaded_then_generation_error_is_returned()
+-> TestResult {
     let root = tempfile::tempdir()?;
     let error = crate::kind_map::load(
         root.path(),
@@ -309,8 +309,8 @@ fn given_special_scope_when_hand_loaded_then_it_is_rejected() -> TestResult {
 }
 
 #[test]
-fn given_hand_file_without_generated_file_when_repository_loaded_then_hand_rows_survive_the_error(
-) -> TestResult {
+fn given_hand_file_without_generated_file_when_repository_loaded_then_hand_rows_survive_the_error()
+-> TestResult {
     let root = tempfile::tempdir()?;
     std::fs::create_dir(root.path().join("catalog"))?;
     std::fs::write(root.path().join(crate::relations::HAND_PATH), UNREVIEWED)?;
