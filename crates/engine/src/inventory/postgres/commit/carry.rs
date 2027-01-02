@@ -322,11 +322,9 @@ mod tests {
         assert!(matches!(error, StoreError::Invalid("carried resource deleted since previous observation")));
         Ok(())
     }
-}
+
 
 #[cfg(test)]
-mod carry_tests2 {
-    use super::tests::*;
     #[tokio::test]
     #[ignore = "requires INVENTORY_POSTGRES_URL"]
     async fn carry_unchanged_parent_reobserved_still_succeeds() -> TestResult {
