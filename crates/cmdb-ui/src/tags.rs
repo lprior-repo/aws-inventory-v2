@@ -185,7 +185,26 @@ impl TagsPanel {
         self.view
             .label(cx, ids!(tags_summary))
             .set_visible(cx, self.unavailable.is_none());
+        self.sync_unsourced(cx, table);
         self.refresh(cx);
+    }
+
+    fn sync_unsourced(&mut self, cx: &mut Cx, table: &ResourceTable) {
+        let kinds = &table.estate().unsourced_tag_kinds;
+        let label = self.view.label(cx, ids!(tags_unsourced));
+        if kinds.is_empty() {
+            label.set_visible(cx, false);
+            return;
+        }
+        label.set_visible(cx, true);
+        label.set_text(
+            cx,
+            &format!(
+                "Tag source alarm: {} stored resource type(s) have no tag source: {}",
+                kinds.len(),
+                kinds.join(", ")
+            ),
+        );
     }
 
     fn write_tag_summary(&mut self, cx: &mut Cx, summary: TagSummary) {
