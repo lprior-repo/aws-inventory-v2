@@ -120,7 +120,7 @@ impl Evidence {
             return None;
         }
         let signal = self.signal(lease.scope())?;
-        if !matches!(stage, PageStage::Commit { commit, .. } if commit.done && commit.observations.is_empty())
+        if !matches!(stage, PageStage::Commit { commit, .. } if commit.done && commit.observations.is_empty() && commit.next_token.is_none())
         {
             signal.send_replace(Some(false));
             return None;
