@@ -193,6 +193,12 @@ mod needs_full_read_tests {
     use crate::change_history::decision::{ChangeWindow, evaluate_history};
     use crate::change_history::events::{ChangeEvent, EventName, HistoryError, ParentRef};
 
+    fn scope(service: &str, operation: &str, parent: ResourceKey) -> ScopeKey {
+        ScopeKey::new(AccountId::parse("123456789012").unwrap(), Region::parse("us-east-1").unwrap(), ServiceId::parse(service).unwrap(), OperationId::parse(operation).unwrap(), Some(parent)).unwrap()
+    }
+    fn parent_key(id: &str) -> ResourceKey {
+        ResourceKey { account: AccountId::parse("123456789012").unwrap(), region: Region::parse("us-east-1").unwrap(), kind: Kind::parse("AWS::Lambda::Function").unwrap(), id: ResourceId::parse(id).unwrap() }
+    }
     fn scope_no_parent(service: &str, operation: &str) -> ScopeKey {
         ScopeKey::new(AccountId::parse("123456789012").unwrap(), Region::parse("us-east-1").unwrap(), ServiceId::parse(service).unwrap(), OperationId::parse(operation).unwrap(), None).unwrap()
     }
