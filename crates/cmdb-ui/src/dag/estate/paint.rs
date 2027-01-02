@@ -324,13 +324,6 @@ struct LabelPlacement<'a> {
     lit: bool,
 }
 
-fn label_skip<'a>(
-    dots: &'a Range<usize>,
-    none: &'a Range<usize>,
-    include_dots: bool,
-) -> &'a Range<usize> {
-    if include_dots { dots } else { none }
-}
 
 impl EstateMap {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
@@ -672,7 +665,6 @@ impl EstateMap {
         let focus = self.focus_active();
         let featured = [self.selected, self.hover];
         let scope = self.scope_rank();
-        let none = 0..0;
 
         for slot in 0..self.labels.len() {
             let Some(node) = self.labels.get(slot).map(|present_slot| present_slot.node) else {
@@ -691,7 +683,7 @@ impl EstateMap {
             if !wanted || !(hub || lit || everyone) {
                 continue;
             }
-            let skip = label_skip(&dots, &none, hub || lit);
+            let skip = &dots;
             let fits = self.place_name(
                 cx,
                 slot,

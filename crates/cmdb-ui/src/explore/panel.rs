@@ -24,6 +24,61 @@ impl NeighbourRow {
     pub fn off_canvas(&self) -> usize {
         self.total.saturating_sub(self.shown)
     }
+
+    #[must_use]
+    pub fn label(&self) -> String {
+        let plus = if self.partial { "+" } else { "" };
+        format!(
+            "{} {} · {}{plus} · {} · {} hidden",
+            self.arrow(),
+            self.relation,
+            self.total,
+            kind_label(&self.kind),
+            self.off_canvas()
+        )
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdentityHeader {
+    pub name: String,
+    pub kind: String,
+    pub account: String,
+    pub region: String,
+    pub id: String,
+}
+
+impl IdentityHeader {
+    #[must_use]
+    pub fn from_row(name: &str, kind: &str, account: &str, region: &str, id: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            kind: kind.to_owned(),
+            account: account.to_owned(),
+            region: region.to_owned(),
+            id: id.to_owned(),
+        }
+    }
+
+    #[must_use]
+    pub fn title(&self) -> String {
+        self.name.clone()
+    }
+
+    #[must_use]
+    pub fn meta(&self) -> String {
+        format!("{} · {} · {}", self.kind, self.account, self.region)
+    }
+
+    #[must_use]
+    pub fn id_line(&self) -> String {
+        format!("ID · {}", self.id)
+    }
+}
+
+#[must_use]
+pub fn identity_first(selected: Option<&IdentityHeader>) -> bool {
+    selected.is_some()
 }
 
 impl ExploreGraph {
@@ -282,6 +337,34 @@ mod tests {
             return Err("shown again should clear the hidden state".to_owned());
         }
         Ok(())
+    }
+
+    #[test]
+    fn given_partial_group_when_labelled_then_relation_total_and_plus_show() {
+        let row = NeighbourRow {
+            relation: "uses".to_owned(),
+            outgoing: true,
+            kind: "AWS::EC2::Instance".to_owned(),
+            total: 2556,
+            shown: 8,
+            partial: true,
+            stack: Some("stack:root:uses:out:Instance".to_owned()),
+        };
+        let label = row.label();
+        assert!(label.contains("→ uses"));
+        assert!(label.contains("2556+"));
+        assert!(label.contains("2548 hidden"));
+    }
+
+    #[test]
+    fn given_selected_resource_when_identity_header_built_then_identity_comes_first() {
+        let header = IdentityHeader::from_row("web", "AWS::EC2::Instance", "123456789012", "us-east-1", "i-1");
+        assert_eq!(header.title(), "web");
+        assert!(header.meta().contains("AWS::EC2::Instance"));
+        assert!(header.meta().contains("123456789012"));
+        assert!(header.id_line().contains("i-1"));
+        assert!(identity_first(Some(&header)));
+        assert!(!identity_first(None));
     }
 
     #[test]

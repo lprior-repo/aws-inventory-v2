@@ -504,7 +504,11 @@ impl App {
             self.explore_find_at = Some(index);
             if let Some(id) = matches.get(index) {
                 self.clear_explore_edge(cx);
-                self.explore_select(cx, id);
+                if let Some(row) = self.explore_rows.get(id).cloned() {
+                    self.explore_seed_row(cx, row);
+                } else {
+                    self.explore_select(cx, id);
+                }
                 self.explore_centre_selected(cx);
             }
         }
@@ -1178,7 +1182,8 @@ impl App {
         if !self.explore_active() {
             return;
         }
-        let selected = self.selected_row(cx).map(|row| row.key);
+        let selected_full = self.selected_row(cx);
+        let selected = selected_full.as_ref().map(|row| row.key.clone());
         let expanded = match (marks, selected.as_deref()) {
             (Some(present_marks), Some(key)) => present_marks.expanded.contains(key),
             _ => false,
@@ -1186,6 +1191,15 @@ impl App {
         let rows: Vec<NeighbourRow> = selected
             .as_deref()
             .map_or_else(Vec::new, |key| self.explore.neighbour_rows(key));
+        let identity = selected_full.as_ref().map(|row| {
+            crate::explore::IdentityHeader::from_row(&row.name, &row.kind, &row.account, &row.region, &row.id)
+        });
+        self.ui.widget(cx, ids!(identity_header)).set_visible(cx, identity.is_some());
+        if let Some(present) = identity {
+            self.ui.label(cx, ids!(identity_name)).set_text(cx, &present.title());
+            self.ui.label(cx, ids!(identity_meta)).set_text(cx, &present.meta());
+            self.ui.label(cx, ids!(identity_id)).set_text(cx, &present.id_line());
+        }
         let note = match (selected.is_some(), expanded, rows.is_empty()) {
             (false, _, _) => "Select a resource to list its neighbours.".to_owned(),
             (true, false, _) => "Not expanded yet. Expand it to load its neighbours.".to_owned(),
@@ -1265,17 +1279,15 @@ impl App {
             ) else {
                 continue;
             };
-            let partial = if present_row.partial { "+" } else { "" };
-            self.ui.label(cx, relation).set_text(
-                cx,
-                &format!("{} {}", present_row.arrow(), present_row.relation),
-            );
+            self.ui
+                .label(cx, relation)
+                .set_text(cx, &present_row.label());
             self.ui
                 .label(cx, kind)
                 .set_text(cx, &panel::kind_label(&present_row.kind));
             self.ui.label(cx, count).set_text(
                 cx,
-                &format!("{} of {}{partial}", present_row.shown, present_row.total),
+                &format!("{} of {}{}", present_row.shown, present_row.total, if present_row.partial { "+" } else { "" }),
             );
             let refused = present_row
                 .stack

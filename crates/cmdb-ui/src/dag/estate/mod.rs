@@ -191,6 +191,8 @@ pub struct EstateMap {
     tip_held: bool,
     #[rust]
     chip_page: usize,
+    #[rust]
+    home_scope_seeded: bool,
 }
 
 fn build_display_model(
@@ -297,6 +299,7 @@ impl EstateMap {
             self.redraw(cx);
             return false;
         }
+        self.home_scope_seeded = false;
         let selected = self
             .selected
             .and_then(|node| self.model.key(node))
@@ -327,6 +330,18 @@ impl EstateMap {
             .scope
             .take()
             .filter(|name| scope::is_service(self.model.services(), name));
+        if !self.home_scope_seeded && self.scope.is_none() {
+            if let Some(group) = self.model.largest_service_group() {
+                if let Some(rank) = group.service {
+                    if let Some(name) = self.model.services().get(rank).map(|s| s.name.clone()) {
+                        if scope::is_service(self.model.services(), &name) {
+                            self.scope = Some(name);
+                            self.home_scope_seeded = true;
+                        }
+                    }
+                }
+            }
+        }
         self.camera.stop();
         self.needs_fit = true;
         self.tip_changed(cx);
@@ -430,6 +445,14 @@ impl EstateMap {
         self.move_camera(cx, home);
     }
 
+    pub fn search_key(&mut self, cx: &mut Cx, key: &str) -> bool {
+        if !self.show_key(cx, key) {
+            return false;
+        }
+        self.select_key(cx, Some(key));
+        true
+    }
+
     pub fn show_key(&mut self, cx: &mut Cx, key: &str) -> bool {
         let Some([x, y]) = self
             .model
@@ -483,6 +506,15 @@ impl EstateMap {
 
     fn home_view(&self) -> ViewTransform {
         let layout = self.model.layout();
+        if let Some(group) = layout.largest_service_group() {
+            let radius = group.radius;
+            return ViewTransform::frame_floored(
+                self.map_rect,
+                [group.centre[0] - radius, group.centre[1] - radius, radius * 2.0, radius * 2.0],
+                crate::dag::view::MAX_SCALE,
+                paint::LABEL_SCALE,
+            );
+        }
         ViewTransform::fit_within(
             self.map_rect,
             layout.width(),

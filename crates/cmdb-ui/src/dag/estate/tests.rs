@@ -197,7 +197,21 @@ fn groups_count_components_and_standalone_resources() {
         .iter()
         .map(|caption| caption.text.as_str())
         .collect();
-    assert_eq!(captions, ["S3 · 5", "SNS · 1"]);
+    assert_eq!(captions, ["S3 · 5 resources", "SNS · 1 resources"]);
+}
+
+#[test]
+fn largest_service_group_is_the_largest_service_group() {
+    let model = EstateModel::build(&estate());
+    let group = model.largest_service_group().expect("service groups exist");
+    assert_eq!(group.size, 5);
+    assert_eq!(group.service, Some(4));
+}
+
+#[test]
+fn missing_connections_counts_edges_whose_endpoint_is_not_drawn() {
+    let model = EstateModel::build(&estate());
+    assert_eq!(model.missing_connections(), 1);
 }
 
 #[test]

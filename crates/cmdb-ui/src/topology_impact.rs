@@ -110,15 +110,15 @@ impl TopologyImpact {
 
     pub fn status(&self) -> String {
         let Some(root) = &self.root else {
-            return "Trace which recorded resources can reach the selection through incoming edges.".to_owned();
+            return "Trace which recorded resources can reach the selection through incoming and outgoing edges.".to_owned();
         };
         let status = match &self.report {
             Some(Ok(report)) => report.status.as_str(),
             Some(Err(error)) => error.as_str(),
             None if self.pending.as_ref().is_some_and(Pending::valid) => {
-                "Tracing incoming relationships…"
+                "Tracing both directions…"
             }
-            None => "Ready to trace incoming relationships.",
+            None => "Ready to trace both directions.",
         };
         format!(
             "{} · {status}",
@@ -142,15 +142,20 @@ pub(crate) async fn trace_estate(
             },
         )
         .await?;
-    let witnesses = trace.witnesses()?;
+    let witnesses: Vec<Witness> = trace
+        .witnesses()?
+        .into_iter()
+        .map(|(depth, edge)| (depth, edge, false))
+        .collect();
     let mut hops = [0_usize; MAX_HOPS];
-    for (depth, _) in &witnesses {
+    for (depth, _, _) in &witnesses {
         let Some(layer) = depth.checked_sub(1).and_then(|n| hops.get_mut(n)) else {
             return Err("Invalid relationship distance".to_owned());
         };
         *layer = layer.saturating_add(1);
     }
-    let mut status = impact_status(witnesses.len(), &hops, trace.limited());
+    let outgoing = witnesses.iter().filter(|(_, _, outgoing)| *outgoing).count();
+    let mut status = impact_status(witnesses.len(), &hops, trace.limited(), outgoing);
     status.push_str(" · verified deployments only");
     Ok(ImpactReport {
         graph: trace.graph()?,
@@ -187,7 +192,7 @@ pub(crate) async fn trace(
         status,
         evidence,
     } = impact_trace(root, &mut reader, scope).await?;
-    let mut graph = graph_from_edges(root, witnesses.into_iter().map(|(_, edge)| edge).collect())?;
+    let mut graph = graph_from_edges(root, witnesses.into_iter().map(|(_, edge, _)| edge).collect())?;
     let keys = graph
         .nodes
         .iter()
@@ -214,8 +219,21 @@ pub(crate) async fn trace(
     })
 }
 
+type Witness = (usize, GraphEdge, bool);
+
+#[must_use]
+pub fn direction_word(outgoing: bool) -> &'static str {
+    if outgoing { "outgoing" } else { "incoming" }
+}
+
+#[must_use]
+pub fn is_bidirectional(witnesses: &[Witness]) -> bool {
+    witnesses.iter().any(|(_, _, outgoing)| *outgoing)
+        && witnesses.iter().any(|(_, _, outgoing)| !*outgoing)
+}
+
 struct ImpactTrace {
-    witnesses: Vec<(usize, GraphEdge)>,
+    witnesses: Vec<Witness>,
     status: String,
     evidence: String,
 }
@@ -252,7 +270,7 @@ struct Layer<'a> {
 struct ImpactSearch<'a, 'b> {
     scope: &'a TraceScope<'b>,
     seen: HashSet<ResourceKey>,
-    witnesses: Vec<(usize, GraphEdge)>,
+    witnesses: Vec<Witness>,
     limited: bool,
 }
 
@@ -262,6 +280,7 @@ impl ImpactSearch<'_, '_> {
         edge: GraphEdge,
         layer: &mut Layer<'_>,
         next: &mut Vec<GraphNode>,
+        outgoing: bool,
     ) -> Result<bool, String> {
         let from = edge
             .from
@@ -278,7 +297,33 @@ impl ImpactSearch<'_, '_> {
         *layer.count = layer.count.saturating_add(1);
         let distance = layer.depth.saturating_add(1);
         next.push(edge.from.clone());
-        self.witnesses.push((distance, edge));
+        self.witnesses.push((distance, edge, outgoing));
+        Ok(true)
+    }
+
+    async fn expand_direction<F: Frontier>(
+        &mut self,
+        reader: &mut F,
+        group: &[GraphNode],
+        layer: &mut Layer<'_>,
+        next: &mut Vec<GraphNode>,
+        direction: EdgeDirection,
+    ) -> Result<bool, String> {
+        let batches = reader
+            .frontier(group, MAX_EDGES_PER_NODE, direction)
+            .await
+            .map_err(|error| error.to_string())?;
+        self.limited |= batches.iter().any(|(_, more)| *more);
+        let outgoing = direction == EdgeDirection::Outgoing;
+        for edge in batches
+            .into_iter()
+            .flat_map(|(edges, _)| edges)
+            .filter(|edge| self.scope.permits(edge))
+        {
+            if !self.absorb(edge, layer, next, outgoing)? {
+                return Ok(false);
+            }
+        }
         Ok(true)
     }
 
@@ -289,21 +334,11 @@ impl ImpactSearch<'_, '_> {
         layer: &mut Layer<'_>,
         next: &mut Vec<GraphNode>,
     ) -> Result<bool, String> {
-        let batches = reader
-            .frontier(group, MAX_EDGES_PER_NODE, EdgeDirection::Incoming)
-            .await
-            .map_err(|error| error.to_string())?;
-        self.limited |= batches.iter().any(|(_, more)| *more);
-        for edge in batches
-            .into_iter()
-            .flat_map(|(edges, _)| edges)
-            .filter(|edge| self.scope.permits(edge))
-        {
-            if !self.absorb(edge, layer, next)? {
-                return Ok(false);
-            }
+        if !self.expand_direction(reader, group, layer, next, EdgeDirection::Incoming).await? {
+            return Ok(false);
         }
-        Ok(true)
+        self.expand_direction(reader, group, layer, next, EdgeDirection::Outgoing)
+            .await
     }
 
     async fn expand_layer<F: Frontier>(
@@ -350,7 +385,12 @@ async fn impact_trace<F: Frontier>(
         }
         frontier = next;
     }
-    let mut status = impact_status(search.witnesses.len(), &hops, search.limited);
+    let outgoing = search
+        .witnesses
+        .iter()
+        .filter(|(_, _, outgoing)| *outgoing)
+        .count();
+    let mut status = impact_status(search.witnesses.len(), &hops, search.limited, outgoing);
     if scope.restricted() {
         status.push_str(" · verified deployments only");
     }
@@ -362,12 +402,17 @@ async fn impact_trace<F: Frontier>(
     })
 }
 
-fn impact_status(count: usize, hops: &[usize; MAX_HOPS], limited: bool) -> String {
+fn impact_status(
+    count: usize,
+    hops: &[usize; MAX_HOPS],
+    limited: bool,
+    outgoing: usize,
+) -> String {
     let qualifier = if limited { "at least " } else { "" };
     let distances = if limited { "observed " } else { "" };
     let [first, second, third] = hops;
     format!(
-        "{qualifier}{count} reachable within 3 hops · {distances}H1 {first} / H2 {second} / H3 {third}{}",
+        "{qualifier}{count} reachable within 3 hops both directions · {distances}H1 {first} / H2 {second} / H3 {third} · {outgoing} outgoing{}",
         if limited { " · scan limited" } else { "" }
     )
 }
@@ -375,22 +420,23 @@ fn impact_status(count: usize, hops: &[usize; MAX_HOPS], limited: bool) -> Strin
 fn impact_evidence(
     root: &GraphNode,
     status: &str,
-    witnesses: &[(usize, GraphEdge)],
+    witnesses: &[Witness],
 ) -> Result<String, String> {
     let describe =
         |node: &GraphNode| format!("{}/{}/{}/{}", node.account, node.region, node.kind, node.id);
     let mut evidence = format!(
-        "Recorded incoming reachability for {}\n{status}\nMinimum observed distance | Source → Target | Relationship [provenance]\n",
+        "Recorded reachability both directions for {}\n{status}\nMinimum observed distance | Source → Target | Relationship [provenance] (direction)\n",
         describe(root)
     );
-    for (distance, edge) in witnesses {
+    for (distance, edge, outgoing) in witnesses {
         writeln!(
             evidence,
-            "{distance} | {} → {} | {} [{}]",
+            "{distance} | {} → {} | {} [{}] ({})",
             describe(&edge.from),
             describe(&edge.to),
             edge.relation,
-            edge.provenance
+            edge.provenance,
+            direction_word(*outgoing)
         )
         .map_err(|error| error.to_string())?;
     }
@@ -522,7 +568,7 @@ mod tests {
         let impact = TopologyImpact::default();
         assert_eq!(
             impact.status(),
-            "Trace which recorded resources can reach the selection through incoming edges."
+            "Trace which recorded resources can reach the selection through incoming and outgoing edges."
         );
         assert!(!impact.active());
         assert!(impact.available());
@@ -542,7 +588,7 @@ mod tests {
         );
         assert!(impact.active());
         assert!(!impact.available());
-        assert_eq!(impact.status(), "root · Tracing incoming relationships…");
+        assert_eq!(impact.status(), "root · Tracing both directions…");
         assert!(impact.graph().is_none());
         assert!(settle(&mut impact));
         assert!(impact.available());
@@ -596,7 +642,7 @@ mod tests {
         assert!(impact.graph().is_none());
         assert_eq!(
             impact.status(),
-            "Trace which recorded resources can reach the selection through incoming edges."
+            "Trace which recorded resources can reach the selection through incoming and outgoing edges."
         );
     }
 
@@ -617,7 +663,7 @@ mod tests {
         assert!(impact.graph().is_none());
         assert_eq!(
             impact.status(),
-            "root · Ready to trace incoming relationships."
+            "root · Ready to trace both directions."
         );
         let status = finished(&mut impact, MISSING_DB, endpoint("root"));
         assert_eq!(status, "root · PostgreSQL connection failed");
@@ -638,7 +684,7 @@ mod tests {
         assert!(impact.graph().is_none());
         assert_eq!(
             impact.status(),
-            "Trace which recorded resources can reach the selection through incoming edges."
+            "Trace which recorded resources can reach the selection through incoming and outgoing edges."
         );
     }
 
@@ -818,20 +864,51 @@ mod tests {
     #[test]
     fn impact_status_marks_a_truncated_scan() {
         assert_eq!(
-            impact_status(3, &[1, 2, 0], true),
-            "at least 3 reachable within 3 hops · observed H1 1 / H2 2 / H3 0 · scan limited"
+            impact_status(3, &[1, 2, 0], true, 2),
+            "at least 3 reachable within 3 hops both directions · observed H1 1 / H2 2 / H3 0 · 2 outgoing · scan limited"
         );
         assert_eq!(
-            impact_status(3, &[1, 2, 0], false),
-            "3 reachable within 3 hops · H1 1 / H2 2 / H3 0"
+            impact_status(3, &[1, 2, 0], false, 0),
+            "3 reachable within 3 hops both directions · H1 1 / H2 2 / H3 0 · 0 outgoing"
         );
+    }
+
+    #[test]
+    fn given_witnesses_in_both_directions_when_checked_then_bidirectional() {
+        let node = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "root");
+        let witnesses: Vec<Witness> = vec![
+            (
+                1,
+                GraphEdge {
+                    from: node.clone(),
+                    to: node.clone(),
+                    relation: "uses".to_owned(),
+                    provenance: "scan".to_owned(),
+                },
+                true,
+            ),
+            (
+                1,
+                GraphEdge {
+                    from: node.clone(),
+                    to: node,
+                    relation: "uses".to_owned(),
+                    provenance: "scan".to_owned(),
+                },
+                false,
+            ),
+        ];
+        assert!(is_bidirectional(&witnesses));
+        assert_eq!(direction_word(true), "outgoing");
+        assert_eq!(direction_word(false), "incoming");
+        assert!(!is_bidirectional(&witnesses[..1]));
     }
 
     #[test]
     fn impact_evidence_lists_each_witness_with_distance_and_provenance() -> TestResult {
         let root = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "root");
         let source = fixtures::node(fixtures::ACCOUNT, fixtures::REGION, fixtures::KIND, "src");
-        let status = impact_status(1, &[1, 0, 0], false);
+        let status = impact_status(1, &[1, 0, 0], false, 0);
         let witnesses = vec![(
             1,
             GraphEdge {
@@ -840,12 +917,13 @@ mod tests {
                 relation: "depends-on".to_owned(),
                 provenance: "scan".to_owned(),
             },
+            false,
         )];
 
         let evidence = impact_evidence(&root, &status, &witnesses)
             .map_err(|error| -> Box<dyn std::error::Error> { error.into() })?;
 
-        assert!(evidence.starts_with("Recorded incoming reachability for"));
+        assert!(evidence.starts_with("Recorded reachability both directions for"));
         assert!(evidence.contains(&status));
         assert!(evidence.contains("1 | "));
         assert!(evidence.contains("depends-on [scan]"));
@@ -879,7 +957,7 @@ mod tests {
             assert!(
                 impact
                     .evidence()
-                    .contains("Recorded incoming reachability for")
+                    .contains("Recorded reachability both directions for")
             );
             fixture.finish().await
         })

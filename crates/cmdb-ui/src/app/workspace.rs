@@ -827,6 +827,12 @@ impl App {
                 if present_table.estate().edges_truncated || connections_error.is_some() {
                     status.push_str(" · connections incomplete");
                 }
+                if map.model().missing_connections() > 0 {
+                    status.push_str(&format!(
+                        " · {} connections to resources not in this snapshot",
+                        map.model().missing_connections()
+                    ));
+                }
             }
             if no_bench {
                 status.push_str(" · awsi-bench- hidden");
@@ -1258,6 +1264,12 @@ fn estate_status(
     }
     if layout.dropped_nodes() > 0 {
         parts.push(format!("{} not drawn", layout.dropped_nodes()));
+    }
+    if model.missing_connections() > 0 {
+        parts.push(format!(
+            "{} connections to resources not in this snapshot",
+            model.missing_connections()
+        ));
     }
     parts.join(" · ")
 }

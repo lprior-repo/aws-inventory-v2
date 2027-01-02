@@ -471,6 +471,14 @@ impl EstateLayout {
     }
 
     #[must_use]
+    pub fn largest_service_group(&self) -> Option<&Group> {
+        self.groups
+            .iter()
+            .filter(|group| group.service.is_some())
+            .max_by_key(|group| group.size)
+    }
+
+    #[must_use]
     pub const fn node_count(&self) -> usize {
         self.points.len()
     }

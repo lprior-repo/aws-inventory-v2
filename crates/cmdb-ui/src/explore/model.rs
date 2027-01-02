@@ -130,6 +130,19 @@ pub(super) fn short_kind(kind: &str) -> String {
         .map_or_else(String::new, str::to_owned)
 }
 
+#[must_use]
+pub fn stack_label(stack: &Stack, visible: usize) -> String {
+    let total = stack.total.unwrap_or_else(|| visible.max(stack.members.len()));
+    let hidden = total.saturating_sub(visible);
+    let plus = if stack.partial { "+" } else { "" };
+    let arrow = if stack.outgoing { "→" } else { "←" };
+    format!(
+        "{arrow} {relation} · {total}{plus} · {kind} · {hidden} hidden",
+        relation = stack.relation,
+        kind = short_kind(&stack.kind),
+    )
+}
+
 pub(super) fn visible_counts(nodes: &BTreeMap<String, Node>) -> BTreeMap<&str, usize> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for node in nodes.values().filter(|node| node.stack.is_none()) {
@@ -279,11 +292,11 @@ impl ExploreGraph {
                 .iter()
                 .filter(|(id, _)| self.drawn(id.as_str()))
                 .map(|(id, stack)| {
-                    let count = remaining(stack, visible.get(id.as_str()).copied().unwrap_or(0));
-                    let plus = if stack.partial { "+" } else { "" };
+                    let shown = visible.get(id.as_str()).copied().unwrap_or(0);
+                    let count = remaining(stack, shown);
                     ViewNode {
                         id: id.clone(),
-                        name: format!("+{count}{plus} · {}", short_kind(&stack.kind)),
+                        name: stack_label(stack, shown),
                         kind: stack.kind.clone(),
                         expanded: false,
                         pinned: false,

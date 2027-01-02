@@ -48,6 +48,7 @@ pub struct EstateModel {
     index: HashMap<String, usize>,
     services: Vec<ServiceEntry>,
     captions: Vec<Caption>,
+    missing_connections: usize,
     fingerprint: u64,
 }
 
@@ -120,6 +121,7 @@ impl EstateModel {
             .iter()
             .filter_map(|edge| Some((*index.get(&edge.from)?, *index.get(&edge.to)?)))
             .collect();
+        let missing_connections = estate.edges.len().saturating_sub(edges.len());
         let layout =
             EstateLayout::compute_bounded(&keys, estate.nodes.len(), &service_rank, &edges);
         let captions = captions(&layout, &ranked);
@@ -138,6 +140,7 @@ impl EstateModel {
                 .collect(),
             services,
             captions,
+            missing_connections,
             keys: rows.iter().map(|row| row.key.clone()).collect(),
             labels,
             hub_labels,
@@ -158,7 +161,7 @@ fn captions(layout: &EstateLayout, ranked: &[(String, ServiceTotals)]) -> Vec<Ca
             let rank = group.service?;
             let (name, _) = ranked.get(rank)?;
             Some(Caption {
-                text: format!("{name} · {}", group.size),
+                text: caption_text(name, group.size),
                 x: group.centre[0],
                 y: group.centre[1] + group.radius + 6.0,
                 rank,
@@ -295,6 +298,21 @@ impl EstateModel {
     pub fn captions(&self) -> &[Caption] {
         &self.captions
     }
+
+    #[must_use]
+    pub const fn missing_connections(&self) -> usize {
+        self.missing_connections
+    }
+
+    #[must_use]
+    pub fn largest_service_group(&self) -> Option<&super::layout::Group> {
+        self.layout.largest_service_group()
+    }
+}
+
+#[must_use]
+pub fn caption_text(name: &str, size: usize) -> String {
+    format!("{name} · {size} resources")
 }
 
 fn label_of(row: &crate::data::Row) -> String {
