@@ -84,9 +84,10 @@ struct ObjectType<'a> {
 
 impl ObjectType<'_> {
     fn attribute_index(&self, name: &str) -> Option<usize> {
-        self.attributes
-            .binary_search_by(|attribute| attribute.name().cmp(name))
-            .ok()
+        let Ok(index) = self.attributes.binary_search_by(|attribute| attribute.name().cmp(name)) else {
+            return None;
+        };
+        Some(index)
     }
 
     fn is_optional(&self, index: usize) -> bool {
@@ -179,7 +180,9 @@ impl<'a> Schema<'a> {
 
     fn compile_element(&mut self, element: &'a Value<'_>, depth: usize) -> Option<usize> {
         let ty = self.compile(element, depth)?;
-        self.elements.try_reserve(1).ok()?;
+        if self.elements.try_reserve(1).is_err() {
+            return None;
+        }
         let index = self.elements.len();
         self.elements.push(ty);
         Some(index)
@@ -192,7 +195,9 @@ impl<'a> Schema<'a> {
         depth: usize,
     ) -> Option<ObjectType<'a>> {
         let mut attributes = Vec::new();
-        attributes.try_reserve_exact(types.len()).ok()?;
+        if attributes.try_reserve_exact(types.len()).is_err() {
+            return None;
+        }
         for (name, descriptor) in types {
             attributes.push(Attribute {
                 name: name.as_ref(),
@@ -204,7 +209,9 @@ impl<'a> Schema<'a> {
             optional: Vec::new(),
         };
         let mut optional_attributes = Vec::new();
-        optional_attributes.try_reserve_exact(optional.len()).ok()?;
+        if optional_attributes.try_reserve_exact(optional.len()).is_err() {
+            return None;
+        }
         for name in optional {
             let index = object.attribute_index(name.as_str()?)?;
             optional_attributes.push(index);
