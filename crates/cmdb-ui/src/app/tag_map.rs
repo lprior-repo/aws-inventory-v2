@@ -16,6 +16,16 @@ pub(super) struct Cache {
     key_key: String,
     key_graph: Estate,
     key_fingerprint: u64,
+    group_source: std::sync::Weak<Vec<Row>>,
+    group_key: String,
+    group_value: String,
+    group_graph: Estate,
+    group_fingerprint: u64,
+    counts_key: String,
+    counts_fingerprint: u64,
+    counts_untagged: usize,
+    counts_unknown: usize,
+    counts_grouping_key: Option<String>,
 }
 
 pub struct KeyScoped<'a> {
@@ -190,6 +200,32 @@ impl Cache {
 }
 
 impl Cache {
+    pub(super) fn get_group(&mut self, estate: &Estate, key: &str, value: &str) -> (&Estate, u64) {
+        let source = std::sync::Arc::downgrade(&estate.nodes);
+        if !self.group_source.ptr_eq(&source) || self.group_key != key || self.group_value != value || self.group_fingerprint != crate::dag::estate::model::fingerprint(estate) {
+            self.group_source = source;
+            self.group_key.clear();
+            self.group_key.push_str(key);
+            self.group_value.clear();
+            self.group_value.push_str(value);
+            self.group_graph = select_group(estate, key, value);
+            self.group_fingerprint = crate::dag::estate::model::fingerprint(&self.group_graph) ^ (1_u64 << 63);
+        }
+        (&self.group_graph, self.group_fingerprint)
+    }
+
+    pub(super) fn counts_for(&mut self, estate: &Estate, key: &str) -> (usize, usize, Option<String>) {
+        if self.counts_key != key || self.counts_fingerprint != crate::dag::estate::model::fingerprint(estate) {
+            self.counts_key.clear();
+            self.counts_key.push_str(key);
+            self.counts_fingerprint = crate::dag::estate::model::fingerprint(estate);
+            self.counts_untagged = untagged_count(estate, key);
+            self.counts_unknown = unknown_count(estate, key);
+            self.counts_grouping_key = pick_grouping_key(estate);
+        }
+        (self.counts_untagged, self.counts_unknown, self.counts_grouping_key.clone())
+    }
+
     pub(super) fn get_key_scoped(&mut self, estate: &Estate, key: &str) -> (&Estate, u64) {
         let source = std::sync::Arc::downgrade(&estate.nodes);
         if !self.key_source.ptr_eq(&source) || self.key_key != key || self.key_fingerprint != crate::dag::estate::model::fingerprint(estate) {

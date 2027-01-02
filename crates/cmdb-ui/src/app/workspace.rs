@@ -782,10 +782,10 @@ impl App {
         toggle.set_visible(cx, can_sample && self.view_mode == ViewMode::Estate);
         toggle.set_text(cx, if sample { "Show all" } else { "12k view" });
         let no_bench = present_table.filter().class == crate::data::RecordClass::WithoutBenchmarks;
-        let grouping_key = self.tag_mode.then(|| crate::app::tag_map::pick_grouping_key(present_table.estate())).flatten();
+        let grouping_key = self.tag_mode.then(|| self.tag_projection.counts_for(present_table.estate(), &self.tag_key).2).flatten();
         let (shown, fingerprint) = if self.tag_mode && self.tag_key.contains('=') {
             let (key, value) = self.tag_key.split_once('=').unwrap_or_default();
-            (crate::app::tag_map::select_group(present_table.estate(), key, value), present_table.estate_fingerprint())
+            self.tag_projection.get_group(present_table.estate(), key, value)
         } else if self.tag_mode && !self.tag_key.is_empty() {
             self.tag_projection
                 .get_key_scoped(present_table.estate(), &self.tag_key)
@@ -800,15 +800,11 @@ impl App {
         self.ui
             .widget(cx, ids!(estate_tag_key))
             .set_visible(cx, self.tag_mode && self.view_mode == ViewMode::Estate);
-        let untagged = if self.tag_mode && !self.tag_key.is_empty() {
-            crate::app::tag_map::untagged_count(present_table.estate(), &self.tag_key)
+        let (untagged, unknown) = if self.tag_mode && !self.tag_key.is_empty() {
+            let (untagged, unknown, _) = self.tag_projection.counts_for(present_table.estate(), &self.tag_key);
+            (untagged, unknown)
         } else {
-            0
-        };
-        let unknown = if self.tag_mode && !self.tag_key.is_empty() {
-            crate::app::tag_map::unknown_count(present_table.estate(), &self.tag_key)
-        } else {
-            0
+            (0, 0)
         };
         let untagged_label = self.ui.label(cx, ids!(estate_tag_untagged));
         untagged_label.set_visible(cx, self.tag_mode && !self.tag_key.is_empty() && self.view_mode == ViewMode::Estate);
