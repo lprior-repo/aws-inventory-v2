@@ -51,25 +51,27 @@ async fn persist(
 ) -> TestResult {
     persist_scoped(
         store,
-        catalog,
-        operation,
-        body,
-        "123456789012",
-        "us-east-1",
-        at,
+        &PersistScopedFixture { catalog, operation, body, account: "123456789012", region: "us-east-1", at },
     )
     .await
 }
 
-async fn persist_scoped(
-    store: &PgStore,
-    catalog: &RuntimeCatalog<'_>,
-    operation: &str,
+struct PersistScopedFixture<'a> {
+    catalog: &'a RuntimeCatalog<'a>,
+    operation: &'a str,
     body: serde_json::Value,
-    account: &str,
-    region: &str,
+    account: &'a str,
+    region: &'a str,
     at: i64,
-) -> TestResult {
+}
+
+async fn persist_scoped(store: &PgStore, fixture: &PersistScopedFixture<'_>) -> TestResult {
+    let catalog = fixture.catalog;
+    let operation = fixture.operation;
+    let body = fixture.body;
+    let account = fixture.account;
+    let region = fixture.region;
+    let at = fixture.at;
     let plan = catalog
         .lookup("workspaces-web", operation)
         .ok_or("fixture plan absent")?;
