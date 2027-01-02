@@ -13,6 +13,31 @@ const GENERATED: &[u8] =
 const UNREVIEWED: &[u8] =
     b"relation\tAWS::EC2::Subnet\tOutpostArn\tAWS::EC2::VPC\tVpcId\tIN_VPC\taccount_region\n";
 
+fn assert_hand_relation(
+    error: &KindMapError,
+    line: usize,
+    column: &'static str,
+    reason: &'static str,
+) {
+    assert!(
+        matches!(
+            error,
+            KindMapError::HandRelation {
+                file: crate::relations::HAND_PATH,
+                line,
+                column,
+                reason
+            }
+        ),
+        "expected HandRelation {{file: {}, line: {}, column: {}, reason: {}}}, got: {}",
+        crate::relations::HAND_PATH,
+        line,
+        column,
+        reason,
+        error
+    );
+}
+
 fn given_map(relations: &[RelationMapping<'_>]) -> Result<KindMap, KindMapError> {
     MappingSource {
         cfn: &[
@@ -115,9 +140,11 @@ fn given_malformed_hand_row_when_loaded_then_column_error_is_returned() -> TestR
         .with_hand_relations(b"relation\tAWS::EC2::Subnet\tVpcId\n")
         .err()
         .ok_or("expected an error")?;
-    assert_eq!(
-        error.to_string(),
-        "invalid typed kind mapping entry 0: relation row requires seven tab-separated columns"
+    assert_hand_relation(
+        &error,
+        1,
+        "row",
+        "relation row requires seven tab-separated columns",
     );
     Ok(())
 }
@@ -183,8 +210,8 @@ fn given_exactly_10000_blank_lines_when_loaded_then_line_bound_accepts_input() -
 }
 
 #[test]
-fn given_missing_generated_file_when_repository_loaded_then_generation_error_is_returned()
--> TestResult {
+fn given_missing_generated_file_when_repository_loaded_then_generation_error_is_returned(
+) -> TestResult {
     let root = tempfile::tempdir()?;
     let error = crate::kind_map::load(
         root.path(),
@@ -242,10 +269,7 @@ fn given_hand_row_matching_rust_row_when_loaded_then_duplicate_is_an_error() -> 
         .with_hand_relations(GENERATED)
         .err()
         .ok_or("expected an error")?;
-    assert_eq!(
-        error.to_string(),
-        "invalid typed kind mapping entry 0: duplicate hand relation source"
-    );
+    assert_hand_relation(&error, 1, "source", "duplicate hand relation source");
     Ok(())
 }
 
@@ -256,10 +280,7 @@ fn given_duplicate_hand_rows_when_loaded_then_duplicate_is_an_error() -> TestRes
         .with_hand_relations(&duplicate)
         .err()
         .ok_or("expected an error")?;
-    assert_eq!(
-        error.to_string(),
-        "invalid typed kind mapping entry 1: duplicate hand relation source"
-    );
+    assert_hand_relation(&error, 2, "source", "duplicate hand relation source");
     Ok(())
 }
 
@@ -271,10 +292,7 @@ fn given_held_row_when_hand_loaded_then_it_is_rejected() -> TestResult {
         )
         .err()
         .ok_or("expected an error")?;
-    assert_eq!(
-        error.to_string(),
-        "invalid typed kind mapping entry 0: hand relation must use the relation tag"
-    );
+    assert_hand_relation(&error, 1, "tag", "hand relation must use the relation tag");
     Ok(())
 }
 
@@ -286,16 +304,13 @@ fn given_special_scope_when_hand_loaded_then_it_is_rejected() -> TestResult {
         )
         .err()
         .ok_or("expected an error")?;
-    assert_eq!(
-        error.to_string(),
-        "invalid typed kind mapping entry 0: hand relation has an unsupported scope"
-    );
+    assert_hand_relation(&error, 1, "scope", "hand relation has an unsupported scope");
     Ok(())
 }
 
 #[test]
-fn given_hand_file_without_generated_file_when_repository_loaded_then_hand_rows_survive_the_error()
--> TestResult {
+fn given_hand_file_without_generated_file_when_repository_loaded_then_hand_rows_survive_the_error(
+) -> TestResult {
     let root = tempfile::tempdir()?;
     std::fs::create_dir(root.path().join("catalog"))?;
     std::fs::write(root.path().join(crate::relations::HAND_PATH), UNREVIEWED)?;
@@ -332,5 +347,88 @@ fn given_hand_and_generated_files_when_repository_loaded_then_both_are_merged() 
             .count(),
         1
     );
+    Ok(())
+}
+
+#[test]
+fn given_hand_row_unknown_source_kind_then_error_names_file_line_column() -> TestResult {
+    let error = given_map(&[])?.with_hand_relations(
+        b"relation\tAWS::EC2::Instance\tSubnetId\tAWS::EC2::Subnet\tSubnetId\tIN_SUBNET\taccount_region\n",
+    );
+    assert!(matches!(
+        error,
+        Err(KindMapError::HandRelation {
+            file: crate::relations::HAND_PATH,
+            line: 1,
+            column: "source kind",
+            reason: "unknown source kind"
+        })
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_hand_row_duplicate_of_rust_rule_then_error_names_source_column() -> TestResult {
+    let hand = RelationMapping {
+        source_kind: "AWS::EC2::Subnet",
+        source: RelationSource::SelectedOutput(RelationPath::Fields("VpcId")),
+        target_kind: "AWS::EC2::VPC",
+        target: RelationTarget::SelectedOutput(RelationPath::Fields("VpcId")),
+        relation: "IN_VPC",
+        scope: "account_region",
+        guard: None,
+    };
+    let base = given_map(&[hand])?;
+    let error = base.with_hand_relations(
+        b"relation\tAWS::EC2::Subnet\tVpcId\tAWS::EC2::VPC\tVpcId\tIN_VPC\taccount_region\n",
+    );
+    assert!(matches!(
+        error,
+        Err(KindMapError::HandRelation {
+            file: crate::relations::HAND_PATH,
+            line: 1,
+            column: "source",
+            reason: "duplicate hand relation source"
+        })
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_hand_row_wrong_column_count_then_error_names_file_line_column() -> TestResult {
+    let error = given_map(&[])?.with_hand_relations(b"relation\tAWS::EC2::Subnet\tVpcId\n");
+    assert!(matches!(
+        error,
+        Err(KindMapError::HandRelation {
+            file: crate::relations::HAND_PATH,
+            line: 1,
+            column: "row",
+            reason: "relation row requires seven tab-separated columns"
+        })
+    ));
+    Ok(())
+}
+
+#[test]
+fn given_real_hand_file_then_instance_subnet_rule_is_loaded() -> TestResult {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let bytes = std::fs::read(root.join(crate::relations::HAND_PATH))?;
+    let base = MappingSource {
+        cfn: &[
+            CfnMapping::canonical("AWS::EC2::Instance"),
+            CfnMapping::canonical("AWS::EC2::Subnet"),
+        ],
+        relations: &[],
+        ..MappingSource::default()
+    }
+    .compile(&Exceptions::none())?;
+    let loaded = base.with_hand_relations(&bytes)?;
+    let row = loaded
+        .relations()
+        .iter()
+        .find(|row| row.source_kind == "AWS::EC2::Instance" && row.relation == "IN_SUBNET")
+        .ok_or("missing Instance SubnetId hand row")?;
+    assert_eq!(row.target_kinds.primary(), "AWS::EC2::Subnet");
+    assert_eq!(row.scope, "account_region");
     Ok(())
 }

@@ -5,3 +5,4 @@
 # This file is a tracked, hand-edited input. catalog-tool relations remap never writes it;
 # it only regenerates catalog/relations.generated.tsv. Generated rows that share a
 # (source kind, source path) with a hand row here are skipped in favor of the hand row.
+relation	AWS::EC2::Instance	SubnetId	AWS::EC2::Subnet	SubnetId	IN_SUBNET	account_region
