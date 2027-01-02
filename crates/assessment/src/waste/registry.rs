@@ -2,6 +2,7 @@ use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::ResourceKey, r
 use std::num::NonZeroU64;
 
 mod assess;
+mod containers;
 mod ebs;
 mod empty_eks;
 mod network;
@@ -67,6 +68,7 @@ pub struct Context<'a> {
     ebs: Option<ebs::Inventory<'a>>,
     empty_eks: Option<empty_eks::Inventory<'a>>,
     network: Option<network::Inventory<'a>>,
+    containers: Option<containers::Inventory<'a>>,
     scope_complete: ScopeComplete<'a>,
 }
 
@@ -88,6 +90,9 @@ impl<'a> Context<'a> {
                 scope_complete(resource, "eks", operation)
             }),
             network: network::Inventory::build(catalog, records, |resource, service, operation| {
+                scope_complete(resource, service, operation)
+            }),
+            containers: containers::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),
             observed_at_ms,
@@ -222,7 +227,7 @@ mod tests {
             (
                 "containers.idle_eks_node_group",
                 "AWS::EKS::Nodegroup",
-                "node group identity, desired capacity and complete pod-placement evidence; complete 30-day non-system pod placement on desired nodes",
+                "node group identity, clusterName and scalingConfig desiredSize",
             ),
             (
                 "containers.low_requested_cpu",
@@ -237,7 +242,7 @@ mod tests {
             (
                 "containers.idle_fargate_profile",
                 "AWS::EKS::FargateProfile",
-                "Fargate profile identity, complete workload/dependency scope and protection; matched workload age and complete dependency scope",
+                "Fargate profile identity, clusterName and fargateProfileName",
             ),
             (
                 "containers.expired_preview_environment",
@@ -307,7 +312,7 @@ mod tests {
             (
                 "containers.empty_eks_cluster",
                 "AWS::EKS::Cluster",
-                "EKS cluster state; complete Kubernetes node/workload history and separately metered cluster-hours with a quote",
+                "EKS cluster state",
             ),
             (
                 "dynamodb.idle_provisioned_table",
@@ -577,12 +582,12 @@ mod tests {
             (
                 "cloudwatch.infinite_log_retention",
                 "AWS::Logs::LogGroup",
-                "log group identity and retention setting; audit and mandated-retention classification and exact billed storage",
+                "log group identity, retentionInDays and storedBytes",
             ),
             (
                 "cloudwatch.orphaned_paid_alarms",
                 "AWS::CloudWatch::Alarm",
-                "alarm identity; complete target-resource closure, indirect dependencies and notification requirement",
+                "alarm identity, AlarmActions and StateValue",
             ),
             (
                 "cloudwatch.stale_billed_log_storage",
@@ -627,7 +632,7 @@ mod tests {
             (
                 "containers.unreferenced_ecr_layer_bytes",
                 "AWS::ECR::Repository",
-                "repository identity; complete manifest, tag and layer listing with unique unreferenced bytes",
+                "repository identity, repositoryName and registryId",
             ),
             (
                 "containers.unscheduled_reserved_capacity",
@@ -996,8 +1001,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 9);
-        assert_eq!(unavailable_count, 151);
+        assert_eq!(snapshot_count, 15);
+        assert_eq!(unavailable_count, 145);
         assert_eq!(
             CHECKS
                 .iter()
