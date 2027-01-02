@@ -260,7 +260,7 @@ fn excluded_stage(
             detail: Some(WorkSpec::REGION_UNAVAILABLE_DETAIL),
         });
     }
-    if cursor.partial || cursor.pages >= context.bootstrap.config.max_pages {
+    if cursor.partial || cursor.pages > context.bootstrap.config.max_pages {
         return Some(PageStage::Finalize {
             outcome: StoredOutcome::Partial,
             detail: None,

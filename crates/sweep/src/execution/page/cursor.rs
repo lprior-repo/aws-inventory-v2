@@ -59,7 +59,7 @@ impl Cursor {
             .pages
             .checked_add(1)
             .ok_or(SweepError::Operation("pagination page counter overflow"))?;
-        let partial = pages >= limit || request.as_bytes().len() > MAX_TOKEN_RECORD;
+        let partial = pages > limit || request.as_bytes().len() > MAX_TOKEN_RECORD;
         let continuation_digest = Some(token_digest(&request)?);
         let current = if partial { empty_record()? } else { request };
         let cursor = encode(pages, current.as_bytes(), partial)?;
