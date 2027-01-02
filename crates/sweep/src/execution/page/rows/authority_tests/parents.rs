@@ -3,15 +3,18 @@ use super::*;
 const PARENT_ONE: &str = "arn:aws:workspaces-web:us-east-1:123456789012:portal/parent-1";
 const PARENT_TWO: &str = "arn:aws:workspaces-web:us-east-1:123456789012:portal/parent-2";
 
-async fn parent_detail(
-    store: &PgStore,
-    catalog: &RuntimeCatalog<'_>,
-    parent: &ResourceKey,
-    sweep: &str,
+struct ParentDetailFixture<'a> {
+    store: &'a PgStore,
+    catalog: &'a RuntimeCatalog<'a>,
+    parent: &'a ResourceKey,
+    sweep: &'a str,
     ordinal: u32,
-    name: Option<&str>,
+    name: Option<&'a str>,
     at: i64,
-) -> TestResult {
+}
+
+async fn parent_detail(fixture: ParentDetailFixture<'_>) -> TestResult {
+    let ParentDetailFixture { store, catalog, parent, sweep, ordinal, name, at } = fixture;
     let owned_sweep = SweepId::new(sweep.to_owned())?;
     let root = ScopeKey::new(
         AccountId::parse("123456789012")?,
@@ -81,26 +84,8 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     one.id = ResourceId::parse(PARENT_ONE)?;
     let mut two = key()?;
     two.id = ResourceId::parse(PARENT_TWO)?;
-    parent_detail(
-        &store,
-        &catalog,
-        &one,
-        "one-detail",
-        0,
-        Some("parent-one"),
-        2,
-    )
-    .await?;
-    parent_detail(
-        &store,
-        &catalog,
-        &two,
-        "two-detail",
-        1,
-        Some("parent-two"),
-        4,
-    )
-    .await?;
+    parent_detail(ParentDetailFixture { store: &store, catalog: &catalog, parent: &one, sweep: "one-detail", ordinal: 0, name: Some("parent-one"), at: 2 }).await?;
+    parent_detail(ParentDetailFixture { store: &store, catalog: &catalog, parent: &two, sweep: "two-detail", ordinal: 1, name: Some("parent-two"), at: 4 }).await?;
     assert_eq!(
         field(&state(&pool, &catalog).await?.0, 3)?,
         Some(Value::Text("parent-two".to_owned()))
@@ -137,12 +122,12 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
         .await?,
         0
     );
-    parent_detail(&reopened, &catalog, &two, "two-miss-once", 2, None, 8).await?;
+    parent_detail(ParentDetailFixture { store: &reopened, catalog: &catalog, parent: &two, sweep: "two-miss-once", ordinal: 2, name: None, at: 8 }).await?;
     assert_eq!(
         field(&state(&resolved_pool, &catalog).await?.0, 3)?,
         Some(Value::Text("parent-two".to_owned()))
     );
-    parent_detail(&reopened, &catalog, &two, "two-miss-twice", 3, None, 10).await?;
+    parent_detail(ParentDetailFixture { store: &reopened, catalog: &catalog, parent: &two, sweep: "two-miss-twice", ordinal: 3, name: None, at: 10 }).await?;
     let resolved_child = crate::test_store::projection_resource(&reopened, &key()?)
         .await?
         .ok_or("surviving parent's child deleted")?;
@@ -151,8 +136,8 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
         field(&state(&resolved_pool, &catalog).await?.0, 3)?,
         Some(Value::Text("parent-one".to_owned()))
     );
-    parent_detail(&reopened, &catalog, &one, "one-miss-once", 4, None, 12).await?;
-    parent_detail(&reopened, &catalog, &one, "one-miss-twice", 5, None, 14).await?;
+    parent_detail(ParentDetailFixture { store: &reopened, catalog: &catalog, parent: &one, sweep: "one-miss-once", ordinal: 4, name: None, at: 12 }).await?;
+    parent_detail(ParentDetailFixture { store: &reopened, catalog: &catalog, parent: &one, sweep: "one-miss-twice", ordinal: 5, name: None, at: 14 }).await?;
     assert_eq!(
         crate::test_store::projection_resource(&reopened, &key()?)
             .await?
