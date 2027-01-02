@@ -12,7 +12,7 @@ use inventory_core::inventory::ScopeKey;
 use inventory_engine::inventory::InventoryStore;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 
 pub const REPEAT_SCAN_UNCHANGED_DETAIL: &str =
     "Skipped: parent unchanged since previous complete scan";
@@ -20,7 +20,7 @@ pub const REPEAT_SCAN_UNCHANGED_DETAIL: &str =
 #[derive(Default)]
 pub struct State {
     previous: AsyncMutex<Option<Option<PreviousComplete>>>,
-    history: AsyncMutex<BTreeMap<(ChildFamily, String, String), HistoryOutcome>>,
+    history: AsyncMutex<BTreeMap<(ChildFamily, String, String), OnceCell<HistoryOutcome>>>,
     plan_fingerprint: Mutex<Option<[u8; 32]>>,
     bypass: Mutex<BTreeSet<ScopeKey>>,
 }
@@ -86,7 +86,8 @@ async fn ensure_history<S: InventoryStore>(
 ) -> HistoryOutcome {
     let key = history_key(family, region, context.account.as_str());
     let mut guard = context.repeat_scan.history.lock().await;
-    if let Some(history) = guard.get(&key) {
+    let cell = guard.entry(key).or_default();
+    if let Some(history) = cell.get() {
         return history.clone();
     }
     let window = ChangeWindow {
@@ -113,7 +114,7 @@ async fn ensure_history<S: InventoryStore>(
         },
         Err(error) => HistoryOutcome::ForceFullRead(error),
     };
-    guard.insert(key, history.clone());
+    cell.set(history.clone());
     history
 }
 
