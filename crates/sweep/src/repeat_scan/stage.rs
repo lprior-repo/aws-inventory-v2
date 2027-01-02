@@ -241,3 +241,36 @@ mod tests {
         assert!(needs_full_read(&prev, &empty, &scope("lambda", "ListAliases", parent_key("fn-2")), ChildFamily::Lambda));
     }
 }
+
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+    use crate::change_history::{ChangeEvent, ChangeWindow, EventName, HistoryError, ParentRef, evaluate_history};
+
+    fn window() -> ChangeWindow {
+        ChangeWindow { since_ms: 1_000, until_ms: 2_000_000, overlap_ms: 900_000 }
+    }
+
+    fn event(id: &str, at_ms: i64) -> ChangeEvent {
+        ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: id.to_owned() }, occurred_at_ms: at_ms, failed: false }
+    }
+
+    #[test]
+    fn two_regions_change_only_in_second() {
+        let prev = previous();
+        let first = evaluate_history(window(), vec![], &ChildFamily::Lambda.known_event_names());
+        assert!(!needs_full_read(&prev, &first, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
+        let second = evaluate_history(window(), vec![event("fn-2", 1_500)], &ChildFamily::Lambda.known_event_names());
+        assert!(needs_full_read(&prev, &second, &scope("lambda", "ListAliases", parent_key("fn-2")), ChildFamily::Lambda));
+        assert!(!needs_full_read(&prev, &second, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
+    }
+
+    #[test]
+    fn failed_lookup_events_forces_full_read_only_in_that_region() {
+        let prev = previous();
+        let failed = HistoryOutcome::ForceFullRead(HistoryError::Unreadable);
+        assert!(needs_full_read(&prev, &failed, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
+        let empty = evaluate_history(window(), vec![], &ChildFamily::Lambda.known_event_names());
+        assert!(!needs_full_read(&prev, &empty, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
+    }
+}
