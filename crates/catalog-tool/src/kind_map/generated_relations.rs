@@ -21,7 +21,9 @@ pub(crate) fn load_hand(root: &Path, map: KindMap) -> Result<KindMap, KindMapErr
 
 impl KindMap {
     pub fn with_hand_relations(mut self, bytes: &[u8]) -> Result<Self, KindMapError> {
-        for (index, held, row) in parse_rows(bytes)? {
+        for (index, held, row) in
+            parse_rows(bytes, "relation row requires seven tab-separated columns")?
+        {
             if held {
                 return Err(row_error(index, "hand relation must use the relation tag"));
             }
@@ -49,7 +51,10 @@ impl KindMap {
             .collect::<BTreeSet<_>>();
         let mut seen = BTreeSet::new();
         let mut added = Vec::new();
-        for (index, held, row) in parse_rows(bytes)? {
+        for (index, held, row) in parse_rows(
+            bytes,
+            "generated relation requires seven tab-separated columns",
+        )? {
             if held || hand.contains(&(&row.source_kind, &row.source)) {
                 continue;
             }
@@ -73,7 +78,10 @@ impl KindMap {
     }
 }
 
-fn parse_rows(bytes: &[u8]) -> Result<Vec<(usize, bool, super::ReviewedRelation)>, KindMapError> {
+fn parse_rows(
+    bytes: &[u8],
+    context: &'static str,
+) -> Result<Vec<(usize, bool, super::ReviewedRelation)>, KindMapError> {
     if bytes.len() > super::MAX_BYTES {
         return Err(KindMapError::TooLarge);
     }
@@ -86,7 +94,7 @@ fn parse_rows(bytes: &[u8]) -> Result<Vec<(usize, bool, super::ReviewedRelation)
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if let Some((held, row)) = parse(line, index)? {
+        if let Some((held, row)) = parse(line, index, context)? {
             rows.push((index, held, row));
         }
     }
@@ -121,6 +129,7 @@ fn finish(mut map: KindMap) -> Result<KindMap, KindMapError> {
 fn parse(
     line: &str,
     index: usize,
+    context: &'static str,
 ) -> Result<Option<(bool, super::ReviewedRelation)>, KindMapError> {
     let mut cells = line.split('\t');
     let source = (cells.next(), cells.next(), cells.next());
@@ -146,10 +155,7 @@ fn parse(
             )?;
             Ok(Some((tag == "relation-held", row)))
         }
-        _ => Err(row_error(
-            index,
-            "relation row requires seven tab-separated columns",
-        )),
+        _ => Err(row_error(index, context)),
     }
 }
 

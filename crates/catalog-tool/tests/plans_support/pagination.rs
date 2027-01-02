@@ -29,6 +29,27 @@ fn service_defaults_fill_missing_fields_and_operation_values_win() -> TestResult
 }
 
 #[test]
+fn operation_max_results_supplies_page_size() -> TestResult {
+    let mut value = paginated();
+    replace(
+        &mut value,
+        "/shapes/n#ListRoots/traits/smithy.api#paginated",
+        json!({"inputToken":"**redacted**","maxResults":"Limit"}),
+    )?;
+    let model = Model::parse(&value, "svc")?;
+    assert_eq!(
+        pagination(&model, "n#ListRoots", &Vocabulary::default())?,
+        Pagination::Modeled {
+            input_token: "**redacted**",
+            output_token: "**redacted**",
+            items: Some("Envelope.Items"),
+            page_size: Some("Limit")
+        }
+    );
+    Ok(())
+}
+
+#[test]
 fn missing_tokens_name_service_and_operation() -> TestResult {
     let mut value = paginated();
     replace(&mut value, "/shapes/n#Service/traits", json!({}))?;
