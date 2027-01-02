@@ -169,7 +169,7 @@ impl PortableDeployment {
             unreadable: self.counts.unreadable,
             records: Arc::clone(&self.records),
             edges_truncated: false,
-            unsourced_tag_kinds: Vec::new(),
+            unsourced_tag_kinds: None,
         }
     }
 

@@ -36,7 +36,7 @@ makepad_widgets::script_mod! {
         mod.widgets.SymHeader{
             mod.widgets.SymTitle{text: "Tags"}
             tags_summary := Note{text: ""}
-            tags_unsourced := Note{visible: false text: ""}
+            tags_unsourced := Note{visible: false text: "" draw_text.color: mod.tokens.warning}
             tags_show_all := mod.widgets.InspectorAction{visible: false height: 32 text: "Show all resources"}
         }
         mod.widgets.SymToolbar{

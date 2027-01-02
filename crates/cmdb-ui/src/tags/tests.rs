@@ -85,6 +85,39 @@ fn literal_values_remain_distinct_from_empty_value_chip() {
     assert_eq!(tag_value_text("a\nb"), r#""a\nb""#);
 }
 
+fn stored_row(kind: &str) -> Row {
+    Row {
+        kind: kind.to_owned(),
+        ..Row::default()
+    }
+}
+
+#[test]
+fn only_stored_kinds_without_a_tag_source_are_reported() {
+    let rows = [
+        stored_row("AWS::Lambda::Function"),
+        stored_row("AWS::EC2::Instance"),
+        stored_row("AWS::Lambda::Function"),
+        stored_row("AWS::Retired::Thing"),
+    ];
+    let declared = vec![
+        "AWS::Lambda::Function".to_owned(),
+        "AWS::Retired::Thing".to_owned(),
+    ];
+    let unsourced = stored_unsourced_kinds(&declared, rows.iter());
+    assert_eq!(
+        unsourced,
+        ["AWS::Lambda::Function".to_owned(), "AWS::Retired::Thing".to_owned()]
+    );
+}
+
+#[test]
+fn a_stored_kind_missing_from_the_alarm_list_is_not_reported() {
+    let rows = [stored_row("AWS::EC2::Instance")];
+    let declared = vec!["AWS::Lambda::Function".to_owned()];
+    assert!(stored_unsourced_kinds(&declared, rows.iter()).is_empty());
+}
+
 #[test]
 fn a_stored_kind_without_a_tag_source_is_reported() {
     let kinds = super::super::worker::tag_sources::unsourced_kinds(

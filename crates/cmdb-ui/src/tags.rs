@@ -144,6 +144,8 @@ pub struct TagsPanel {
     generation: u64,
     #[rust]
     unavailable: Option<&'static str>,
+    #[rust]
+    unsourced: Vec<String>,
 }
 
 struct TagSummary {
@@ -151,6 +153,23 @@ struct TagSummary {
     tagged: usize,
     incomplete: bool,
     visible: usize,
+    unsourced: Vec<String>,
+}
+
+fn stored_unsourced_kinds<'a>(
+    declared: &'a [String],
+    rows: impl Iterator<Item = &'a Row>,
+) -> Vec<String> {
+    let declared = declared
+        .iter()
+        .map(String::as_str)
+        .collect::<std::collections::BTreeSet<_>>();
+    rows.map(|row| row.kind.as_str())
+        .filter(|kind| declared.contains(kind))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
 impl TagsPanel {
@@ -164,12 +183,19 @@ impl TagsPanel {
         self.unavailable = unavailable_reason(table, &filter);
         let mut tagged = 0_usize;
         let mut incomplete = false;
+        let declared = table
+            .estate()
+            .unsourced_tag_kinds
+            .as_deref()
+            .unwrap_or_default();
+        self.unsourced.clear();
         if self.unavailable.is_none() {
             let rows = table.display_rows().inspect(|row| {
                 tagged = tagged.saturating_add(usize::from(row_has_tag_key(row)));
                 incomplete |= row_tags_incomplete(row);
             });
             self.directory.replace(rows);
+            self.unsourced = stored_unsourced_kinds(declared, table.display_rows());
             self.write_tag_summary(
                 cx,
                 TagSummary {
@@ -177,6 +203,7 @@ impl TagsPanel {
                     tagged,
                     incomplete,
                     visible: table.visible_len(),
+                    unsourced: self.unsourced.clone(),
                 },
             );
         } else {
@@ -185,26 +212,18 @@ impl TagsPanel {
         self.view
             .label(cx, ids!(tags_summary))
             .set_visible(cx, self.unavailable.is_none());
-        self.sync_unsourced(cx, table);
-        self.refresh(cx);
-    }
-
-    fn sync_unsourced(&mut self, cx: &mut Cx, table: &ResourceTable) {
-        let kinds = &table.estate().unsourced_tag_kinds;
-        let label = self.view.label(cx, ids!(tags_unsourced));
-        if kinds.is_empty() {
-            label.set_visible(cx, false);
-            return;
-        }
-        label.set_visible(cx, true);
-        label.set_text(
+        self.view
+            .label(cx, ids!(tags_unsourced))
+            .set_visible(cx, self.unavailable.is_none() && !self.unsourced.is_empty());
+        self.view.label(cx, ids!(tags_unsourced)).set_text(
             cx,
             &format!(
-                "Tag source alarm: {} stored resource type(s) have no tag source: {}",
-                kinds.len(),
-                kinds.join(", ")
+                "Tags not collected for {} because the catalog has no tag source: {}",
+                items(self.unsourced.len(), "resource type", "resource types"),
+                self.unsourced.join(", ")
             ),
         );
+        self.refresh(cx);
     }
 
     fn write_tag_summary(&mut self, cx: &mut Cx, summary: TagSummary) {
@@ -213,14 +232,21 @@ impl TagsPanel {
             tagged,
             incomplete,
             visible,
+            unsourced,
         } = summary;
         let total = items(visible, "resource", "resources");
         let scope = if filtered { " in this view" } else { "" };
-        let note = if incomplete {
-            "  ·  Some tags may be missing."
-        } else {
-            ""
-        };
+        let mut notes = String::new();
+        if incomplete {
+            notes.push_str("  ·  Some tags may be missing.");
+        }
+        if !unsourced.is_empty() {
+            notes.push_str(&format!(
+                "  ·  No tag source for {}.",
+                items(unsourced.len(), "resource type", "resource types")
+            ));
+        }
+        let note = notes.as_str();
         self.view.label(cx, ids!(tags_summary)).set_text(
             cx,
             &format!(
