@@ -23,7 +23,8 @@ impl ChildFamily {
                 | "ListFunctionUrlConfigs"
                 | "ListFunctionEventInvokeConfigs"
                 | "ListProvisionedConcurrencyConfigs"
-                | "GetFunctionConfiguration",
+                | "GetFunctionConfiguration"
+                | "GetPolicy",
             ) => Some(Self::Lambda),
             (
                 "sfn",
@@ -59,6 +60,9 @@ impl ChildFamily {
                 "UpdateFunctionEventInvokeConfig",
                 "PutProvisionedConcurrencyConfig",
                 "DeleteProvisionedConcurrencyConfig",
+                "AddPermission",
+                "RemovePermission",
+                "GetPolicy",
                 "TagResource",
                 "UntagResource",
             ]),
@@ -266,7 +270,11 @@ pub fn canonical_parent(
         if id.is_empty() {
             return None;
         }
-        id.to_owned()
+        let name = id.split(':').next().unwrap().to_owned();
+        if name.is_empty() {
+            return None;
+        }
+        name
     };
     Some(CanonicalParent {
         kind: kind.to_owned(),

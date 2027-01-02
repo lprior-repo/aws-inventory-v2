@@ -108,3 +108,28 @@ fn changed_parents_returns_changed_set() {
     let changed = changed_parents(window(), vec![event("CreateBucket", "s3", "bucket-a", T0 + 1_000)], &known()).expect("changed");
     assert!(changed.contains(&parent("s3", "bucket-a")));
 }
+
+fn lambda_known() -> BTreeSet<&'static str> {
+    BTreeSet::from(["CreateFunction", "UpdateFunctionConfiguration", "UpdateFunctionCode", "DeleteFunction"])
+}
+
+#[test]
+fn date_suffixed_event_names_are_known() {
+    assert!(super::decision::is_known_event("CreateFunction20150331", &lambda_known()));
+    assert!(super::decision::is_known_event("UpdateFunctionConfiguration20150331v2", &lambda_known()));
+    assert!(super::decision::is_known_event("UpdateFunctionCode20150331v2", &lambda_known()));
+    assert!(super::decision::is_known_event("CreateFunction", &lambda_known()));
+}
+
+#[test]
+fn digit_suffix_alone_is_not_a_known_event() {
+    assert!(!super::decision::is_known_event("CreateFunction2", &lambda_known()));
+    assert!(!super::decision::is_known_event("CreateFunction2015", &lambda_known()));
+    assert!(!super::decision::is_known_event("CreateFunctionFoo", &lambda_known()));
+}
+
+#[test]
+fn date_suffixed_event_marks_parent_changed() {
+    let outcome = evaluate_history(window(), vec![event("CreateFunction20150331", "AWS::Lambda::Function", "fn-1", T0 + 500)], &lambda_known());
+    assert!(matches!(outcome, HistoryOutcome::Complete(changed) if changed.contains(&parent("AWS::Lambda::Function", "fn-1"))));
+}

@@ -271,3 +271,49 @@ fn late_event_after_scan2_carry_still_uses_scan1_observed_time_minus_overlap() {
     assert!(!changed.contains(&parent));
     assert!(changed.is_empty());
 }
+
+#[test]
+fn get_policy_is_a_lambda_child_scope() {
+    assert_eq!(super::ChildFamily::for_scope("lambda", "GetPolicy"), Some(super::ChildFamily::Lambda));
+    assert_eq!(super::ChildFamily::for_scope("lambda", "GetFunction"), None);
+    assert_eq!(super::ChildFamily::for_scope("lambda", "ListFunctions"), None);
+}
+
+#[test]
+fn lambda_known_event_names_include_permission_events() {
+    let known = super::ChildFamily::Lambda.known_event_names();
+    assert!(known.contains("AddPermission"));
+    assert!(known.contains("RemovePermission"));
+    assert!(known.contains("GetPolicy"));
+}
+
+#[test]
+fn bare_name_with_alias_or_version_matches_parent() {
+    let identity = super::ParentIdentity::from_resource_key(&resource("AWS::Lambda::Function", "fn-1"));
+    let event = |id: &str| super::super::super::change_history::ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: id.to_owned() };
+    assert!(identity.matches(super::ChildFamily::Lambda, &event("fn-1:prod")));
+    assert!(identity.matches(super::ChildFamily::Lambda, &event("fn-1:1")));
+    assert!(!identity.matches(super::ChildFamily::Lambda, &event("fn-2:prod")));
+}
+
+#[test]
+fn stored_arn_parent_matches_bare_event_name() {
+    let identity = super::ParentIdentity::from_resource_key(&resource("AWS::Lambda::Function", "arn:aws:lambda:us-east-1:123456789012:function:fn-1"));
+    let event = |id: &str| super::super::super::change_history::ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: id.to_owned() };
+    assert!(identity.matches(super::ChildFamily::Lambda, &event("fn-1")));
+    assert!(identity.matches(super::ChildFamily::Lambda, &event("fn-1:prod")));
+}
+
+#[test]
+fn window_since_uses_started_at_ms_not_ended_at_ms() {
+    let s1 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-1")));
+    let previous = previous(vec![(s1.clone(), 2_000)]);
+    assert_eq!(previous.watermark_ms, 1_000);
+    assert_eq!(previous.window_since_ms(), 1_000);
+    let window = crate::change_history::ChangeWindow { since_ms: previous.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
+    let parent = crate::change_history::ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() };
+    let event = crate::change_history::ChangeEvent { name: crate::change_history::EventName("CreateFunction".to_owned()), parent: parent.clone(), occurred_at_ms: 1_001, failed: false };
+    let outcome = crate::change_history::evaluate_history(window, vec![event], &super::ChildFamily::Lambda.known_event_names());
+    let crate::change_history::HistoryOutcome::Complete(changed) = outcome else { panic!("event at started_at_ms + 1 must be Complete") };
+    assert!(changed.contains(&parent));
+}

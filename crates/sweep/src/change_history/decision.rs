@@ -40,13 +40,21 @@ pub fn evaluate_history(
 
 #[must_use]
 pub fn is_known_event(name: &str, known_event_names: &BTreeSet<&str>) -> bool {
-    known_event_names.iter().any(|base| {
-        name.strip_prefix(base).is_some_and(|rest| {
-            rest.chars()
-                .next()
-                .is_none_or(|digit| digit.is_ascii_digit())
-        })
-    })
+    known_event_names.contains(strip_version_suffix(name))
+}
+
+fn strip_version_suffix(name: &str) -> &str {
+    let mut base = name;
+    if let Some(pos) = base.rfind('v') {
+        let suffix = &base[pos..];
+        if suffix.len() > 1 && suffix[1..].chars().all(|c| c.is_ascii_digit()) {
+            base = &base[..pos];
+        }
+    }
+    if base.len() >= 8 && base[base.len() - 8..].chars().all(|c| c.is_ascii_digit()) {
+        base = &base[..base.len() - 8];
+    }
+    base
 }
 
 pub fn changed_parents(
