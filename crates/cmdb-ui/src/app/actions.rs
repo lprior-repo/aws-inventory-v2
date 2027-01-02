@@ -114,7 +114,7 @@ impl App {
             return;
         }
         self.topology_path.invalidate_result();
-        self.topology_impact.invalidate_result();
+        self.topology_impact.clear();
         self.topology_overlay_hidden = true;
         self.comparison_path_queued = false;
         self.set_view_mode(cx, ViewMode::Graph);

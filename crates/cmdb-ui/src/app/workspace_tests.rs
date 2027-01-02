@@ -347,6 +347,26 @@ fn given_a_rejected_path_result_then_the_status_shows_the_error() -> TestResult 
 }
 
 #[test]
+fn opening_relationships_for_another_resource_forgets_the_previous_trace() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    with_database(&mut app, &mut cx);
+    load(&mut app, &mut cx, vec![row("a"), row("b")]);
+    select(&mut app, &mut cx, "a");
+    app.topology_impact.launch(
+        &mut app.topology_worker,
+        ABSENT_DB,
+        endpoint("a"),
+        app.signal.clone(),
+    );
+    assert!(app.topology_impact.status().starts_with("a · "));
+    select(&mut app, &mut cx, "b");
+    click(&mut app, &mut cx, ids!(open_resource_graph));
+    assert!(!app.topology_impact.active());
+    assert!(!label(&app, &mut cx, ids!(impact_status)).starts_with("a · "));
+    Ok(())
+}
+
+#[test]
 fn given_a_rejected_impact_result_then_its_root_and_error_are_kept() -> TestResult {
     let (mut cx, mut app) = app()?;
     with_database(&mut app, &mut cx);

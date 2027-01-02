@@ -20,9 +20,17 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
             .and_modify(|duplicate| *duplicate = true)
             .or_insert(false);
     }
+    let mut partial = Vec::new();
     for row in rows {
-        if contains(&row.name, &needle) || contains(&row.id, &needle) {
-            items.push(PaletteItem::Resource {
+        let name = search_key(&row.name);
+        let id = search_key(&row.id);
+        if name.contains(&needle) || id.contains(&needle) {
+            let hits = if name == needle || id == needle {
+                &mut items
+            } else {
+                &mut partial
+            };
+            hits.push(PaletteItem::Resource {
                 key: row.key.clone(),
                 name: row.name.clone(),
                 id: row.id.clone(),
@@ -35,6 +43,7 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
             });
         }
     }
+    items.append(&mut partial);
     items
 }
 
@@ -242,6 +251,22 @@ mod tests {
         let hits = palette_matches("shared", &[first, other]);
         assert!(hits[0].label().starts_with("111111111111 us-east-1"));
         assert!(hits[1].label().starts_with("222222222222 us-east-1"));
+    }
+
+    #[test]
+    fn an_exact_name_or_id_precedes_longer_matches() {
+        let rows = [
+            row("basicFunction-logs", "policy/basicFunction-logs"),
+            row("basicFunction", "function/basicFunction"),
+        ];
+        for query in ["basicfunction", "function/basicFunction"] {
+            let hits = palette_matches(query, &rows);
+            assert!(matches!(
+                hits.first(),
+                Some(PaletteItem::Resource { key, .. }) if key == "function/basicFunction"
+            ));
+        }
+        assert_eq!(palette_matches("basicfunction", &rows).len(), 2);
     }
 
     #[test]
