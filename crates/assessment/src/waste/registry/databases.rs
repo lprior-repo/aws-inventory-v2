@@ -1,71 +1,23 @@
 use super::{Context, Disposition};
-use crate::waste::registry::snapshots::{field, item_shape, member};
+use crate::waste::registry::snapshots::{PROTECTION_REQUIRED, field, item_shape, member, protection};
+use crate::waste::wbackup01::{Observed, ProtectionState};
 use inventory_core::{
-    catalog::{Target, runtime::RuntimeCatalog},
+    catalog::{Target, runtime::{RuntimeCatalog, TagPlan}},
     inventory::ResourceKey,
     record::{FieldId, MapRef, Record, ValueRef},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 const RDS: &str = "rds";
-const DYNAMODB: &str = "dynamodb";
-const ELASTICACHE: &str = "elasticache";
-const REDSHIFT: &str = "redshift";
-const OPENSEARCH: &str = "opensearch";
-
 const DB_INSTANCE_KIND: &str = "AWS::RDS::DBInstance";
 const DB_CLUSTER_KIND: &str = "AWS::RDS::DBCluster";
-const DYNAMODB_TABLE_KIND: &str = "AWS::DynamoDB::Table";
-const CACHE_CLUSTER_KIND: &str = "AWS::ElastiCache::CacheCluster";
-const REDSHIFT_CLUSTER_KIND: &str = "AWS::Redshift::Cluster";
-const OPENSEARCH_DOMAIN_KIND: &str = "AWS::OpenSearchService::Domain";
 
-fn item_field(
-    catalog: &RuntimeCatalog<'_>,
-    service: &str,
-    operation: &str,
-    name: &str,
-) -> Option<FieldId> {
+fn item_field(catalog: &RuntimeCatalog<'_>, service: &str, operation: &str, name: &str) -> Option<FieldId> {
     let plan = catalog.lookup(service, operation)?;
     let emission = plan.resource_emissions().primary();
     let item = item_shape(plan, emission)?;
     let svc = plan.service();
     member(&svc, item, name).map(|m| m.id)
-}
-
-fn struct_field(
-    catalog: &RuntimeCatalog<'_>,
-    service: &str,
-    operation: &str,
-    name: &str,
-) -> Option<FieldId> {
-    let plan = catalog.lookup(service, operation)?;
-    let emission = plan.resource_emissions().primary();
-    let _ = emission;
-    let Target::Shape(output) = plan.operation().output().ok()? else {
-        return None;
-    };
-    let svc = plan.service();
-    member(&svc, Target::Shape(output), name).map(|m| m.id)
-}
-
-fn list_pair_field(
-    catalog: &RuntimeCatalog<'_>,
-    service: &str,
-    operation: &str,
-    list_name: &str,
-    member_name: &str,
-) -> Option<(FieldId, FieldId)> {
-    let plan = catalog.lookup(service, operation)?;
-    let emission = plan.resource_emissions().primary();
-    let item = item_shape(plan, emission)?;
-    let svc = plan.service();
-    let list_member = member(&svc, item, list_name)?;
-    let Target::Shape(list_shape) = list_member.target else {
-        return None;
-    };
-    let element = svc.shape(list_shape).ok()??.element().ok()??;
-    member(&svc, element, member_name).map(|m| (list_member.id, m.id))
 }
 
 fn text_field<'a>(root: MapRef<'a>, id: FieldId) -> Option<&'a str> {
@@ -82,87 +34,25 @@ fn int_field(root: MapRef<'_>, id: FieldId) -> Option<i64> {
     }
 }
 
-fn present_text<'a>(root: MapRef<'a>, id: FieldId) -> Option<Option<&'a str>> {
-    match field(root, id) {
-        Some(ValueRef::Text(text)) => Some(Some(text)),
-        Some(_) => Some(None),
-        None => None,
-    }
-}
-
-fn collect_list_text_optional<'a>(
-    root: MapRef<'a>,
-    list_id: FieldId,
-    mut visit: impl FnMut(MapRef<'a>) -> Option<Option<&'a str>>,
-) -> (BTreeSet<&'a str>, bool) {
-    let mut out = BTreeSet::new();
-    let mut bad = false;
-    match field(root, list_id) {
-        Some(ValueRef::List(list)) => {
-            let Ok(entries) = list.try_iter() else { bad = true; return (out, bad); };
-            for entry in entries {
-                match entry {
-                    Ok(ValueRef::Map(map)) => match visit(map) {
-                        Some(Some(text)) => { out.insert(text); }
-                        Some(None) => bad = true,
-                        None => {}
-                    },
-                    _ => bad = true,
-                }
-            }
-        }
-        Some(_) => bad = true,
-        None => {}
-    }
-    (out, bad)
-}
-
 pub(super) struct Inventory<'a> {
-    db_instance: Option<DbInstanceFields>,
-    db_cluster: Option<DbClusterFields>,
-    dynamodb_table: Option<DynamoDbFields>,
-    cache_cluster: Option<CacheClusterFields>,
-    redshift_cluster: Option<RedshiftFields>,
-    opensearch_domain: Option<OpenSearchFields>,
+    db_instance: Option<DbInstanceFields<'a>>,
+    db_cluster: Option<DbClusterFields<'a>>,
     scoped: BTreeMap<(&'a str, &'a str), Refs<'a>>,
 }
 
-struct DbInstanceFields {
+struct DbInstanceFields<'a> {
     id: FieldId,
     status: FieldId,
     allocated_storage: FieldId,
     cluster_id: FieldId,
+    tags: &'a TagPlan,
 }
 
-struct DbClusterFields {
+struct DbClusterFields<'a> {
     id: FieldId,
     status: FieldId,
     allocated_storage: FieldId,
-}
-
-struct DynamoDbFields {
-    name: FieldId,
-    status: FieldId,
-    item_count: FieldId,
-    table_size_bytes: FieldId,
-}
-
-struct CacheClusterFields {
-    id: FieldId,
-    status: FieldId,
-    num_nodes: FieldId,
-}
-
-struct RedshiftFields {
-    id: FieldId,
-    status: FieldId,
-    num_nodes: FieldId,
-}
-
-struct OpenSearchFields {
-    name: FieldId,
-    status_list: FieldId,
-    status: FieldId,
+    tags: &'a TagPlan,
 }
 
 #[derive(Default)]
@@ -178,47 +68,34 @@ impl<'a> Inventory<'a> {
         records: &'a [(ResourceKey, Record)],
         complete: impl Fn(&ResourceKey, &str, &str) -> bool,
     ) -> Option<Self> {
-        let db_instance = item_field(catalog, RDS, "DescribeDBInstances", "DBInstanceIdentifier").and_then(|id| {
-            item_field(catalog, RDS, "DescribeDBInstances", "DBInstanceStatus").and_then(|status| {
-                item_field(catalog, RDS, "DescribeDBInstances", "AllocatedStorage").and_then(|allocated_storage| {
-                    item_field(catalog, RDS, "DescribeDBInstances", "DBClusterIdentifier").map(|cluster_id| DbInstanceFields { id, status, allocated_storage, cluster_id })
-                })
-            })
-        });
-        let db_cluster = item_field(catalog, RDS, "DescribeDBClusters", "DBClusterIdentifier").and_then(|id| {
-            item_field(catalog, RDS, "DescribeDBClusters", "Status").and_then(|status| {
-                item_field(catalog, RDS, "DescribeDBClusters", "AllocatedStorage").map(|allocated_storage| DbClusterFields { id, status, allocated_storage })
-            })
-        });
-        let dynamodb_table = struct_field(catalog, DYNAMODB, "DescribeTable", "TableName").and_then(|name| {
-            struct_field(catalog, DYNAMODB, "DescribeTable", "Status").and_then(|status| {
-                struct_field(catalog, DYNAMODB, "DescribeTable", "ItemCount").and_then(|item_count| {
-                    struct_field(catalog, DYNAMODB, "DescribeTable", "TableSizeBytes").map(|table_size_bytes| DynamoDbFields { name, status, item_count, table_size_bytes })
-                })
-            })
-        });
-        let cache_cluster = item_field(catalog, ELASTICACHE, "DescribeCacheClusters", "CacheClusterId").and_then(|id| {
-            item_field(catalog, ELASTICACHE, "DescribeCacheClusters", "CacheClusterStatus").and_then(|status| {
-                item_field(catalog, ELASTICACHE, "DescribeCacheClusters", "NumCacheNodes").map(|num_nodes| CacheClusterFields { id, status, num_nodes })
-            })
-        });
-        let redshift_cluster = item_field(catalog, REDSHIFT, "DescribeClusters", "ClusterIdentifier").and_then(|id| {
-            item_field(catalog, REDSHIFT, "DescribeClusters", "ClusterStatus").and_then(|status| {
-                item_field(catalog, REDSHIFT, "DescribeClusters", "NumberOfNodeInstances").map(|num_nodes| RedshiftFields { id, status, num_nodes })
-            })
-        });
-        let opensearch_domain = item_field(catalog, OPENSEARCH, "DescribeDomains", "DomainName").and_then(|name| {
-            list_pair_field(catalog, OPENSEARCH, "DescribeDomains", "DomainStatusList", "DomainStatus").map(|(status_list, status)| OpenSearchFields { name, status_list, status })
-        });
+        let db_instance = {
+            let plan = catalog.lookup(RDS, "DescribeDBInstances")?;
+            let emission = plan.resource_emissions().primary();
+            let item = item_shape(plan, emission)?;
+            let svc = plan.service();
+            let id = member(&svc, item, "DBInstanceIdentifier")?.id;
+            let status = member(&svc, item, "DBInstanceStatus")?.id;
+            let allocated_storage = member(&svc, item, "AllocatedStorage")?.id;
+            let cluster_id = member(&svc, item, "DBClusterIdentifier")?.id;
+            let tags = emission.tags()?;
+            Some(DbInstanceFields { id, status, allocated_storage, cluster_id, tags })
+        };
+        let db_cluster = {
+            let plan = catalog.lookup(RDS, "DescribeDBClusters")?;
+            let emission = plan.resource_emissions().primary();
+            let item = item_shape(plan, emission)?;
+            let svc = plan.service();
+            let id = member(&svc, item, "DBClusterIdentifier")?.id;
+            let status = member(&svc, item, "Status")?.id;
+            let allocated_storage = member(&svc, item, "AllocatedStorage")?.id;
+            let tags = emission.tags()?;
+            Some(DbClusterFields { id, status, allocated_storage, tags })
+        };
         let mut scoped: BTreeMap<(&'a str, &'a str), Refs<'a>> = BTreeMap::new();
         for (resource, _) in records {
             let op: Option<(&'static str, &'static str)> = match resource.kind.as_str() {
                 DB_INSTANCE_KIND => Some((RDS, "DescribeDBInstances")),
                 DB_CLUSTER_KIND => Some((RDS, "DescribeDBClusters")),
-                DYNAMODB_TABLE_KIND => Some((DYNAMODB, "DescribeTable")),
-                CACHE_CLUSTER_KIND => Some((ELASTICACHE, "DescribeCacheClusters")),
-                REDSHIFT_CLUSTER_KIND => Some((REDSHIFT, "DescribeClusters")),
-                OPENSEARCH_DOMAIN_KIND => Some((OPENSEARCH, "DescribeDomains")),
                 _ => None,
             };
             if let Some((svc, op)) = op {
@@ -229,28 +106,18 @@ impl<'a> Inventory<'a> {
         }
         for (resource, record) in records {
             let refs = scoped.entry(scope(resource)).or_default();
-            if resource.kind.as_str() == DB_INSTANCE_KIND {
+            if resource.kind.as_str() == DB_INSTANCE_KIND && complete(resource, RDS, "DescribeDBInstances") {
                 if let Some(f) = &db_instance {
-                    if complete(resource, RDS, "DescribeDBInstances") {
-                        let root = record.root();
-                        if let Some(id) = text_field(root, f.cluster_id) {
-                            refs.db_instance_cluster_ids.insert(id);
-                        } else if field(root, f.cluster_id).is_some() {
-                            refs.db_instance_unreadable = true;
-                        }
+                    let root = record.root();
+                    if let Some(id) = text_field(root, f.cluster_id) {
+                        refs.db_instance_cluster_ids.insert(id);
+                    } else if field(root, f.cluster_id).is_some() {
+                        refs.db_instance_unreadable = true;
                     }
                 }
             }
         }
-        Some(Self {
-            db_instance,
-            db_cluster,
-            dynamodb_table,
-            cache_cluster,
-            redshift_cluster,
-            opensearch_domain,
-            scoped,
-        })
+        Some(Self { db_instance, db_cluster, scoped })
     }
 }
 
@@ -270,30 +137,63 @@ pub fn stopped_retained_capacity(context: &Context<'_>, resource: &ResourceKey, 
     let Some(inv) = &context.databases else {
         return Disposition::NotAssessed("reviewed RDS catalog schema");
     };
-    let Some(f) = &inv.db_instance else {
-        return Disposition::NotAssessed("reviewed RDS DescribeDBInstances schema");
-    };
-    if !refs_complete(context, resource, RDS, "DescribeDBInstances") {
-        return Disposition::NotAssessed("complete DescribeDBInstances scope for this DB instance's account and region");
-    }
-    let Some(id) = text_field(record.root(), f.id) else {
-        return Disposition::NotAssessed("DBInstanceIdentifier matching the inventory resource ID");
-    };
-    let Some(status) = text_field(record.root(), f.status) else {
-        return Disposition::NotAssessed("DBInstanceStatus field present in text form");
-    };
-    let Some(allocated) = int_field(record.root(), f.allocated_storage) else {
-        return Disposition::NotAssessed("AllocatedStorage field present in integer form");
-    };
-    if status == "stopped" && allocated > 0 {
-        return Disposition::Finding {
-            reason: "stopped DB instance with allocated storage in complete DescribeDBInstances scope; continuous stopped-state history and retention protection unknown",
-            age_days: None,
-            savings: None,
+    let root = record.root();
+    let (id, status, allocated, tags) = if resource.kind.as_str() == DB_CLUSTER_KIND {
+        let Some(f) = &inv.db_cluster else {
+            return Disposition::NotAssessed("reviewed RDS DescribeDBClusters schema");
         };
+        if !refs_complete(context, resource, RDS, "DescribeDBClusters") {
+            return Disposition::NotAssessed("complete DescribeDBClusters scope for this DB cluster's account and region");
+        }
+        let Some(id) = text_field(root, f.id) else {
+            return Disposition::NotAssessed("DBClusterIdentifier matching the inventory resource ID");
+        };
+        if id != resource.id.as_str() {
+            return Disposition::NotAssessed("DBClusterIdentifier matching the inventory resource ID");
+        }
+        let Some(status) = text_field(root, f.status) else {
+            return Disposition::NotAssessed("Status field present in text form");
+        };
+        let Some(allocated) = int_field(root, f.allocated_storage) else {
+            return Disposition::NotAssessed("AllocatedStorage field present in integer form");
+        };
+        (id, status, allocated, f.tags)
+    } else {
+        let Some(f) = &inv.db_instance else {
+            return Disposition::NotAssessed("reviewed RDS DescribeDBInstances schema");
+        };
+        if !refs_complete(context, resource, RDS, "DescribeDBInstances") {
+            return Disposition::NotAssessed("complete DescribeDBInstances scope for this DB instance's account and region");
+        }
+        let Some(id) = text_field(root, f.id) else {
+            return Disposition::NotAssessed("DBInstanceIdentifier matching the inventory resource ID");
+        };
+        if id != resource.id.as_str() {
+            return Disposition::NotAssessed("DBInstanceIdentifier matching the inventory resource ID");
+        }
+        let Some(status) = text_field(root, f.status) else {
+            return Disposition::NotAssessed("DBInstanceStatus field present in text form");
+        };
+        let Some(allocated) = int_field(root, f.allocated_storage) else {
+            return Disposition::NotAssessed("AllocatedStorage field present in integer form");
+        };
+        (id, status, allocated, f.tags)
+    };
+    match protection(root, tags) {
+        Observed::Known(ProtectionState::Unprotected) => {
+            if status == "stopped" && allocated > 0 {
+                Disposition::Finding {
+                    reason: "stopped DB with allocated storage, explicitly marked unprotected, in complete scope; continuous stopped-state history and retention protection unknown",
+                    age_days: None,
+                    savings: None,
+                }
+            } else {
+                Disposition::NoFinding
+            }
+        }
+        Observed::Known(_) => Disposition::NoFinding,
+        Observed::Missing | Observed::Partial => Disposition::NotAssessed(PROTECTION_REQUIRED),
     }
-    let _ = id;
-    Disposition::NoFinding
 }
 
 pub fn empty_db_cluster(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
@@ -306,13 +206,17 @@ pub fn empty_db_cluster(context: &Context<'_>, resource: &ResourceKey, record: &
     if !refs_complete(context, resource, RDS, "DescribeDBClusters") || !refs_complete(context, resource, RDS, "DescribeDBInstances") {
         return Disposition::NotAssessed("complete DescribeDBClusters and DescribeDBInstances scope for this DB cluster's account and region");
     }
-    let Some(id) = text_field(record.root(), f.id) else {
+    let root = record.root();
+    let Some(id) = text_field(root, f.id) else {
         return Disposition::NotAssessed("DBClusterIdentifier matching the inventory resource ID");
     };
-    let Some(status) = text_field(record.root(), f.status) else {
+    if id != resource.id.as_str() {
+        return Disposition::NotAssessed("DBClusterIdentifier matching the inventory resource ID");
+    }
+    let Some(status) = text_field(root, f.status) else {
         return Disposition::NotAssessed("Status field present in text form");
     };
-    let Some(allocated) = int_field(record.root(), f.allocated_storage) else {
+    let Some(allocated) = int_field(root, f.allocated_storage) else {
         return Disposition::NotAssessed("AllocatedStorage field present in integer form");
     };
     if status != "available" || allocated <= 0 {
@@ -328,136 +232,18 @@ pub fn empty_db_cluster(context: &Context<'_>, resource: &ResourceKey, record: &
         return Disposition::NotAssessed("readable DBClusterIdentifier in DescribeDBInstances scope");
     }
     if refs.db_instance_cluster_ids.contains(id) {
-        return Disposition::NoFinding;
+        return Disposition::NotAssessed("30-day queries and connections");
     }
-    Disposition::Finding {
-        reason: "available DB cluster with allocated storage and no DBInstance members in complete DescribeDBInstances scope; cluster-hours and standby role unknown",
-        age_days: None,
-        savings: None,
-    }
-}
-
-pub fn empty_dynamodb_table(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
-    let Some(inv) = &context.databases else {
-        return Disposition::NotAssessed("reviewed DynamoDB catalog schema");
-    };
-    let Some(f) = &inv.dynamodb_table else {
-        return Disposition::NotAssessed("reviewed DynamoDB DescribeTable schema");
-    };
-    if !refs_complete(context, resource, DYNAMODB, "DescribeTable") {
-        return Disposition::NotAssessed("complete DescribeTable scope for this table's account and region");
-    }
-    let Some(name) = text_field(record.root(), f.name) else {
-        return Disposition::NotAssessed("TableName matching the inventory resource ID");
-    };
-    let Some(status) = text_field(record.root(), f.status) else {
-        return Disposition::NotAssessed("Status field present in text form");
-    };
-    let Some(items) = int_field(record.root(), f.item_count) else {
-        return Disposition::NotAssessed("ItemCount field present in integer form");
-    };
-    let Some(bytes) = int_field(record.root(), f.table_size_bytes) else {
-        return Disposition::NotAssessed("TableSizeBytes field present in integer form");
-    };
-    if status == "ACTIVE" && items == 0 && bytes == 0 {
-        return Disposition::Finding {
-            reason: "ACTIVE DynamoDB table with zero items and zero bytes in complete DescribeTable scope; 30-day read and write capacity metrics unknown",
+    match protection(root, f.tags) {
+        Observed::Known(ProtectionState::Unprotected) => Disposition::Finding {
+            reason: "available DB cluster with allocated storage, explicitly marked unprotected, and no DBInstance members in complete DescribeDBInstances scope; cluster-hours and standby role unknown",
             age_days: None,
             savings: None,
-        };
+        },
+        Observed::Known(_) => Disposition::NoFinding,
+        Observed::Missing | Observed::Partial => Disposition::NotAssessed(PROTECTION_REQUIRED),
     }
-    let _ = name;
-    Disposition::NoFinding
 }
-
-pub fn empty_cache_cluster(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
-    let Some(inv) = &context.databases else {
-        return Disposition::NotAssessed("reviewed ElastiCache catalog schema");
-    };
-    let Some(f) = &inv.cache_cluster else {
-        return Disposition::NotAssessed("reviewed ElastiCache DescribeCacheClusters schema");
-    };
-    if !refs_complete(context, resource, ELASTICACHE, "DescribeCacheClusters") {
-        return Disposition::NotAssessed("complete DescribeCacheClusters scope for this cache cluster's account and region");
-    }
-    let Some(id) = text_field(record.root(), f.id) else {
-        return Disposition::NotAssessed("CacheClusterId matching the inventory resource ID");
-    };
-    let Some(status) = text_field(record.root(), f.status) else {
-        return Disposition::NotAssessed("CacheClusterStatus field present in text form");
-    };
-    let Some(nodes) = int_field(record.root(), f.num_nodes) else {
-        return Disposition::NotAssessed("NumCacheNodes field present in integer form");
-    };
-    if status == "available" && nodes == 0 {
-        return Disposition::Finding {
-            reason: "available ElastiCache cluster with zero cache nodes in complete DescribeCacheClusters scope; 30-day command history and standby role unknown",
-            age_days: None,
-            savings: None,
-        };
-    }
-    let _ = id;
-    Disposition::NoFinding
-}
-
-pub fn empty_redshift_cluster(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
-    let Some(inv) = &context.databases else {
-        return Disposition::NotAssessed("reviewed Redshift catalog schema");
-    };
-    let Some(f) = &inv.redshift_cluster else {
-        return Disposition::NotAssessed("reviewed Redshift DescribeClusters schema");
-    };
-    if !refs_complete(context, resource, REDSHIFT, "DescribeClusters") {
-        return Disposition::NotAssessed("complete DescribeClusters scope for this Redshift cluster's account and region");
-    }
-    let Some(id) = text_field(record.root(), f.id) else {
-        return Disposition::NotAssessed("ClusterIdentifier matching the inventory resource ID");
-    };
-    let Some(status) = text_field(record.root(), f.status) else {
-        return Disposition::NotAssessed("ClusterStatus field present in text form");
-    };
-    let Some(nodes) = int_field(record.root(), f.num_nodes) else {
-        return Disposition::NotAssessed("NumberOfNodeInstances field present in integer form");
-    };
-    if status == "available" && nodes == 0 {
-        return Disposition::Finding {
-            reason: "available Redshift cluster with zero node instances in complete DescribeClusters scope; 30-day query and connection history and recovery role unknown",
-            age_days: None,
-            savings: None,
-        };
-    }
-    let _ = id;
-    Disposition::NoFinding
-}
-
-pub fn active_opensearch_domain(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
-    let Some(inv) = &context.databases else {
-        return Disposition::NotAssessed("reviewed OpenSearch catalog schema");
-    };
-    let Some(f) = &inv.opensearch_domain else {
-        return Disposition::NotAssessed("reviewed OpenSearch DescribeDomains schema");
-    };
-    if !refs_complete(context, resource, OPENSEARCH, "DescribeDomains") {
-        return Disposition::NotAssessed("complete DescribeDomains scope for this domain's account and region");
-    }
-    let Some(name) = text_field(record.root(), f.name) else {
-        return Disposition::NotAssessed("DomainName matching the inventory resource ID");
-    };
-    let (statuses, bad) = collect_list_text_optional(record.root(), f.status_list, |entry| present_text(entry, f.status));
-    if bad {
-        return Disposition::NotAssessed("readable DomainStatus in DescribeDomains scope");
-    }
-    if statuses.contains("Active") {
-        return Disposition::Finding {
-            reason: "Active OpenSearch domain in complete DescribeDomains scope; 30-day request history, domain-hours and index retention unknown",
-            age_days: None,
-            savings: None,
-        };
-    }
-    let _ = name;
-    Disposition::NoFinding
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -469,16 +255,21 @@ mod tests {
         RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog")).expect("catalog bytes")
     }
 
-    fn record_with(id: FieldId, value: Value) -> Record {
-        Record::encode(&Value::Map(std::collections::BTreeMap::from([(inventory_core::record::Key::Field(id), value)]))).expect("record encodes")
+    fn tags_plan(cat: &RuntimeCatalog<'static>, op: &str) -> (FieldId, FieldId, FieldId) {
+        let plan = cat.lookup(RDS, op).expect("plan");
+        let emission = plan.resource_emissions().primary();
+        let TagPlan::List { path, key, value } = emission.tags().expect("tags") else { panic!("tags") };
+        let [tags] = &**path else { panic!("tags path") };
+        (*tags, *key, *value)
     }
 
-    fn record_two(a: FieldId, av: Value, b: FieldId, bv: Value) -> Record {
-        Record::encode(&Value::Map(std::collections::BTreeMap::from([(inventory_core::record::Key::Field(a), av), (inventory_core::record::Key::Field(b), bv)]))).expect("record encodes")
-    }
-
-    fn record_three(a: FieldId, av: Value, b: FieldId, bv: Value, c: FieldId, cv: Value) -> Record {
-        Record::encode(&Value::Map(std::collections::BTreeMap::from([(inventory_core::record::Key::Field(a), av), (inventory_core::record::Key::Field(b), bv), (inventory_core::record::Key::Field(c), cv)]))).expect("record encodes")
+    fn tagged_record(id: FieldId, status: FieldId, alloc: FieldId, tags: FieldId, key: FieldId, value: FieldId, name: &str, status_text: &str, allocated: i64, protection: &str) -> Record {
+        let mut map = std::collections::BTreeMap::new();
+        map.insert(inventory_core::record::Key::Field(id), Value::Text(name.into()));
+        map.insert(inventory_core::record::Key::Field(status), Value::Text(status_text.into()));
+        map.insert(inventory_core::record::Key::Field(alloc), Value::Int(allocated));
+        map.insert(inventory_core::record::Key::Field(tags), Value::List(vec![Value::Map(std::collections::BTreeMap::from([(inventory_core::record::Key::Field(key), Value::Text("inventory:waste-protection".into())), (inventory_core::record::Key::Field(value), Value::Text(protection.into()))]))]));
+        Record::encode(&Value::Map(map)).expect("record encodes")
     }
 
     fn key(kind: &str, id: &str) -> ResourceKey {
@@ -496,48 +287,72 @@ mod tests {
     }
 
     #[test]
-    fn stopped_db_instance_finding_no_finding_missing_and_unreadable() {
+    fn stopped_instance_finding_no_finding_missing_protection_and_id_mismatch() {
         let cat = catalog();
-        let id = item_field(&cat, RDS, "DescribeDBInstances", "DBInstanceIdentifier").expect("db instance id");
-        let status = item_field(&cat, RDS, "DescribeDBInstances", "DBInstanceStatus").expect("db instance status");
-        let alloc = item_field(&cat, RDS, "DescribeDBInstances", "AllocatedStorage").expect("db instance allocated storage");
-        let stopped = record_three(id, Value::Text("db-1".into()), status, Value::Text("stopped".into()), alloc, Value::Int(100));
+        let id = item_field(&cat, RDS, "DescribeDBInstances", "DBInstanceIdentifier").expect("id");
+        let status = item_field(&cat, RDS, "DescribeDBInstances", "DBInstanceStatus").expect("status");
+        let alloc = item_field(&cat, RDS, "DescribeDBInstances", "AllocatedStorage").expect("alloc");
+        let (tags, key_f, value_f) = tags_plan(&cat, "DescribeDBInstances");
+        let stopped = tagged_record(id, status, alloc, tags, key_f, value_f, "db-1", "stopped", 100, "unprotected");
         assert!(matches!(run(cat.clone(), vec![(key(DB_INSTANCE_KIND, "db-1"), stopped.clone())], true, stopped_retained_capacity), Disposition::Finding { .. }));
-        let available = record_three(id, Value::Text("db-1".into()), status, Value::Text("available".into()), alloc, Value::Int(100));
+        let available = tagged_record(id, status, alloc, tags, key_f, value_f, "db-1", "available", 100, "unprotected");
         assert_eq!(run(cat.clone(), vec![(key(DB_INSTANCE_KIND, "db-1"), available)], true, stopped_retained_capacity), Disposition::NoFinding);
-        let missing = record_two(id, Value::Text("db-1".into()), status, Value::Text("stopped".into()));
-        assert!(matches!(run(cat.clone(), vec![(key(DB_INSTANCE_KIND, "db-1"), missing)], true, stopped_retained_capacity), Disposition::NotAssessed(_)));
-        assert!(matches!(run(cat, vec![(key(DB_INSTANCE_KIND, "db-1"), stopped)], false, stopped_retained_capacity), Disposition::NotAssessed(_)));
+        let retained = tagged_record(id, status, alloc, tags, key_f, value_f, "db-1", "stopped", 100, "retained");
+        assert_eq!(run(cat.clone(), vec![(key(DB_INSTANCE_KIND, "db-1"), retained)], true, stopped_retained_capacity), Disposition::NoFinding);
+        let mismatch = tagged_record(id, status, alloc, tags, key_f, value_f, "db-2", "stopped", 100, "unprotected");
+        assert!(matches!(run(cat.clone(), vec![(key(DB_INSTANCE_KIND, "db-1"), mismatch)], true, stopped_retained_capacity), Disposition::NotAssessed(_)));
+        let untagged = {
+            let mut map = std::collections::BTreeMap::new();
+            map.insert(inventory_core::record::Key::Field(id), Value::Text("db-1".into()));
+            map.insert(inventory_core::record::Key::Field(status), Value::Text("stopped".into()));
+            map.insert(inventory_core::record::Key::Field(alloc), Value::Int(100));
+            Record::encode(&Value::Map(map)).expect("record encodes")
+        };
+        assert!(matches!(run(cat, vec![(key(DB_INSTANCE_KIND, "db-1"), untagged)], true, stopped_retained_capacity), Disposition::NotAssessed(_)));
     }
 
     #[test]
-    fn empty_db_cluster_finding_no_finding_missing_and_unreadable() {
+    fn stopped_cluster_finding_no_finding_missing_protection_and_id_mismatch() {
         let cat = catalog();
-        let id = item_field(&cat, RDS, "DescribeDBClusters", "DBClusterIdentifier").expect("db cluster id");
-        let status = item_field(&cat, RDS, "DescribeDBClusters", "Status").expect("db cluster status");
-        let alloc = item_field(&cat, RDS, "DescribeDBClusters", "AllocatedStorage").expect("db cluster allocated storage");
-        let inst_cluster = item_field(&cat, RDS, "DescribeDBInstances", "DBClusterIdentifier").expect("db instance cluster id");
-        let cluster = record_three(id, Value::Text("cluster-1".into()), status, Value::Text("available".into()), alloc, Value::Int(100));
+        let id = item_field(&cat, RDS, "DescribeDBClusters", "DBClusterIdentifier").expect("id");
+        let status = item_field(&cat, RDS, "DescribeDBClusters", "Status").expect("status");
+        let alloc = item_field(&cat, RDS, "DescribeDBClusters", "AllocatedStorage").expect("alloc");
+        let (tags, key_f, value_f) = tags_plan(&cat, "DescribeDBClusters");
+        let stopped = tagged_record(id, status, alloc, tags, key_f, value_f, "cluster-1", "stopped", 100, "unprotected");
+        assert!(matches!(run(cat.clone(), vec![(key(DB_CLUSTER_KIND, "cluster-1"), stopped.clone())], true, stopped_retained_capacity), Disposition::Finding { .. }));
+        let available = tagged_record(id, status, alloc, tags, key_f, value_f, "cluster-1", "available", 100, "unprotected");
+        assert_eq!(run(cat.clone(), vec![(key(DB_CLUSTER_KIND, "cluster-1"), available)], true, stopped_retained_capacity), Disposition::NoFinding);
+        let mismatch = tagged_record(id, status, alloc, tags, key_f, value_f, "cluster-2", "stopped", 100, "unprotected");
+        assert!(matches!(run(cat.clone(), vec![(key(DB_CLUSTER_KIND, "cluster-1"), mismatch)], true, stopped_retained_capacity), Disposition::NotAssessed(_)));
+        let untagged = {
+            let mut map = std::collections::BTreeMap::new();
+            map.insert(inventory_core::record::Key::Field(id), Value::Text("cluster-1".into()));
+            map.insert(inventory_core::record::Key::Field(status), Value::Text("stopped".into()));
+            map.insert(inventory_core::record::Key::Field(alloc), Value::Int(100));
+            Record::encode(&Value::Map(map)).expect("record encodes")
+        };
+        assert!(matches!(run(cat, vec![(key(DB_CLUSTER_KIND, "cluster-1"), untagged)], true, stopped_retained_capacity), Disposition::NotAssessed(_)));
+    }
+
+    #[test]
+    fn empty_db_cluster_zero_members_finding_member_not_assessed_and_missing_protection() {
+        let cat = catalog();
+        let id = item_field(&cat, RDS, "DescribeDBClusters", "DBClusterIdentifier").expect("id");
+        let status = item_field(&cat, RDS, "DescribeDBClusters", "Status").expect("status");
+        let alloc = item_field(&cat, RDS, "DescribeDBClusters", "AllocatedStorage").expect("alloc");
+        let inst_cluster = item_field(&cat, RDS, "DescribeDBInstances", "DBClusterIdentifier").expect("inst cluster");
+        let (tags, key_f, value_f) = tags_plan(&cat, "DescribeDBClusters");
+        let cluster = tagged_record(id, status, alloc, tags, key_f, value_f, "cluster-1", "available", 100, "unprotected");
         assert!(matches!(run(cat.clone(), vec![(key(DB_CLUSTER_KIND, "cluster-1"), cluster.clone())], true, empty_db_cluster), Disposition::Finding { .. }));
-        let member = record_with(inst_cluster, Value::Text("cluster-1".into()));
-        assert_eq!(run(cat.clone(), vec![(key(DB_CLUSTER_KIND, "cluster-1"), cluster.clone()), (key(DB_INSTANCE_KIND, "db-1"), member)], true, empty_db_cluster), Disposition::NoFinding);
-        let missing = record_two(id, Value::Text("cluster-1".into()), status, Value::Text("available".into()));
-        assert!(matches!(run(cat.clone(), vec![(key(DB_CLUSTER_KIND, "cluster-1"), missing)], true, empty_db_cluster), Disposition::NotAssessed(_)));
-        assert!(matches!(run(cat, vec![(key(DB_CLUSTER_KIND, "cluster-1"), cluster)], false, empty_db_cluster), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn empty_cache_cluster_finding_no_finding_missing_and_unreadable() {
-        let cat = catalog();
-        let id = item_field(&cat, ELASTICACHE, "DescribeCacheClusters", "CacheClusterId").expect("cache cluster id");
-        let status = item_field(&cat, ELASTICACHE, "DescribeCacheClusters", "CacheClusterStatus").expect("cache cluster status");
-        let nodes = item_field(&cat, ELASTICACHE, "DescribeCacheClusters", "NumCacheNodes").expect("cache cluster nodes");
-        let empty = record_three(id, Value::Text("cache-1".into()), status, Value::Text("available".into()), nodes, Value::Int(0));
-        assert!(matches!(run(cat.clone(), vec![(key(CACHE_CLUSTER_KIND, "cache-1"), empty.clone())], true, empty_cache_cluster), Disposition::Finding { .. }));
-        let filled = record_three(id, Value::Text("cache-1".into()), status, Value::Text("available".into()), nodes, Value::Int(2));
-        assert_eq!(run(cat.clone(), vec![(key(CACHE_CLUSTER_KIND, "cache-1"), filled)], true, empty_cache_cluster), Disposition::NoFinding);
-        let missing = record_two(id, Value::Text("cache-1".into()), status, Value::Text("available".into()));
-        assert!(matches!(run(cat.clone(), vec![(key(CACHE_CLUSTER_KIND, "cache-1"), missing)], true, empty_cache_cluster), Disposition::NotAssessed(_)));
-        assert!(matches!(run(cat, vec![(key(CACHE_CLUSTER_KIND, "cache-1"), empty)], false, empty_cache_cluster), Disposition::NotAssessed(_)));
+        let member = Record::encode(&Value::Map(std::collections::BTreeMap::from([(inventory_core::record::Key::Field(inst_cluster), Value::Text("cluster-1".into()))]))).expect("member encodes");
+        assert!(matches!(run(cat.clone(), vec![(key(DB_CLUSTER_KIND, "cluster-1"), cluster.clone()), (key(DB_INSTANCE_KIND, "db-1"), member)], true, empty_db_cluster), Disposition::NotAssessed(_)));
+        let untagged = {
+            let mut map = std::collections::BTreeMap::new();
+            map.insert(inventory_core::record::Key::Field(id), Value::Text("cluster-1".into()));
+            map.insert(inventory_core::record::Key::Field(status), Value::Text("available".into()));
+            map.insert(inventory_core::record::Key::Field(alloc), Value::Int(100));
+            Record::encode(&Value::Map(map)).expect("record encodes")
+        };
+        assert!(matches!(run(cat, vec![(key(DB_CLUSTER_KIND, "cluster-1"), untagged)], true, empty_db_cluster), Disposition::NotAssessed(_)));
     }
 }

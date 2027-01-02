@@ -477,7 +477,7 @@ mod tests {
             (
                 "rds.stopped_retained_capacity",
                 "AWS::RDS::DBInstance, AWS::RDS::DBCluster",
-                "DBInstanceIdentifier, DBInstanceStatus and AllocatedStorage",
+                "DB lifecycle state and allocated storage; not checked: continuous stopped-state history and retention protection",
             ),
             (
                 "rds.overprovisioned_proxy_capacity",
@@ -487,7 +487,7 @@ mod tests {
             (
                 "rds.idle_aurora_cluster",
                 "AWS::RDS::DBCluster",
-                "DBClusterIdentifier, Status, AllocatedStorage and DBInstance DBClusterIdentifier",
+                "Aurora cluster and member identities; not checked: complete 30-day cluster queries/connections and standby-role evidence, with cluster/member cost deduplication",
             ),
             (
                 "rds.extended_support_premium",
@@ -837,7 +837,7 @@ mod tests {
             (
                 "other.idle_elasticache_cluster",
                 "AWS::ElastiCache::CacheCluster",
-                "CacheClusterId, CacheClusterStatus and NumCacheNodes",
+                "cluster configuration; complete 30-day command history, cluster-hours and standby role",
             ),
             (
                 "other.idle_opensearch_domain",
@@ -990,7 +990,7 @@ mod tests {
             match actual.runner {
                 Runner::Snapshot(_) => {
                     snapshot_count += 1;
-                    assert!(!actual.required_evidence.contains("; "));
+                    assert!(!actual.required_evidence.contains("; ") || actual.required_evidence.contains("; not checked: "));
                 }
                 Runner::Unavailable(missing) => {
                     unavailable_count += 1;
@@ -1001,8 +1001,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 12);
-        assert_eq!(unavailable_count, 148);
+        assert_eq!(snapshot_count, 11);
+        assert_eq!(unavailable_count, 149);
         assert_eq!(
             CHECKS
                 .iter()
