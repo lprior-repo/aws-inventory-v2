@@ -22,7 +22,9 @@ const NAT_KIND: &str = "AWS::EC2::NatGateway";
 #[cfg(test)]
 const TGW_KIND: &str = "AWS::EC2::TransitGateway";
 const TGW_ATTACHMENT_KIND: &str = "AWS::EC2::TransitGatewayAttachment";
+#[cfg(test)]
 const VPC_ENDPOINT_KIND: &str = "AWS::EC2::VpcEndpoint";
+#[cfg(test)]
 const RESOLVER_ENDPOINT_KIND: &str = "AWS::Route53Resolver::ResolverEndpoint";
 const RESOLVER_RULE_KIND: &str = "AWS::Route53Resolver::ResolverRule";
 const ASG_KIND: &str = "AWS::AutoScaling::AutoScalingGroup";
@@ -120,10 +122,7 @@ fn collect_list_text<'a>(
             let Ok(entries) = list.try_iter() else { bad = true; return (out, bad); };
             for entry in entries {
                 match entry {
-                    Ok(ValueRef::Map(map)) => match visit(map) {
-                        Some(text) => { out.insert(text); }
-                        None => {}
-                    },
+                    Ok(ValueRef::Map(map)) => if let Some(text) = visit(map) { out.insert(text); },
                     _ => bad = true,
                 }
             }
@@ -217,15 +216,11 @@ fn present_text<'a>(root: MapRef<'a>, id: FieldId) -> Option<Option<&'a str>> {
 
 pub(super) struct Inventory<'a> {
     lb: Option<LBFields>,
-    listeners: Option<ListenerFields>,
     target_groups: Option<TGFields>,
-    rules: Option<RuleFields>,
     nat: Option<NatFields>,
-    route_tables: Option<RouteFields>,
     tgw: Option<TGWFields>,
     vpc_endpoint: Option<VPEFields>,
     resolver: Option<ResolverFields>,
-    asg: Option<ASGFields>,
     scoped: BTreeMap<(&'a str, &'a str), Refs<'a>>,
 }
 
@@ -247,7 +242,6 @@ struct TGFields {
 
 struct RuleFields {
     action_tg: (FieldId, FieldId),
-    action_type: (FieldId, FieldId),
     forward_tg: ForwardFields,
 }
 
@@ -326,8 +320,8 @@ impl<'a> Inventory<'a> {
             item_field(catalog, ELBV2, "DescribeTargetGroups", "TargetGroupArn").map(|tg_arn| TGFields { lb_arns, tg_arn })
         });
         let rules = list_pair_field(catalog, ELBV2, "DescribeRules", "Actions", "TargetGroupArn").and_then(|action_tg| {
-            list_pair_field(catalog, ELBV2, "DescribeRules", "Actions", "Type").and_then(|action_type| {
-                forward_field(catalog, ELBV2, "DescribeRules", "Actions", "TargetGroups", "TargetGroupArn").map(|forward_tg| RuleFields { action_tg, action_type, forward_tg })
+            list_pair_field(catalog, ELBV2, "DescribeRules", "Actions", "Type").and_then(|_| {
+                forward_field(catalog, ELBV2, "DescribeRules", "Actions", "TargetGroups", "TargetGroupArn").map(|forward_tg| RuleFields { action_tg, forward_tg })
             })
         });
         let nat = item_field(catalog, EC2, "DescribeNatGateways", "NatGatewayId").and_then(|id| {
@@ -362,11 +356,10 @@ impl<'a> Inventory<'a> {
                 ASG_KIND => Some((ASG, "DescribeAutoScalingGroups")),
                 _ => None,
             };
-            if let Some((svc, op)) = op {
-                if !complete(resource, svc, op) {
+            if let Some((svc, op)) = op
+                && !complete(resource, svc, op) {
                     scoped.entry(scope(resource)).or_default().incomplete_ops.insert((svc, op));
                 }
-            }
         }
         for (resource, record) in records {
             let refs = scoped.entry(scope(resource)).or_default();
@@ -386,11 +379,10 @@ impl<'a> Inventory<'a> {
                         refs.listener_tg_arns.extend(fwd);
                         refs.listener_unreadable |= bad;
                         let (types, bad) = collect_list_text(root, f.action_type.0, |action| text_field(action, f.action_type.1));
-                        if types.iter().any(|t| *t == "redirect" || *t == "fixed-response") {
-                            if let Some(arn) = text_field(root, f.lb_arn) {
+                        if types.iter().any(|t| *t == "redirect" || *t == "fixed-response")
+                            && let Some(arn) = text_field(root, f.lb_arn) {
                                 refs.lb_redirect_listeners.insert(arn);
                             }
-                        }
                         refs.listener_unreadable |= bad;
                     }
                 }
@@ -473,21 +465,17 @@ impl<'a> Inventory<'a> {
         }
         Some(Self {
             lb,
-            listeners,
             target_groups,
-            rules,
             nat,
-            route_tables,
             tgw,
             vpc_endpoint,
             resolver,
-            asg,
             scoped,
         })
     }
 }
 
-fn scope<'a>(resource: &'a ResourceKey) -> (&'a str, &'a str) {
+fn scope(resource: &ResourceKey) -> (&str, &str) {
     (resource.account.as_str(), resource.region.as_str())
 }
 

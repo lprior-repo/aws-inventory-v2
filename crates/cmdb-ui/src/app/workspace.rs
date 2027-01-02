@@ -832,7 +832,7 @@ impl App {
         let (untagged, unknown) = (shown_untagged, shown_unknown);
         let untagged_label = self.ui.label(cx, ids!(estate_tag_untagged));
         untagged_label.set_visible(cx, self.tag_mode && !shown_key.is_empty() && self.view_mode == ViewMode::Estate);
-        untagged_label.set_text(cx, &crate::app::tag_map::tag_scope_label(&shown_key, crate::app::tag_map::resource_shown_count(&shown), untagged, unknown));
+        untagged_label.set_text(cx, &crate::app::tag_map::tag_scope_label(&shown_key, crate::app::tag_map::resource_shown_count(shown), untagged, unknown));
         self.ui.button(cx, ids!(estate_tags)).set_text(
             cx,
             if self.tag_mode {

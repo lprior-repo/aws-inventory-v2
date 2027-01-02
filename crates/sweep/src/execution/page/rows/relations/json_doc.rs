@@ -33,24 +33,25 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
     }
 }
 
-fn extract(doc: &JsonDocPlan, root: &serde_json::Value) -> Result<Vec<(String, Kind, Box<[inventory_core::record::FieldId]>, Relation, RelationScope)>, SweepError> {
+type DocumentTarget = (String, Kind, Box<[inventory_core::record::FieldId]>, Relation, RelationScope);
+
+fn extract(doc: &JsonDocPlan, root: &serde_json::Value) -> Result<Vec<DocumentTarget>, SweepError> {
     match doc.kind {
         JsonDocKind::RedrivePolicy => redrive(root),
         JsonDocKind::StateMachineDefinition => states(root),
     }
 }
 
-fn redrive(root: &serde_json::Value) -> Result<Vec<(String, Kind, Box<[inventory_core::record::FieldId]>, Relation, RelationScope)>, SweepError> {
-    let mut out: Vec<(String, Kind, Box<[inventory_core::record::FieldId]>, Relation, RelationScope)> = Vec::new();
-    if let Some(obj) = root.as_object() {
-        if let Some(arn) = obj.get("deadLetterTargetArn").and_then(|v| v.as_str()) {
+fn redrive(root: &serde_json::Value) -> Result<Vec<DocumentTarget>, SweepError> {
+    let mut out: Vec<DocumentTarget> = Vec::new();
+    if let Some(obj) = root.as_object()
+        && let Some(arn) = obj.get("deadLetterTargetArn").and_then(|v| v.as_str()) {
             out.push((arn.to_owned(), Kind::parse("AWS::SQS::Queue")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_DLQ")?, RelationScope::ArnRegion));
         }
-    }
     Ok(out)
 }
 
-fn states(root: &serde_json::Value) -> Result<Vec<(String, Kind, Box<[inventory_core::record::FieldId]>, Relation, RelationScope)>, SweepError> {
+fn states(root: &serde_json::Value) -> Result<Vec<DocumentTarget>, SweepError> {
     let mut out = Vec::new();
     if walk_states(root, 0, &mut out).is_err() {
         return Ok(Vec::new());
@@ -58,59 +59,53 @@ fn states(root: &serde_json::Value) -> Result<Vec<(String, Kind, Box<[inventory_
     Ok(out)
 }
 
-fn walk_states(node: &serde_json::Value, depth: usize, out: &mut Vec<(String, Kind, Box<[inventory_core::record::FieldId]>, Relation, RelationScope)>) -> Result<(), SweepError> {
+fn walk_states(node: &serde_json::Value, depth: usize, out: &mut Vec<DocumentTarget>) -> Result<(), SweepError> {
     if depth > MAX_DEPTH { return Err(SweepError::Operation("json_doc States depth exceeds bound")) }
     if out.len() >= MAX_REFS { return Err(SweepError::Operation("json_doc States reference count exceeds bound")) }
     if let Some(states) = node.get("States").and_then(|v| v.as_object()) {
         for state in states.values() {
-            walk_states(state, depth + 1, out)?;
+            walk_states(state, depth.saturating_add(1), out)?;
         }
     }
     if let Some(states) = node.get("States").and_then(|v| v.as_array()) {
-        for state in states { walk_states(state, depth + 1, out)?; }
+        for state in states { walk_states(state, depth.saturating_add(1), out)?; }
     }
     if let Some(branches) = node.get("Branches").and_then(|v| v.as_array()) {
-        for branch in branches { walk_states(branch, depth + 1, out)?; }
+        for branch in branches { walk_states(branch, depth.saturating_add(1), out)?; }
     }
-    if let Some(processor) = node.get("ItemProcessor") { walk_states(processor, depth + 1, out)?; }
-    if let Some(iterator) = node.get("Iterator") { walk_states(iterator, depth + 1, out)?; }
-    if let Some(resource) = node.get("Resource").and_then(|v| v.as_str()) {
-        if let Some((value, kind, target_path, rel, scope)) = resource_kind(resource, node)? {
+    if let Some(processor) = node.get("ItemProcessor") { walk_states(processor, depth.saturating_add(1), out)?; }
+    if let Some(iterator) = node.get("Iterator") { walk_states(iterator, depth.saturating_add(1), out)?; }
+    if let Some(resource) = node.get("Resource").and_then(|v| v.as_str())
+        && let Some((value, kind, target_path, rel, scope)) = resource_kind(resource, node)? {
             out.push((value, kind, target_path, rel, scope));
         }
-    }
     Ok(())
 }
 
-fn resource_kind(resource: &str, node: &serde_json::Value) -> Result<Option<(String, Kind, Box<[inventory_core::record::FieldId]>, Relation, RelationScope)>, SweepError> {
+fn resource_kind(resource: &str, node: &serde_json::Value) -> Result<Option<DocumentTarget>, SweepError> {
     if resource.starts_with("arn:aws:lambda:") || resource.starts_with("arn:aws:lambda") {
         return Ok(Some((resource.to_owned(), Kind::parse("AWS::Lambda::Function")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_FUNCTION")?, RelationScope::ArnRegion)));
     }
-    if resource == "arn:aws:states:::lambda:invoke" {
-        if let Some(name) = node.get("Parameters").and_then(|p| p.get("FunctionName")).and_then(|v| v.as_str()) {
+    if resource == "arn:aws:states:::lambda:invoke"
+        && let Some(name) = node.get("Parameters").and_then(|p| p.get("FunctionName")).and_then(|v| v.as_str()) {
             return Ok(Some((name.to_owned(), Kind::parse("AWS::Lambda::Function")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_FUNCTION")?, RelationScope::AccountRegion)));
         }
-    }
-    if resource.ends_with(":sqs:sendMessage") {
-        if let Some(url) = node.get("Parameters").and_then(|p| p.get("QueueUrl")).and_then(|v| v.as_str()) {
+    if resource.ends_with(":sqs:sendMessage")
+        && let Some(url) = node.get("Parameters").and_then(|p| p.get("QueueUrl")).and_then(|v| v.as_str()) {
             return Ok(Some((url.to_owned(), Kind::parse("AWS::SQS::Queue")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_QUEUE")?, RelationScope::UrlRegion)));
         }
-    }
-    if resource.ends_with(":sns:publish") {
-        if let Some(arn) = node.get("Parameters").and_then(|p| p.get("TopicArn")).and_then(|v| v.as_str()) {
+    if resource.ends_with(":sns:publish")
+        && let Some(arn) = node.get("Parameters").and_then(|p| p.get("TopicArn")).and_then(|v| v.as_str()) {
             return Ok(Some((arn.to_owned(), Kind::parse("AWS::SNS::Topic")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_TOPIC")?, RelationScope::ArnRegion)));
         }
-    }
-    if resource.starts_with("arn:aws:dynamodb:") {
-        if let Some(table) = node.get("Parameters").and_then(|p| p.get("TableName")).and_then(|v| v.as_str()) {
+    if resource.starts_with("arn:aws:dynamodb:")
+        && let Some(table) = node.get("Parameters").and_then(|p| p.get("TableName")).and_then(|v| v.as_str()) {
             return Ok(Some((table.to_owned(), Kind::parse("AWS::DynamoDB::Table")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_TABLE")?, RelationScope::AccountRegion)));
         }
-    }
-    if resource == "arn:aws:states:::states:startExecution" {
-        if let Some(arn) = node.get("Parameters").and_then(|p| p.get("StateMachineArn")).and_then(|v| v.as_str()) {
+    if resource == "arn:aws:states:::states:startExecution"
+        && let Some(arn) = node.get("Parameters").and_then(|p| p.get("StateMachineArn")).and_then(|v| v.as_str()) {
             return Ok(Some((arn.to_owned(), Kind::parse("AWS::StepFunctions::StateMachine")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_STATE_MACHINE")?, RelationScope::ArnRegion)));
         }
-    }
     Ok(None)
 }
 

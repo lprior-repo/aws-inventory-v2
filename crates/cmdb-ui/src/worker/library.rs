@@ -9,7 +9,7 @@ use inventory_assessment::query::library::{
     projection::Subject,
     run::run_library,
     subject_fields::subject_registration,
-    InventoryLibrary, Question, inventory_snapshot_schema,
+    Question,
 };
 use inventory_assessment::query::q03::{QueryBudget, QueryOutcome};
 use inventory_core::catalog::runtime::RuntimeCatalog;
@@ -35,7 +35,7 @@ pub(super) async fn library_pass(
         Ok(mut entry) => {
             entry.generation = revision;
             WorkerEvent::LibraryQuestion {
-                result: LibraryResult::Ok(entry),
+                result: LibraryResult::Ok(Box::new(entry)),
             }
         }
         Err(mut error) => {
@@ -112,10 +112,6 @@ async fn run(
     let contract = snapshot.contract().clone();
     let capture = complete_capture(contract, &registration, &kind, observed, resources)
         .map_err(|reason| LibraryError::new(subject, question, reason))?;
-    let schema = inventory_snapshot_schema()
-        .map_err(|_| LibraryError::new(subject, question, Reason::InvalidStoredData))?;
-    let library = InventoryLibrary::new(&schema)
-        .map_err(|_| LibraryError::new(subject, question, Reason::InvalidStoredData))?;
     let answer = run_library(
         &capture,
         subject,

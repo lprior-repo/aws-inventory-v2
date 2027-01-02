@@ -192,7 +192,7 @@ impl Owned {
 
     async fn settle_pages<StageFn, StageFut, CommitFn, CommitFut, RenewFn, RenewFut, KeepFn>(
         &self,
-        mut context: SettleContext<'_, '_, StageFn, CommitFn, RenewFn, KeepFn>,
+        context: SettleContext<'_, '_, StageFn, CommitFn, RenewFn, KeepFn>,
     ) -> Result<(), SweepError>
     where
         StageFn: FnMut(WorkLease, bool) -> StageFut,

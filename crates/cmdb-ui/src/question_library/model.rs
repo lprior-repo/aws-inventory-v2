@@ -267,24 +267,20 @@ pub(crate) fn from_reason(subject: Subject, question: Question, reason: Reason) 
 
 #[derive(Debug)]
 pub(crate) struct LibraryError {
-    pub subject: Subject,
-    pub question: Question,
-    pub entry: Entry,
+    pub entry: Box<Entry>,
 }
 
 impl LibraryError {
     pub(crate) fn new(subject: Subject, question: Question, reason: Reason) -> Self {
         Self {
-            entry: from_reason(subject, question, reason),
-            subject,
-            question,
+            entry: Box::new(from_reason(subject, question, reason)),
         }
     }
 }
 
 #[derive(Debug)]
 pub(crate) enum LibraryResult {
-    Ok(Entry),
+    Ok(Box<Entry>),
     Err(LibraryError),
 }
 

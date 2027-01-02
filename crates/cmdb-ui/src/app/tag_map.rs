@@ -92,7 +92,8 @@ pub fn key_ranking(estate: &Estate) -> Vec<(String, usize)> {
     let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for row in estate.nodes.iter() {
         for tag in &row.tags {
-            *counts.entry(tag.key.clone()).or_default() += 1;
+            let count = counts.entry(tag.key.clone()).or_default();
+            *count = count.saturating_add(1);
         }
     }
     let mut ranked: Vec<(String, usize)> = counts.into_iter().collect();
