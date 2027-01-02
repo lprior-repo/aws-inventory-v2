@@ -281,7 +281,8 @@ impl App {
             | ViewMode::Saved
             | ViewMode::Overview
             | ViewMode::Tags
-            | ViewMode::Cost => None,
+            | ViewMode::Cost
+            | ViewMode::Questions => None,
         };
         key.map(Target::Resource)
     }

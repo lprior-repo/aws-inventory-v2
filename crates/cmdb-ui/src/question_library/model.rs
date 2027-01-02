@@ -1,0 +1,349 @@
+use crate::palette::{contains_search, search_key};
+use inventory_assessment::query::library::{Question, Subject};
+use inventory_assessment::query::library::{LibraryRunError, QuestionDocumentation};
+use inventory_assessment::query::q03::{ColumnSchema, EvalRow, QueryOutcome, Scalar};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum State {
+    Answered,
+    NotAssessed,
+    Failed,
+}
+
+impl State {
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Answered => "Answered",
+            Self::NotAssessed => "Not assessed",
+            Self::Failed => "Failed",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Answer {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    pub provenance: String,
+}
+
+impl Answer {
+    pub(crate) fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Entry {
+    pub subject: Subject,
+    pub question: Question,
+    pub id: String,
+    pub name: String,
+    pub title: String,
+    pub subject_label: String,
+    pub state: State,
+    pub answer: Option<Answer>,
+    pub missing: String,
+    pub documentation: QuestionDocumentation,
+}
+
+impl Entry {
+    pub(crate) fn detail(&self) -> String {
+        let mut text = String::new();
+        text.push_str(&format!("{}\n{}\n", self.id, self.title));
+        text.push_str(&format!("Subject: {}\n", self.subject_label));
+        text.push_str(&format!("Eligibility: {}\n", self.documentation.eligibility));
+        text.push_str(&format!("Input units: {}\n", self.documentation.input_units));
+        match &self.answer {
+            Some(answer) => {
+                text.push_str(&format!(
+                    "Answered: {} rows, {} columns\n",
+                    answer.row_count(),
+                    answer.columns.len()
+                ));
+                text.push_str(&answer.columns.join(" | "));
+                text.push('\n');
+                for row in &answer.rows {
+                    text.push_str(&row.join(" | "));
+                    text.push('\n');
+                }
+                text.push_str(&answer.provenance);
+            }
+            None => {
+                text.push_str(&format!("Not assessed: {}\n", self.missing));
+            }
+        }
+        text
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Counts {
+    pub total: usize,
+    pub answered: usize,
+    pub not_assessed: usize,
+    pub failed: usize,
+    pub rows: usize,
+}
+
+pub(crate) fn catalog() -> Vec<Entry> {
+    let mut entries = Vec::with_capacity(Subject::ALL.len().saturating_mul(Question::ALL.len()));
+    for subject in Subject::ALL {
+        for question in Question::ALL {
+            entries.push(unrun(subject, question));
+        }
+    }
+    entries
+}
+
+fn unrun(subject: Subject, question: Question) -> Entry {
+    Entry {
+        subject,
+        question,
+        id: id_for(subject, question),
+        name: name_for(subject, question),
+        title: title_for(subject, question),
+        subject_label: subject.native_kind().to_owned(),
+        state: State::NotAssessed,
+        answer: None,
+        missing: "not run yet: needs complete coverage for this subject".to_owned(),
+        documentation: question.documentation_for(subject),
+    }
+}
+
+pub(crate) fn from_outcome(subject: Subject, question: Question, outcome: QueryOutcome) -> Entry {
+    match outcome {
+        QueryOutcome::Complete {
+            columns,
+            rows,
+            provenance,
+        } => answered(subject, question, columns, rows, provenance.revision_id),
+        QueryOutcome::Truncated {
+            columns,
+            rows,
+            reason,
+            provenance,
+        } => Entry {
+            answer: Some(Answer {
+                columns: column_names(&columns),
+                rows: rows.into_iter().map(|row| row_cells(&row)).collect(),
+                provenance: format!(
+                    "truncated ({:?}) · revision {}",
+                    reason, provenance.revision_id
+                ),
+            }),
+            state: State::Failed,
+            missing: format!("truncated: {:?}", reason),
+            ..unrun(subject, question)
+        },
+        QueryOutcome::Cancelled => Entry {
+            state: State::Failed,
+            missing: "cancelled before completion".to_owned(),
+            ..unrun(subject, question)
+        },
+        QueryOutcome::Rejected(reject) => Entry {
+            state: State::Failed,
+            missing: format!("rejected: {reject:?}"),
+            ..unrun(subject, question)
+        },
+        QueryOutcome::Unavailable(error) => Entry {
+            state: State::NotAssessed,
+            missing: format!("no committed snapshot at or before the requested time: {error:?}"),
+            ..unrun(subject, question)
+        },
+    }
+}
+
+fn answered(
+    subject: Subject,
+    question: Question,
+    columns: Vec<ColumnSchema>,
+    rows: Vec<EvalRow>,
+    revision: String,
+) -> Entry {
+    Entry {
+        answer: Some(Answer {
+            columns: column_names(&columns),
+            rows: rows.into_iter().map(|row| row_cells(&row)).collect(),
+            provenance: format!("revision {revision}"),
+        }),
+        state: State::Answered,
+        missing: String::new(),
+        ..unrun(subject, question)
+    }
+}
+
+pub(crate) fn from_library_error(
+    subject: Subject,
+    question: Question,
+    error: LibraryRunError,
+) -> Entry {
+    match error {
+        LibraryRunError::CoverageIncomplete => Entry {
+            state: State::NotAssessed,
+            missing: "coverage incomplete: no complete scope for this subject".to_owned(),
+            ..unrun(subject, question)
+        },
+        other => Entry {
+            state: State::Failed,
+            missing: format!("{other}"),
+            ..unrun(subject, question)
+        },
+    }
+}
+
+fn column_names(columns: &[ColumnSchema]) -> Vec<String> {
+    columns.iter().map(|column| column.name.clone()).collect()
+}
+
+fn row_cells(row: &EvalRow) -> Vec<String> {
+    row.0.iter().map(scalar_text).collect()
+}
+
+fn scalar_text(scalar: &Scalar) -> String {
+    match scalar {
+        Scalar::Null => "NULL".to_owned(),
+        Scalar::Boolean(value) => value.to_string(),
+        Scalar::Integer(value) => value.to_string(),
+        Scalar::Text(value) => value.to_string(),
+        Scalar::TimestampMillis(value) => value.to_string(),
+    }
+}
+
+fn id_for(subject: Subject, question: Question) -> String {
+    format!("Q{}", question.id_value(subject))
+}
+
+fn name_for(subject: Subject, question: Question) -> String {
+    format!(
+        "ailib{:02}.{}",
+        subject.pack_number(),
+        question.documentation_for(subject).stable_name
+    )
+}
+
+fn title_for(subject: Subject, question: Question) -> String {
+    format!(
+        "{} · {}",
+        subject.native_kind(),
+        question.documentation_for(subject).stable_name
+    )
+}
+
+pub(crate) fn counts(entries: &[Entry]) -> Counts {
+    let mut counts = Counts {
+        total: entries.len(),
+        ..Counts::default()
+    };
+    for entry in entries {
+        match entry.state {
+            State::Answered => counts.answered = counts.answered.saturating_add(1),
+            State::NotAssessed => counts.not_assessed = counts.not_assessed.saturating_add(1),
+            State::Failed => counts.failed = counts.failed.saturating_add(1),
+        }
+        if let Some(answer) = &entry.answer {
+            counts.rows = counts.rows.saturating_add(answer.row_count());
+        }
+    }
+    counts
+}
+
+pub(crate) fn matching(entries: &[Entry], query: &str, state: Option<State>) -> Vec<usize> {
+    let needle = search_key(query.trim());
+    entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| {
+            state.is_none_or(|selected| entry.state == selected)
+                && (contains_search(&entry.title, &needle)
+                    || contains_search(&entry.subject_label, &needle)
+                    || contains_search(&entry.id, &needle)
+                    || contains_search(&entry.name, &needle)
+                    || contains_search(&entry.missing, &needle))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn complete_entry() -> Entry {
+        from_outcome(
+            Subject::Instances,
+            Question::Identifiers,
+            QueryOutcome::Complete {
+                columns: vec![
+                    ColumnSchema::new("account_id", inventory_assessment::query::q03::ScalarType::Text, false),
+                    ColumnSchema::new("region", inventory_assessment::query::q03::ScalarType::Text, false),
+                    ColumnSchema::new("resource_id", inventory_assessment::query::q03::ScalarType::Text, false),
+                ],
+                rows: vec![EvalRow(vec![
+                    Scalar::Text(std::sync::Arc::from("111111111111")),
+                    Scalar::Text(std::sync::Arc::from("us-east-1")),
+                    Scalar::Text(std::sync::Arc::from("i-0123")),
+                ])],
+                provenance: inventory_assessment::query::q03::QueryProvenance::new(
+                    "rev-1",
+                    1,
+                    [1; 32],
+                ),
+            },
+        )
+    }
+
+    #[test]
+    fn catalog_enumerates_every_subject_and_question() {
+        let entries = catalog();
+        assert_eq!(entries.len(), Subject::ALL.len() * Question::ALL.len());
+        assert_eq!(entries.len(), 100);
+        assert_eq!(entries.first().map(|entry| entry.id.as_str()), Some("Q11"));
+        assert_eq!(entries.last().map(|entry| entry.id.as_str()), Some("Q205"));
+        assert!(entries.iter().all(|entry| entry.state == State::NotAssessed));
+    }
+
+    #[test]
+    fn complete_outcome_is_answered_with_rows() {
+        let entry = complete_entry();
+        assert_eq!(entry.state, State::Answered);
+        assert_eq!(entry.answer.as_ref().map(|answer| answer.row_count()), Some(1));
+        assert_eq!(
+            entry.answer.as_ref().and_then(|answer| answer.rows.first().and_then(|row| row.first())).map(String::as_str),
+            Some("111111111111")
+        );
+    }
+
+    #[test]
+    fn truncated_outcome_is_failed_and_not_assessed_is_missing_data() {
+        let entry = from_outcome(
+            Subject::Instances,
+            Question::Identifiers,
+            QueryOutcome::Truncated {
+                columns: Vec::new(),
+                rows: Vec::new(),
+                reason: inventory_assessment::query::q03::TruncationReason::RowLimit,
+                provenance: inventory_assessment::query::q03::QueryProvenance::new("rev-1", 1, [1; 32]),
+            },
+        );
+        assert_eq!(entry.state, State::Failed);
+        assert!(entry.missing.contains("truncated"));
+    }
+
+    #[test]
+    fn search_and_state_narrow_the_catalog_together() {
+        let entries = catalog();
+        let all = matching(&entries, "", None).len();
+        let identifiers = matching(&entries, "identifiers", None).len();
+        assert_eq!(all, 100);
+        assert!(identifiers > 0 && identifiers < all);
+        assert!(matching(&entries, "identifiers", Some(State::Answered)).is_empty());
+    }
+
+    #[test]
+    fn detail_says_what_is_missing_when_not_assessed() {
+        let entry = catalog().into_iter().next().expect("first entry");
+        assert!(entry.detail().contains("Not assessed"));
+        assert!(entry.detail().contains("not run yet"));
+    }
+}

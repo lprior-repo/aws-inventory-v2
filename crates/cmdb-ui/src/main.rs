@@ -33,6 +33,7 @@ mod graph_view;
 mod map_filter;
 mod ontology;
 mod overview;
+mod question_library;
 mod palette;
 mod table;
 mod tags;
