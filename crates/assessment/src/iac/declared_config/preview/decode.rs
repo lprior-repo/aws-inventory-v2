@@ -49,10 +49,9 @@ impl Decoded {
 
     fn number_token(&self, value: &Value) -> Option<&NumberToken> {
         let address = ptr::from_ref(value).addr();
-        let index = self
-            .number_tokens
-            .binary_search_by_key(&address, |entry| entry.ordinal_or_address)
-            .ok()?;
+        let Ok(index) = self.number_tokens.binary_search_by_key(&address, |entry| entry.ordinal_or_address) else {
+            return None;
+        };
         self.number_tokens.get(index)
     }
 }
@@ -196,7 +195,10 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
         if self.consume(b'}') {
             return Ok(Value::Object(values));
         }
-        while self.object_entry(&mut values, depth)? {
+        for _ in 0..self.max_items {
+            if !self.object_entry(&mut values, depth)? {
+                break;
+            }
             if self.consume(b'}') {
                 return Ok(Value::Object(values));
             }
@@ -235,7 +237,10 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
         if self.consume(b']') {
             return Ok(Value::Array(values));
         }
-        while self.array_entry(&mut values, depth)? {
+        for _ in 0..self.max_items {
+            if !self.array_entry(&mut values, depth)? {
+                break;
+            }
             if self.consume(b']') {
                 return Ok(Value::Array(values));
             }
