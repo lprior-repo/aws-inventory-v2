@@ -78,6 +78,7 @@ fn selected<'a>(keys: &'a [ResourceKey], dispositions: &[Disposition]) -> Vec<Se
             key,
             disposition: *disposition,
             reason: EstateReason::NoDeploymentRule,
+            exclusion: None,
         })
         .collect()
 }
@@ -343,7 +344,7 @@ fn csv_bundle_holds_every_file_in_order() -> TestResult {
     assert_eq!(
         text(2)?,
         format!(
-            "account,region,resource_type,resource_id,disposition,reason\n{A},us-east-1,AWS::EC2::Instance,i-00000,unknown,no_deployment_rule\n{A},us-east-1,AWS::EC2::Instance,i-00001,deployed,no_deployment_rule\n"
+            "account,region,resource_type,resource_id,disposition,reason,exclusion\n{A},us-east-1,AWS::EC2::Instance,i-00000,unknown,no_deployment_rule,\n{A},us-east-1,AWS::EC2::Instance,i-00001,deployed,no_deployment_rule,\n"
         )
     );
     assert!(text(3)?.contains("Describe1,unobserved,\"no complete stored root outcome"));
@@ -534,6 +535,7 @@ proptest! {
             key,
             disposition: *disposition,
             reason: EstateReason::OwnerCreated,
+            exclusion: None,
         }).collect::<Vec<_>>();
         let scopes = scopes(&outcomes).map_err(fail)?;
         let report = report(&selected, &scopes, None, None).map_err(fail)?;

@@ -58,6 +58,7 @@ fn deployment(key: &ResourceKey, disposition: EstateDisposition) -> EstateRecord
         id: key.id.as_str().to_owned(),
         disposition,
         reason: EstateReason::OwnerCreated,
+        exclusion: None,
         evidence: Default::default(),
     }
 }

@@ -60,6 +60,7 @@ fn deployed(key: &inventory_core::inventory::ResourceKey) -> EstateRecord {
         id: key.id.as_str().to_owned(),
         disposition: EstateDisposition::Deployed,
         reason: EstateReason::OwnerCreated,
+        exclusion: None,
         evidence: Default::default(),
     }
 }

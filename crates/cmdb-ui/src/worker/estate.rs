@@ -301,10 +301,13 @@ impl Deployed {
                 && assigned.contains(&parts.map(str::to_owned))
             {
                 classified.disposition = EstateDisposition::Deployed;
+                classified.reason = EstateReason::OwnerCreated;
+                classified.exclusion = None;
             }
             if input.inactive && classified.disposition == EstateDisposition::Deployed {
                 classified.disposition = EstateDisposition::Excluded;
                 classified.reason = EstateReason::RuleExcluded;
+                classified.exclusion = Some("recorded task definition revision is inactive");
             }
             self.record_classification(&classified, &parts)?;
             std::sync::Arc::make_mut(&mut self.records).push(classified);

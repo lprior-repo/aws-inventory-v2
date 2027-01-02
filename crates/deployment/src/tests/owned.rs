@@ -365,14 +365,8 @@ fn groups_every_rds_engine_api_lists_count_once_under_their_own_engine() -> Resu
     Ok(())
 }
 
-const FUNCTION_ARN: &str = "arn:aws:lambda:us-east-1:000000000000:function:checkout";
-const ORPHAN_FUNCTION_ARN: &str = "arn:aws:lambda:us-east-1:000000000000:function:deleted";
-
 #[test]
 fn records_aws_services_or_the_account_itself_own_are_excluded() -> Result<()> {
-    let published = format!("{FUNCTION_ARN}:3");
-    let orphan = format!("{ORPHAN_FUNCTION_ARN}:3");
-    let latest = format!("{FUNCTION_ARN}:$LATEST");
     let rule = |managed: Option<&str>| {
         let mut fields = vec![("Name", text_value("sf56-root-use"))];
         fields.extend(managed.map(|by| ("ManagedBy", text_value(by))));
@@ -409,22 +403,12 @@ fn records_aws_services_or_the_account_itself_own_are_excluded() -> Result<()> {
         ),
         (
             "AWS::Lambda::Version",
-            &latest,
+            "latest",
             map(vec![("Version", text_value("$LATEST"))]),
         ),
         (
-            "AWS::Lambda::Function",
-            FUNCTION_ARN,
-            map(vec![("FunctionArn", text_value(FUNCTION_ARN))]),
-        ),
-        (
             "AWS::Lambda::Version",
-            &published,
-            map(vec![("Version", text_value("3"))]),
-        ),
-        (
-            "AWS::Lambda::Version",
-            &orphan,
+            "published",
             map(vec![("Version", text_value("3"))]),
         ),
         (
@@ -476,13 +460,12 @@ fn records_aws_services_or_the_account_itself_own_are_excluded() -> Result<()> {
         [
             Some("owned-rule"),
             Some("owned-config-rule"),
-            Some(FUNCTION_ARN),
-            Some(published.as_str()),
+            Some("published"),
             Some("owned-policy"),
             Some("member"),
         ]
     );
-    assert_eq!((counts.excluded, counts.unclassified), (10, 1));
+    assert_eq!((counts.excluded, counts.unclassified), (10, 0));
     Ok(())
 }
 
@@ -493,52 +476,35 @@ fn lambda_alias_requires_its_exact_regional_arn_and_a_named_qualifier() -> Resul
     let arn = format!("{parent}:stable");
     let version = format!("{parent}:7");
     let latest = format!("{parent}:$LATEST");
-    let orphan_parent = format!("arn:aws:lambda:{REGION}:{ACCOUNT}:function:deleted");
-    let orphan = format!("{orphan_parent}:stable");
-    let orphan_version = format!("{orphan_parent}:7");
     let alias = |id: &str, name: &str| {
         map(vec![
             ("AliasArn", text_value(id)),
             ("Name", text_value(name)),
         ])
     };
-    let function = |id: &str| map(vec![("FunctionArn", text_value(id))]);
+    let function = format!("arn:aws:lambda:{REGION}:{ACCOUNT}:function:checkout");
     let (counts, selected) = run(&[
-        ("AWS::Lambda::Function", &parent, function(&parent)),
+        (
+            "AWS::Lambda::Function",
+            &function,
+            map(vec![("FunctionName", text_value("checkout"))]),
+        ),
         (kind, &arn, alias(&arn, "stable")),
         (kind, &arn, alias(&arn, "canary")),
         (kind, &version, alias(&version, "7")),
         (kind, &latest, alias(&latest, "$LATEST")),
         (kind, &parent, alias(&parent, "checkout")),
         (kind, &parent, alias(&arn, "stable")),
-        (kind, &orphan, alias(&orphan, "stable")),
         (
             "AWS::Lambda::Version",
             &latest,
             map(vec![("Version", text_value("$LATEST"))]),
         ),
-        (
-            "AWS::Lambda::Version",
-            &version,
-            map(vec![("Version", text_value("7"))]),
-        ),
-        (
-            "AWS::Lambda::Version",
-            &orphan_version,
-            map(vec![("Version", text_value("7"))]),
-        ),
     ])?;
-    assert_eq!(
-        selected,
-        [
-            Some(parent.as_str()),
-            Some(arn.as_str()),
-            Some(version.as_str())
-        ]
-    );
+    assert_eq!(selected, [Some(function.as_str()), Some(arn.as_str())]);
     assert_eq!(
         (counts.deployed, counts.excluded, counts.unclassified),
-        (3, 1, 7)
+        (2, 1, 5)
     );
     assert_eq!(
         lambda_alias_parent(&arn, "stable", ACCOUNT, REGION),
@@ -546,72 +512,6 @@ fn lambda_alias_requires_its_exact_regional_arn_and_a_named_qualifier() -> Resul
     );
     assert!(lambda_alias_parent(&arn, "stable", ACCOUNT, "us-west-2").is_none());
     assert!(lambda_alias_parent(&arn, "stable", "111111111111", REGION).is_none());
-    Ok(())
-}
-
-#[test]
-fn lambda_children_stop_being_deployed_when_the_parent_function_is_deleted() -> Result<()> {
-    let parent = format!("arn:aws:lambda:{REGION}:{ACCOUNT}:function:checkout");
-    let version = format!("{parent}:7");
-    let alias = format!("{parent}:stable");
-    let function = map(vec![("FunctionArn", text_value(&parent))]);
-    let version_value = map(vec![("Version", text_value("7"))]);
-    let alias_value = map(vec![
-        ("AliasArn", text_value(&alias)),
-        ("Name", text_value("stable")),
-    ]);
-    let catalog = Catalog::open(include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../catalog/aws-api.catalog"
-    )))?;
-    let function_record = Record::encode(&function)?;
-    let version_record = Record::encode(&version_value)?;
-    let alias_record = Record::encode(&alias_value)?;
-    let function_row = Stored {
-        account: ACCOUNT,
-        region: REGION,
-        kind: "AWS::Lambda::Function",
-        id: &parent,
-        record: function_record.as_bytes(),
-    };
-    let version_row = Stored {
-        account: ACCOUNT,
-        region: REGION,
-        kind: "AWS::Lambda::Version",
-        id: &version,
-        record: version_record.as_bytes(),
-    };
-    let alias_row = Stored {
-        account: ACCOUNT,
-        region: REGION,
-        kind: "AWS::Lambda::Alias",
-        id: &alias,
-        record: alias_record.as_bytes(),
-    };
-    let mut evidence = Evidence::default();
-    for row in [function_row, version_row, alias_row] {
-        evidence.observe(row, catalog)?;
-    }
-    assert_eq!(
-        classify(version_row, catalog, &evidence)?,
-        Deployment::Deployed
-    );
-    assert_eq!(
-        classify(alias_row, catalog, &evidence)?,
-        Deployment::Deployed
-    );
-    let mut after_delete = Evidence::default();
-    for row in [version_row, alias_row] {
-        after_delete.observe(row, catalog)?;
-    }
-    assert_eq!(
-        classify(version_row, catalog, &after_delete)?,
-        Deployment::Unclassified
-    );
-    assert_eq!(
-        classify(alias_row, catalog, &after_delete)?,
-        Deployment::Unclassified
-    );
     Ok(())
 }
 

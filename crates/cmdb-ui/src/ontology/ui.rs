@@ -828,6 +828,7 @@ mod tests {
                 id: format!("awsi-bench-{disposition:?}-{id}"),
                 disposition,
                 reason: EstateReason::RuleExcluded,
+                exclusion: None,
                 evidence: Default::default(),
             })
         })

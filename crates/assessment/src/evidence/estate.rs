@@ -22,6 +22,7 @@ pub struct EstateRecord {
     pub id: String,
     pub disposition: EstateDisposition,
     pub reason: EstateReason,
+    pub exclusion: Option<&'static str>,
     pub evidence: EvidenceProvenance,
 }
 
@@ -42,6 +43,7 @@ pub enum EstateReason {
     MissingSecurityGroupEvidence,
     MissingRoleEvidence,
     MissingKmsAliasEvidence,
+    MissingFunctionEvidence,
     AmbiguousVpcEvidence,
     IncompleteVpcEvidence,
     IncompleteResource,
@@ -95,6 +97,7 @@ enum EvidenceFamily {
     SecurityGroup,
     Role,
     Alias,
+    Function,
 }
 
 #[derive(Default)]
@@ -103,6 +106,7 @@ struct IncompleteEvidence {
     security_group: bool,
     role: bool,
     alias: bool,
+    function: bool,
 }
 
 impl IncompleteEvidence {
@@ -112,6 +116,7 @@ impl IncompleteEvidence {
             EvidenceFamily::SecurityGroup => self.security_group = true,
             EvidenceFamily::Role => self.role = true,
             EvidenceFamily::Alias => self.alias = true,
+            EvidenceFamily::Function => self.function = true,
         }
     }
 
@@ -121,6 +126,7 @@ impl IncompleteEvidence {
             EvidenceFamily::SecurityGroup => !self.security_group,
             EvidenceFamily::Role => !self.role,
             EvidenceFamily::Alias => !self.alias,
+            EvidenceFamily::Function => !self.function,
         }
     }
 }
@@ -152,6 +158,7 @@ fn evidence_family(kind: &str) -> Option<EvidenceFamily> {
         "AWS::EC2::SecurityGroup" => Some(EvidenceFamily::SecurityGroup),
         "AWS::IAM::Role" => Some(EvidenceFamily::Role),
         "AWS::KMS::Alias" => Some(EvidenceFamily::Alias),
+        "AWS::Lambda::Function" => Some(EvidenceFamily::Function),
         _ => None,
     }
 }
@@ -162,6 +169,7 @@ fn required_evidence_family(kind: &str) -> Option<EvidenceFamily> {
         "AWS::ApiOnly::Ec2SecurityGroupRule" => Some(EvidenceFamily::SecurityGroup),
         "AWS::IAM::RolePolicy" => Some(EvidenceFamily::Role),
         "AWS::KMS::Key" => Some(EvidenceFamily::Alias),
+        "AWS::Lambda::Version" | "AWS::Lambda::Alias" => Some(EvidenceFamily::Function),
         _ => None,
     }
 }
@@ -170,7 +178,7 @@ fn evidence_complete_for_owned(
     incomplete_evidence: &HashMap<String, HashMap<String, IncompleteEvidence>>,
     stored: &Stored<'_>,
 ) -> bool {
-    if stored.kind == "AWS::EC2::VPC" {
+    if matches!(stored.kind, "AWS::EC2::VPC" | "AWS::Lambda::Function") {
         return true;
     }
     match required_evidence_family(stored.kind) {
@@ -309,9 +317,11 @@ impl EstateClassifier {
             self.mark_unreadable(identity.clone())?;
             self.mark_incomplete(&identity)?;
         }
-        let incomplete_role = stored.kind == "AWS::IAM::Role"
-            && (self.rule)(stored, catalog, &self.evidence).is_err();
-        if (observation_failed || incomplete_role)
+        let incomplete_parent = matches!(
+            stored.kind,
+            "AWS::IAM::Role" | "AWS::Lambda::Function"
+        ) && (self.rule)(stored, catalog, &self.evidence).is_err();
+        if (observation_failed || incomplete_parent)
             && let Some(family) = evidence_family(stored.kind)
         {
             mark_incomplete_owned(&mut self.incomplete_evidence, &stored, family)?;
@@ -483,6 +493,10 @@ impl EstateClassifier {
             id: stored.id.to_owned(),
             disposition: estate_disposition(decision),
             reason: reason(stored.kind, decision, evidence_complete, &evidence),
+            exclusion: (decision == EstateDecision::Excluded)
+                .then(|| inventory_deployment::record_exclusion_reason(stored, catalog))
+                .transpose()?
+                .flatten(),
             evidence,
         })
     }
@@ -629,6 +643,9 @@ fn reason(
             Some(inventory_deployment::EvidenceFamily::Role) => EstateReason::MissingRoleEvidence,
             Some(inventory_deployment::EvidenceFamily::KmsAlias) => {
                 EstateReason::MissingKmsAliasEvidence
+            }
+            Some(inventory_deployment::EvidenceFamily::LambdaFunction) => {
+                EstateReason::MissingFunctionEvidence
             }
             Some(inventory_deployment::EvidenceFamily::Vpc) | None => {
                 EstateReason::MissingVpcEvidence

@@ -476,6 +476,7 @@ mod tests {
             id: row.id.clone(),
             disposition: inventory_assessment::evidence::estate::EstateDisposition::Deployed,
             reason: inventory_assessment::evidence::estate::EstateReason::OwnerCreated,
+            exclusion: None,
             evidence: Default::default(),
         };
         let portable = PortableDeployment::new(

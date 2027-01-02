@@ -133,6 +133,15 @@ async fn a_vanished_parent_takes_its_own_detail_and_child_rows_with_it() -> Test
                     .await?;
             assert_eq!(ids, expected, "after {sweep}");
         }
+        for (column, label) in [("parent", "parent"), ("child", "child")] {
+            let query = format!(
+                "SELECT count(*) FROM inventory.resource_parents p \
+                 WHERE NOT EXISTS(SELECT 1 FROM inventory.resources r \
+                 WHERE (r.account,r.region,r.kind,r.id)=(p.{column}_account,p.{column}_region,p.{column}_kind,p.{column}_id))"
+            );
+            let orphans: i64 = sqlx::query_scalar(&query).fetch_one(pool).await?;
+            assert_eq!(orphans, 0, "rows without a live {label} row");
+        }
         Ok(())
     })
     .await

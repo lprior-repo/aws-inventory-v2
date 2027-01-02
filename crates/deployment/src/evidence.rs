@@ -3,15 +3,15 @@ use inventory_core::{
     catalog::Catalog,
     record::{MapRef, ValueRef},
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 const VPC: &str = "AWS::EC2::VPC";
 const SECURITY_GROUP: &str = "AWS::EC2::SecurityGroup";
 const ROLE: &str = "AWS::IAM::Role";
 const ALIAS: &str = "AWS::KMS::Alias";
 const FUNCTION: &str = "AWS::Lambda::Function";
-const VERSION: &str = "AWS::Lambda::Version";
-const ALIAS_KIND: &str = "AWS::Lambda::Alias";
+const FUNCTION_VERSION: &str = "AWS::Lambda::Version";
+const FUNCTION_ALIAS: &str = "AWS::Lambda::Alias";
 
 const AWS_ROLE_PATHS: &[&str] = &["/aws-service-role/", "/aws-reserved/"];
 
@@ -48,6 +48,7 @@ pub enum EvidenceFamily {
     SecurityGroup,
     Role,
     KmsAlias,
+    LambdaFunction,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -110,7 +111,7 @@ pub(crate) struct Scope {
 
     keys: HashMap<String, LinkedFlag>,
 
-    functions: BTreeSet<Box<str>>,
+    pub(crate) functions: HashMap<String, EvidenceSource>,
 }
 
 impl Scope {
@@ -170,8 +171,14 @@ fn evidence_family(kind: &str) -> Option<EvidenceFamily> {
         }
         ROLE | "AWS::IAM::RolePolicy" => Some(EvidenceFamily::Role),
         ALIAS | "AWS::KMS::Key" => Some(EvidenceFamily::KmsAlias),
+        FUNCTION | FUNCTION_VERSION | FUNCTION_ALIAS => Some(EvidenceFamily::LambdaFunction),
         _ => None,
     }
+}
+
+fn lambda_parent_key(function_arn: &str, account: &str, region: &str) -> Option<String> {
+    let function = super::lambda_function_name(function_arn, account, region)?;
+    Some(format!("{account}\u{0}{region}\u{0}{function}"))
 }
 
 fn linked_provenance(
@@ -204,22 +211,6 @@ const fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
     }
 }
 impl Evidence {
-    #[must_use]
-    pub fn lambda_parent(&self, stored: Stored<'_>) -> Option<Deployment> {
-        if stored.kind != VERSION && stored.kind != ALIAS_KIND {
-            return None;
-        }
-        if stored.kind == VERSION && stored.id.ends_with(":$LATEST") {
-            return Some(Deployment::Excluded);
-        }
-        let function = super::lambda_function_of(stored.id, stored.account, stored.region)?;
-        Some(if self.scope(&stored).functions.contains(function) {
-            Deployment::Deployed
-        } else {
-            Deployment::Unclassified
-        })
-    }
-
     #[must_use]
     pub fn vpc_state(&self, stored: Stored<'_>, vpc: &str) -> VpcEvidenceState {
         self.scope(&stored).vpc_state(vpc)
@@ -258,6 +249,28 @@ impl Evidence {
                 None => result.missing = true,
             },
             "AWS::KMS::Key" => self.key_provenance(root, &stored, &catalog, &mut result),
+            FUNCTION_VERSION => match text(root, &["FunctionName"], &catalog) {
+                Ok(Some(name)) if !name.is_empty() => {
+                    let key = format!("{}\u{0}{}\u{0}{name}", stored.account, stored.region);
+                    match self.scope(&stored).functions.get(&key) {
+                        Some(source) => result.sources.push(source.clone()),
+                        None => result.missing = true,
+                    }
+                }
+                Ok(_) => result.missing = true,
+                Err(_) => result.unresolved_field = true,
+            },
+            FUNCTION_ALIAS => match super::lambda_alias_function_arn(root, &stored, &catalog) {
+                Ok(Some(arn)) => match lambda_parent_key(arn, stored.account, stored.region) {
+                    Some(key) => match self.scope(&stored).functions.get(&key) {
+                        Some(source) => result.sources.push(source.clone()),
+                        None => result.missing = true,
+                    },
+                    None => result.unresolved_field = true,
+                },
+                Ok(None) => result.missing = true,
+                Err(_) => result.unresolved_field = true,
+            },
             _ => {}
         }
         result.sources.sort_unstable_by(source_order);
@@ -497,15 +510,7 @@ impl Evidence {
                     evidence_source(&stored),
                 );
             }
-            FUNCTION => {
-                if text(root, &["FunctionArn"], &catalog)? == Some(stored.id)
-                    && super::lambda_function_arn(stored.id, stored.account, stored.region)
-                        .is_some()
-                {
-                    self.scope_mut(&stored).functions.insert(stored.id.into());
-                }
-            }
-            _ => {
+            ALIAS => {
                 if let (Some(alias), Some(key)) = (
                     text(root, &["AliasName"], &catalog)?,
                     text(root, &["TargetKeyId"], &catalog)?,
@@ -519,6 +524,17 @@ impl Evidence {
                     );
                 }
             }
+            FUNCTION => {
+                let name = text(root, &["FunctionName"], &catalog)?
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(stored.id);
+                let key = format!("{}\u{0}{}\u{0}{name}", stored.account, stored.region);
+                self.scope_mut(&stored)
+                    .functions
+                    .entry(key)
+                    .or_insert_with(|| evidence_source(&stored));
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -553,7 +569,51 @@ pub fn needs_evidence(kind: &str) -> bool {
             | "AWS::ApiOnly::Ec2SecurityGroupRule"
             | "AWS::IAM::RolePolicy"
             | "AWS::KMS::Key"
+            | FUNCTION_VERSION
+            | FUNCTION_ALIAS
     )
+}
+
+pub(super) fn lambda_version(
+    root: MapRef<'_>,
+    stored: &Stored<'_>,
+    catalog: &Catalog<'_>,
+    scope: &Scope,
+) -> Result<Deployment, ClassifyError> {
+    let version = match text(root, &["Version"], catalog)? {
+        Some("$LATEST") => return Ok(Deployment::Excluded),
+        Some(version) if !version.is_empty() => version,
+        _ => return Ok(Deployment::Unclassified),
+    };
+    let Some(name) = text(root, &["FunctionName"], catalog)?.filter(|name| !name.is_empty()) else {
+        return Ok(Deployment::Unclassified);
+    };
+    if !super::lambda_version_arn(root, stored, catalog, name, version)? {
+        return Ok(Deployment::Unclassified);
+    }
+    let key = format!("{}\u{0}{}\u{0}{name}", stored.account, stored.region);
+    Ok(match scope.functions.contains_key(&key) {
+        true => Deployment::Deployed,
+        false => Deployment::Unclassified,
+    })
+}
+
+pub(super) fn lambda_function_alias(
+    root: MapRef<'_>,
+    stored: &Stored<'_>,
+    catalog: &Catalog<'_>,
+    scope: &Scope,
+) -> Result<Deployment, ClassifyError> {
+    let Some(arn) = super::lambda_alias_function_arn(root, stored, catalog)? else {
+        return Ok(Deployment::Unclassified);
+    };
+    let Some(key) = lambda_parent_key(arn, stored.account, stored.region) else {
+        return Ok(Deployment::Unclassified);
+    };
+    Ok(match scope.functions.contains_key(&key) {
+        true => Deployment::Deployed,
+        false => Deployment::Unclassified,
+    })
 }
 
 pub(super) fn role_policy(

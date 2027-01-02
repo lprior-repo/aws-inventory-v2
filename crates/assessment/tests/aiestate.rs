@@ -700,3 +700,67 @@ fn enforces_estate_row_record_and_input_byte_limits() -> TestResult {
     ));
     Ok(())
 }
+
+#[test]
+fn lambda_version_and_alias_need_a_live_parent_function_row() -> TestResult {
+    let version = encode_map([
+        ("FunctionName", Value::Text("fn-one".to_owned())),
+        ("Version", Value::Text("1".to_owned())),
+    ])?;
+    let function = encode_map([(
+        "FunctionName",
+        Value::Text("fn-one".to_owned()),
+    )])?;
+    let with_parent = classify_estate_report(
+        &[
+            stored("AWS::Lambda::Version", "fn-one:1", &version),
+            stored("AWS::Lambda::Function", "fn-one", &function),
+        ],
+        CATALOG,
+    )?;
+    assert_eq!(with_parent.counts.deployed(), 2);
+    assert!(with_parent
+        .records
+        .iter()
+        .all(|record| record.disposition == EstateDisposition::Deployed));
+
+    let without_parent = classify_estate_report(
+        &[stored("AWS::Lambda::Version", "fn-one:1", &version)],
+        CATALOG,
+    )?;
+    assert_eq!(without_parent.counts.deployed(), 0);
+    assert_eq!(without_parent.counts.unknown(), 1);
+    let record = without_parent
+        .records
+        .first()
+        .ok_or("missing version record")?;
+    assert_eq!(record.disposition, EstateDisposition::Unknown);
+    assert_eq!(record.reason, EstateReason::MissingFunctionEvidence);
+
+    let alias_arn = "arn:aws:lambda:us-east-1:000000000000:function:fn-one:live";
+    let alias = encode_map([
+        ("AliasArn", Value::Text(alias_arn.to_owned())),
+        ("Name", Value::Text("live".to_owned())),
+    ])?;
+    let alias_without_parent = classify_estate_report(
+        &[stored("AWS::Lambda::Alias", alias_arn, &alias)],
+        CATALOG,
+    )?;
+    assert_eq!(alias_without_parent.counts.deployed(), 0);
+    let alias_record = alias_without_parent
+        .records
+        .first()
+        .ok_or("missing alias record")?;
+    assert_eq!(alias_record.disposition, EstateDisposition::Unknown);
+    assert_eq!(alias_record.reason, EstateReason::MissingFunctionEvidence);
+
+    let alias_with_parent = classify_estate_report(
+        &[
+            stored("AWS::Lambda::Alias", alias_arn, &alias),
+            stored("AWS::Lambda::Function", "fn-one", &function),
+        ],
+        CATALOG,
+    )?;
+    assert_eq!(alias_with_parent.counts.deployed(), 2);
+    Ok(())
+}

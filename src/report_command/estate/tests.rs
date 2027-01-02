@@ -100,6 +100,7 @@ fn every_disposition_and_reason_has_a_distinct_name() {
         EstateReason::MissingSecurityGroupEvidence,
         EstateReason::MissingRoleEvidence,
         EstateReason::MissingKmsAliasEvidence,
+        EstateReason::MissingFunctionEvidence,
         EstateReason::AmbiguousVpcEvidence,
         EstateReason::IncompleteVpcEvidence,
         EstateReason::IncompleteResource,

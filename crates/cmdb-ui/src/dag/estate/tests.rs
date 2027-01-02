@@ -670,8 +670,9 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
         kind: "AWS::S3::Bucket".to_owned(),
         id: "catalog-bucket".to_owned(),
         disposition: EstateDisposition::Excluded,
-        reason: EstateReason::RuleExcluded,
-        evidence: Default::default(),
+                reason: EstateReason::RuleExcluded,
+                exclusion: None,
+                evidence: Default::default(),
     };
     let estate = Estate {
         nodes: vec![vpc.clone()].into(),
@@ -686,6 +687,7 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
                 id: "vpc-1".to_owned(),
                 disposition: EstateDisposition::Deployed,
                 reason: EstateReason::OwnerCreated,
+                exclusion: None,
                 evidence: Default::default(),
             },
             EstateRecord {
@@ -695,6 +697,7 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
                 id: "route-table".to_owned(),
                 disposition: EstateDisposition::Unknown,
                 reason: EstateReason::IncompleteResource,
+                exclusion: None,
                 evidence: inventory_deployment::EvidenceProvenance {
                     sources: vec![EvidenceSource {
                         account: "111111111111".to_owned(),
@@ -712,6 +715,7 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
                 id: "bad-route-table".to_owned(),
                 disposition: EstateDisposition::Unreadable,
                 reason: EstateReason::UnresolvedField,
+                exclusion: None,
                 evidence: Default::default(),
             },
             catalog_only,
@@ -801,6 +805,7 @@ fn given_the_same_classification_with_new_evidence_sources_when_fingerprinted_th
         id: "route-table".to_owned(),
         disposition: EstateDisposition::Unknown,
         reason,
+        exclusion: None,
         evidence: EvidenceProvenance {
             sources: vec![source(id)],
             ..Default::default()
@@ -852,6 +857,7 @@ fn given_estate_reasons_and_evidence_when_service_explanations_are_built_then_li
         id: "10:owner-role|6:other".to_owned(),
         disposition: EstateDisposition::Unknown,
         reason: EstateReason::IdentityMismatch,
+        exclusion: None,
         evidence: EvidenceProvenance {
             sources: vec![source],
             ..Default::default()
@@ -864,6 +870,7 @@ fn given_estate_reasons_and_evidence_when_service_explanations_are_built_then_li
         id: "10:absent-role|5:other".to_owned(),
         disposition: EstateDisposition::Unknown,
         reason: EstateReason::MissingRoleEvidence,
+        exclusion: None,
         evidence: EvidenceProvenance {
             missing: true,
             ..Default::default()

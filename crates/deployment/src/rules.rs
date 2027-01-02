@@ -81,7 +81,7 @@ pub(crate) enum Rule {
     },
     OrganizationAccount,
     LambdaAlias,
-    LambdaChild,
+    LambdaVersion,
     EngineGroup {
         engine: Engine,
         name: &'static str,
@@ -387,7 +387,7 @@ fn database_and_service_rule(kind: &str) -> Option<Rule> {
             unmatched: Excluded,
         },
         "AWS::Lambda::Alias" => Rule::LambdaAlias,
-        "AWS::Lambda::Version" => Rule::LambdaChild,
+        "AWS::Lambda::Version" => Rule::LambdaVersion,
         "AWS::Logs::ResourcePolicy" => {
             aws_default(&["policyName"], &Test::Prefix(&["AWSLogDeliveryWrite"]))
         }
