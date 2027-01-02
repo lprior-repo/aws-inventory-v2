@@ -307,7 +307,7 @@ mod tests {
             (
                 "containers.empty_eks_cluster",
                 "AWS::EKS::Cluster",
-                "EKS cluster state; complete Kubernetes node/workload history and separately metered cluster-hours with a quote",
+                "EKS cluster state",
             ),
             (
                 "dynamodb.idle_provisioned_table",
@@ -996,8 +996,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 9);
-        assert_eq!(unavailable_count, 151);
+        assert_eq!(snapshot_count, 10);
+        assert_eq!(unavailable_count, 150);
         assert_eq!(
             CHECKS
                 .iter()
