@@ -122,10 +122,12 @@ pub async fn run_library(
     })
 }
 
+#[must_use]
 pub fn hex(bytes: &[u8]) -> String {
     base16ct::lower::encode_string(bytes)
 }
 
+#[must_use]
 pub fn scalar_json(scalar: &q03::Scalar) -> Value {
     match scalar {
         q03::Scalar::Null => Value::Null,
@@ -183,6 +185,7 @@ pub fn answer_json(
     })
 }
 
+#[must_use]
 pub fn library_notes(question: Question) -> Value {
     let note = match question {
         Question::MissingDetails => Some(

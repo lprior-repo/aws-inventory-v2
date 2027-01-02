@@ -9,7 +9,7 @@ struct CommitMaskedFixture<'a> {
     at: i64,
 }
 
-async fn commit_masked(store: &PgStore, fixture: &CommitMaskedFixture<'_>) -> TestResult<Vec<u8>> {
+async fn commit_masked(store: &PgStore, fixture: CommitMaskedFixture<'_>) -> TestResult<Vec<u8>> {
     let catalog = fixture.catalog;
     let operation = fixture.operation;
     let record = fixture.record;
@@ -85,21 +85,13 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
     )?])?;
     let expected = commit_masked(
         &store,
-        &catalog,
-        "ListPortals",
-        masked_record("secret-a", "inventory")?,
-        &mask,
-        1,
+        CommitMaskedFixture { catalog: &catalog, operation: "ListPortals", record: masked_record("secret-a", "inventory")?, exclusions: &mask, at: 1 },
     )
     .await?;
     assert_eq!(state(&pool, &catalog).await?.2, expected);
     commit_masked(
         &store,
-        &catalog,
-        "ListPortals",
-        masked_record("secret-b", "inventory")?,
-        &mask,
-        2,
+        CommitMaskedFixture { catalog: &catalog, operation: "ListPortals", record: masked_record("secret-b", "inventory")?, exclusions: &mask, at: 2 },
     )
     .await?;
     store.close().await;
@@ -123,11 +115,7 @@ async fn given_named_map_hash_mask_when_facets_reload_then_only_that_exact_entry
     );
     commit_masked(
         &reopened,
-        &catalog,
-        "ListPortals",
-        masked_record("secret-c", "changed")?,
-        &mask,
-        4,
+        CommitMaskedFixture { catalog: &catalog, operation: "ListPortals", record: masked_record("secret-c", "changed")?, exclusions: &mask, at: 4 },
     )
     .await?;
     let changed = state(&resolved_pool, &catalog).await?;
@@ -169,20 +157,12 @@ async fn given_numeric_hash_mask_when_store_reopens_then_only_exact_numeric_leaf
     let mask = Exclusions::new([vec![FieldId::new(1000)?, FieldId::new(1001)?]])?;
     let expected = commit_masked(
         &store,
-        &catalog,
-        "ListPortals",
-        numeric_record(1, "inventory")?,
-        &mask,
-        1,
+        CommitMaskedFixture { catalog: &catalog, operation: "ListPortals", record: numeric_record(1, "inventory")?, exclusions: &mask, at: 1 },
     )
     .await?;
     commit_masked(
         &store,
-        &catalog,
-        "ListPortals",
-        numeric_record(2, "inventory")?,
-        &mask,
-        2,
+        CommitMaskedFixture { catalog: &catalog, operation: "ListPortals", record: numeric_record(2, "inventory")?, exclusions: &mask, at: 2 },
     )
     .await?;
     store.close().await;
@@ -206,11 +186,7 @@ async fn given_numeric_hash_mask_when_store_reopens_then_only_exact_numeric_leaf
     );
     commit_masked(
         &reopened,
-        &catalog,
-        "ListPortals",
-        numeric_record(3, "changed")?,
-        &mask,
-        4,
+        CommitMaskedFixture { catalog: &catalog, operation: "ListPortals", record: numeric_record(3, "changed")?, exclusions: &mask, at: 4 },
     )
     .await?;
     let changed = state(&resolved_pool, &catalog).await?;
@@ -248,20 +224,12 @@ async fn given_nested_sibling_owners_when_detail_omits_its_leaf_then_live_list_l
     let (database, store, pool) = store_with_reader(&catalog).await?;
     commit_masked(
         &store,
-        &catalog,
-        "ListPortals",
-        named_leaf("ListLeaf", "live")?,
-        &Exclusions::none(),
-        1,
+        CommitMaskedFixture { catalog: &catalog, operation: "ListPortals", record: named_leaf("ListLeaf", "live")?, exclusions: &Exclusions::none(), at: 1 },
     )
     .await?;
     commit_masked(
         &store,
-        &catalog,
-        "GetPortal",
-        named_leaf("DetailLeaf", "old")?,
-        &Exclusions::none(),
-        2,
+        CommitMaskedFixture { catalog: &catalog, operation: "GetPortal", record: named_leaf("DetailLeaf", "old")?, exclusions: &Exclusions::none(), at: 2 },
     )
     .await?;
     let before = state(&pool, &catalog).await?.0;

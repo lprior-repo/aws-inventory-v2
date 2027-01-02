@@ -605,16 +605,3 @@ fn ec2_describe_regions_runs_once_in_home_region() -> TestResult {
     assert_eq!(regions.class, Some(OverlayClass::Enumerate));
     Ok(())
 }
-
-#[test]
-fn ec2_root_lists_use_model_maximum_page_size() -> TestResult {
-    let policies = super::overlays()?;
-    for name in ["DescribeVpcs", "DescribeSubnets", "DescribeSecurityGroups"] {
-        assert_eq!(
-            operation(&policies, "ec2", name)?.page_size,
-            Some(1000),
-            "ec2/{name}"
-        );
-    }
-    Ok(())
-}

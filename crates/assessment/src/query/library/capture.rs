@@ -76,6 +76,7 @@ pub fn root_operations(
     Ok(Some(operations.into_iter().collect()))
 }
 
+#[must_use]
 pub const fn key_outcome(outcome: ScopeOutcome) -> KeyOutcome {
     match outcome {
         ScopeOutcome::Complete => KeyOutcome::Complete,
@@ -96,6 +97,7 @@ const fn coverage(fold: Fold) -> CapturedCoverage {
     }
 }
 
+#[must_use]
 pub fn planned_key(account: &AccountId, region: &Region, root: &PlannedRoot) -> Option<Vec<u8>> {
     let key = ScopeKey::new(
         account.clone(),
@@ -114,6 +116,7 @@ pub fn planned_key(account: &AccountId, region: &Region, root: &PlannedRoot) -> 
 
 type Pair<'a> = (&'a AccountId, &'a Region);
 
+#[must_use]
 pub fn captured_coverage(
     rows: &[StoredScopeOutcome],
     planned: &[PlannedRoot],
@@ -141,6 +144,7 @@ pub fn captured_coverage(
         .collect()
 }
 
+#[must_use]
 pub fn early_gate(observed: &[CapturedScope]) -> Option<Reason> {
     capture_decision::early_gate(
         observed.len(),
@@ -150,6 +154,7 @@ pub fn early_gate(observed: &[CapturedScope]) -> Option<Reason> {
     )
 }
 
+#[must_use]
 pub fn captured_scopes(
     mut observed: Vec<CapturedScope>,
     resources: &[ResourceKey],
@@ -175,6 +180,7 @@ pub fn captured_scopes(
     observed
 }
 
+#[must_use]
 pub const fn captured_detail() -> CapturedDetail {
     CapturedDetail::Missing(DetailMissingReason::NotCaptured)
 }
@@ -254,6 +260,7 @@ pub fn build_capture(
     })
 }
 
+#[must_use]
 pub fn read_refusal(error: &NativeReadError) -> Option<Reason> {
     match error {
         NativeReadError::SnapshotExpired => Some(Reason::SnapshotExpired),

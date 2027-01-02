@@ -7,7 +7,6 @@ mod empty_eks;
 mod network;
 mod policies;
 mod snapshots;
-mod storage;
 
 pub use assess::{Assessment, SCOPE_OPERATIONS, ScopeEvidence, assess, context, reads_kind};
 pub use policies::CHECKS;
@@ -68,7 +67,6 @@ pub struct Context<'a> {
     ebs: Option<ebs::Inventory<'a>>,
     empty_eks: Option<empty_eks::Inventory<'a>>,
     network: Option<network::Inventory<'a>>,
-    storage: Option<storage::Inventory<'a>>,
     scope_complete: ScopeComplete<'a>,
 }
 
@@ -86,13 +84,8 @@ impl<'a> Context<'a> {
             ebs: ebs::Inventory::build(catalog, records, |resource, operation| {
                 scope_complete(resource, "ec2", operation)
             }),
-            empty_eks: empty_eks::Inventory::build(catalog, records, |resource, operation| {
-                scope_complete(resource, "eks", operation)
-            }),
+            empty_eks: empty_eks::Inventory::build(catalog, records),
             network: network::Inventory::build(catalog, records, |resource, service, operation| {
-                scope_complete(resource, service, operation)
-            }),
-            storage: storage::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),
             observed_at_ms,
@@ -522,7 +515,7 @@ mod tests {
             (
                 "backup.expired_recovery_point",
                 "AWS::Backup::RecoveryPoint",
-                "recovery point identity, status and CalculatedLifecycle DeleteAt",
+                "recovery point identity; retention expiry, legal-hold and Vault Lock state",
             ),
             (
                 "backup.orphaned_cluster_snapshot",
@@ -537,7 +530,7 @@ mod tests {
             (
                 "backup.stale_ami_backing_chain",
                 "AWS::EC2::Image",
-                "image identity and backing snapshots, complete instance, launch-template and launch-configuration inventory",
+                "image identity and backing snapshots; complete launch-template and instance references and exact billed snapshot bytes",
             ),
             (
                 "backup.temporary_migration_backup",
@@ -677,7 +670,7 @@ mod tests {
             (
                 "ebs.unattached_volume",
                 "AWS::EC2::Volume",
-                "volume identity, state and attachment state",
+                "volume identity, size and attachment state; unattached duration, pending attachment and recovery use, and exact billed GiB-month",
             ),
             (
                 "ebs.underused_io2_iops",
@@ -877,7 +870,7 @@ mod tests {
             (
                 "other.unused_efs_throughput",
                 "AWS::EFS::FileSystem",
-                "file system identity, throughput mode and provisioned throughput, complete mount-target inventory",
+                "file system throughput mode; complete 30-day used throughput p95, mount consumers and required minimum",
             ),
             (
                 "rds.excess_throughput",
@@ -1001,8 +994,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 14);
-        assert_eq!(unavailable_count, 146);
+        assert_eq!(snapshot_count, 10);
+        assert_eq!(unavailable_count, 150);
         assert_eq!(
             CHECKS
                 .iter()

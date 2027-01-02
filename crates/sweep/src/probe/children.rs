@@ -438,8 +438,13 @@ impl Sample<'_> {
             home,
             branch.map(|item_branch| item_branch.discriminator.as_str()),
         )?;
-        let FieldResolution::Ready(fields) =
-            child::fields(context, plan, row, branch, &request_region)?
+        let FieldResolution::Ready(fields) = child::fields(&child::FieldInputs {
+            bindings: context,
+            child: plan,
+            row,
+            branch,
+            request_region: &request_region,
+        })?
         else {
             return Ok(None);
         };

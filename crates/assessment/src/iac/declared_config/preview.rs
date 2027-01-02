@@ -595,11 +595,6 @@ fn preview_terraform_state(
         .and_then(Value::as_array)
         .ok_or_else(|| source_error(TfStateError::MalformedState))?;
     let state = parse_tf_state(bytes).map_err(source_error)?;
-    let live_instances = state
-        .resources()
-        .iter()
-        .filter(|resource| resource.deposed().is_none())
-        .count();
     let mut cursor = TerraformPreviewCursor {
         validated: state.resources().iter(),
         indices: terraform::IndexBudget::new(&decoded),
@@ -608,22 +603,37 @@ fn preview_terraform_state(
     };
     cursor
         .output
-        .try_reserve_exact(live_instances)
+        .try_reserve_exact(
+            state
+                .resources()
+                .iter()
+                .filter(|resource| resource.deposed().is_none())
+                .count(),
+        )
         .map_err(|_| {
             DeclaredConfigPreviewError::Configuration(
                 DeclaredConfigError::ConfigurationLimitExceeded,
             )
         })?;
-    for resource in resources {
-        let (instances, resource_type, mode) = terraform_resource_parts(resource)?;
-        for instance in instances {
-            push_terraform_instance(&mut cursor, &decoded, instance, resource_type, mode)?;
-        }
-    }
+    push_terraform_resources(&mut cursor, &decoded, resources)?;
     if cursor.validated.next().is_some() {
         return Err(DeclaredConfigPreviewError::MalformedSource);
     }
     Ok(cursor.output.into_boxed_slice())
+}
+
+fn push_terraform_resources(
+    cursor: &mut TerraformPreviewCursor<'_, '_>,
+    decoded: &Decoded,
+    resources: &[Value],
+) -> Result<(), DeclaredConfigPreviewError> {
+    for resource in resources {
+        let (instances, resource_type, mode) = terraform_resource_parts(resource)?;
+        for instance in instances {
+            push_terraform_instance(cursor, decoded, instance, resource_type, mode)?;
+        }
+    }
+    Ok(())
 }
 
 struct TerraformPreviewCursor<'state, 'bytes> {
@@ -664,7 +674,7 @@ fn push_terraform_instance(
         inner_instance.get("sensitive_attributes"),
     )?;
     cursor.output.push(DeclaredConfigPreview {
-        declaration_id: parsed.address().clone(),
+        declaration_id: parsed.address().to_owned(),
         physical_id: inner_instance
             .get("id")
             .and_then(Value::as_str)

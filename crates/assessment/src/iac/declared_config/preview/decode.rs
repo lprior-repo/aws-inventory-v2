@@ -74,19 +74,27 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Decoded, DecodeError> {
     let mut parser = Parser::<true>::new(bytes, MAX_PREVIEW_NODES);
     let root = Box::new(parser.document()?);
     let mut number_tokens = parser.number_ordinals;
-    let mut index = NumberIndex {
-        remaining: &mut number_tokens,
-        ordinal: 0,
-    };
-    index.visit(&root)?;
-    if !index.remaining.is_empty() {
-        return Err(DecodeError::Malformed);
-    }
-    number_tokens.sort_unstable_by_key(|entry| entry.ordinal_or_address);
+    decode_indexed_number_tokens(&root, &mut number_tokens)?;
     Ok(Decoded {
         root,
         number_tokens,
     })
+}
+
+fn decode_indexed_number_tokens(
+    root: &Value,
+    number_tokens: &mut Vec<NumberToken>,
+) -> Result<(), DecodeError> {
+    let mut index = NumberIndex {
+        remaining: number_tokens,
+        ordinal: 0,
+    };
+    index.visit(root)?;
+    if !index.remaining.is_empty() {
+        return Err(DecodeError::Malformed);
+    }
+    number_tokens.sort_unstable_by_key(|entry| entry.ordinal_or_address);
+    Ok(())
 }
 
 struct NumberIndex<'a> {

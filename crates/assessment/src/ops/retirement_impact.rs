@@ -276,11 +276,20 @@ struct RetirementImpactScopeCoverage {
     incompatible_observed_mapping: bool,
 }
 
+struct RetirementImpactContext<'a, 'data, 'scope> {
+    notice: &'a RetirementNotice,
+    mappings: &'scope [ServiceRelationKind<'data>],
+    graph: &'a CanonicalGraph<'data>,
+    index: &'a crate::maps::graph::NeighborhoodAssessmentIndex<'a, 'data, 'scope>,
+}
+
 fn scope_coverage(
-    notice: &RetirementNotice,
-    mappings: &[ServiceRelationKind<'_>],
-    graph: &CanonicalGraph<'_>,
-    index: &crate::maps::graph::NeighborhoodAssessmentIndex<'_, '_, '_>,
+    RetirementImpactContext {
+        notice,
+        mappings,
+        graph,
+        index,
+    }: &RetirementImpactContext<'_, '_, '_>,
 ) -> Result<RetirementImpactScopeCoverage, RetirementImpactError> {
     let mut relevant_scopes = 0usize;
     let mut complete_scopes = 0usize;
@@ -429,11 +438,13 @@ fn mapping_applies_any(notice: &RetirementNotice, mappings: &[ServiceRelationKin
         .any(|(index, mapping)| first_mapping(index, mappings) && mapping_applies(mapping, notice))
 }
 
-fn collect_relationship_results<'graph, 'data, 'scope>(
-    notice: &RetirementNotice,
-    mappings: &[ServiceRelationKind<'_>],
-    graph: &CanonicalGraph<'data>,
-    index: &crate::maps::graph::NeighborhoodAssessmentIndex<'graph, 'data, 'scope>,
+fn collect_relationship_results<'a, 'data, 'scope>(
+    RetirementImpactContext {
+        notice,
+        mappings,
+        graph,
+        index,
+    }: &RetirementImpactContext<'a, 'data, 'scope>,
     accumulated: &mut RetirementImpactAccumulation<'data>,
 ) -> Result<(), RetirementImpactError> {
     for node in graph.nodes() {
@@ -659,7 +670,7 @@ fn build_report<'data>(
 
 pub fn resolve_retirement_impact<'data>(
     notice: &RetirementNotice,
-    mappings: &[ServiceRelationKind<'_>],
+    mappings: &[ServiceRelationKind<'data>],
     graph: &CanonicalGraph<'data>,
     scopes: &[ScopeEvidence<'_, 'data>],
 ) -> Result<RetirementImpactReport<'data>, RetirementImpactError> {
@@ -677,7 +688,13 @@ pub fn resolve_retirement_impact<'data>(
         graph,
         &mut accumulated.candidate_endpoints,
     )?;
-    collect_relationship_results(notice, mappings, graph, &index, &mut accumulated)?;
-    let scope_coverage = scope_coverage(notice, mappings, graph, &index)?;
+    let context = RetirementImpactContext {
+        notice,
+        mappings,
+        graph,
+        index: &index,
+    };
+    collect_relationship_results(&context, &mut accumulated)?;
+    let scope_coverage = scope_coverage(&context)?;
     build_report(notice, graph, &mut accumulated, &scope_coverage)
 }
