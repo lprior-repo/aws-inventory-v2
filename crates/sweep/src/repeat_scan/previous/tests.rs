@@ -189,15 +189,19 @@ fn is_new_detects_unknown_scopes() {
 
 #[test]
 fn late_event_after_scan2_carry_still_uses_scan1_observed_time_minus_overlap() {
-    use crate::change_history::decision::{ChangeWindow, evaluate_history};
+    use crate::change_history::decision::{ChangeWindow, evaluate_history, HistoryOutcome};
     use crate::change_history::events::{ChangeEvent, EventName, ParentRef};
     let s1 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-1")));
     let previous = previous(vec![(s1.clone(), 1_000)]);
     let window = ChangeWindow { since_ms: previous.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
-    let event = ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_000 - 900_000 + 1 };
-    let outcome = evaluate_history(window, vec![event], &ChildFamily::Lambda.known_event_names());
-    assert!(matches!(outcome, crate::change_history::decision::HistoryOutcome::Complete(_)));
-    let late = ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_000 - 900_000 - 1 };
-    let outcome = evaluate_history(window, vec![late], &ChildFamily::Lambda.known_event_names());
-    assert!(matches!(outcome, crate::change_history::decision::HistoryOutcome::Complete(_)));
+    let parent = ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() };
+    let in_window = ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: parent.clone(), occurred_at_ms: 1_000 - 900_000 + 1 };
+    let outcome = evaluate_history(window, vec![in_window], &ChildFamily::Lambda.known_event_names());
+    let HistoryOutcome::Complete(changed) = outcome else { panic!("in-window event must be Complete") };
+    assert!(changed.contains(&parent));
+    let out_window = ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: parent.clone(), occurred_at_ms: 1_000 - 900_000 - 1 };
+    let outcome = evaluate_history(window, vec![out_window], &ChildFamily::Lambda.known_event_names());
+    let HistoryOutcome::Complete(changed) = outcome else { panic!("out-of-window event must be Complete") };
+    assert!(!changed.contains(&parent));
+    assert!(changed.is_empty());
 }
