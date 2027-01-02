@@ -26,7 +26,7 @@ use crate::{
     WriterOptions,
     admission::{Lane, Queued},
     error,
-    producer::{AccountBarrier, Command, Shared},
+    producer::{AccountBarrier, Command, Producer, Shared},
     stats::Counters,
 };
 
@@ -61,6 +61,31 @@ async fn hold(lane: &Lane, shared: &Shared, deadline: Instant) -> TestResult<Que
         Command::Barrier(barrier),
         slot,
         lane.progress_handle(),
+    ))
+}
+
+fn flush_producer() -> TestResult<(Producer, mpsc::Receiver<Queued>)> {
+    let configured = WriterOptions {
+        queue_pages_per_lane: 1,
+        enqueue_timeout_ms: u64::try_from(STALL.as_millis())?,
+        ..options(1)
+    }
+    .checked()?;
+    let bytes = Arc::new(Semaphore::new(configured.max_pending_bytes));
+    let shared = Arc::new(Shared {
+        options: configured,
+        bytes,
+        closing: CancellationToken::new(),
+        counters: Arc::new(Counters::default()),
+        account_barriers: std::sync::Mutex::new(HashMap::new()),
+    });
+    let (sender, receiver) = mpsc::channel(shared.options.queue_pages);
+    Ok((
+        Producer {
+            shared,
+            lanes: Arc::from(vec![Lane::new(sender)]),
+        },
+        receiver,
     ))
 }
 
@@ -272,6 +297,51 @@ async fn an_unsettled_account_barrier_reports_unknown_outcome_at_its_deadline() 
         Err(failure) => {
             check!(same_error(&failure, &error::unknown()));
             check_eq!(Instant::now().duration_since(start), DEADLINE);
+            Ok(())
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_barrier_reply_is_not_killed_by_the_admission_deadline() -> TestResult {
+    let (producer, mut receiver) = flush_producer()?;
+    let start = Instant::now();
+    let lane = producer.lanes.first().ok_or("missing writer lane")?;
+    let held = hold(lane, &producer.shared, after(start, STALL)?).await?;
+    let flush = producer.flush_lane(0);
+    tokio::pin!(flush);
+    check!(futures_util::poll!(flush.as_mut()).is_pending());
+    let admission_at = Duration::from_secs(4);
+    tokio::time::advance(admission_at).await;
+    drop(held);
+    check!(futures_util::poll!(flush.as_mut()).is_pending());
+    let queued = receiver.try_recv().map_err(|_| "the flush barrier was not enqueued")?;
+    let Command::Barrier(reply) = queued.into_command() else {
+        return Err("the enqueued command was not a barrier".into());
+    };
+    let reply_at = admission_at.saturating_add(Duration::from_secs(8));
+    tokio::time::advance(reply_at.saturating_sub(admission_at)).await;
+    check!(futures_util::poll!(flush.as_mut()).is_pending());
+    reply.send(()).map_err(|_| "the flush waiter was no longer waiting for the barrier")?;
+    flush.await?;
+    check_eq!(Instant::now().duration_since(start), reply_at);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unanswered_barrier_reports_unknown_at_its_own_deadline() -> TestResult {
+    let (producer, _receiver) = flush_producer()?;
+    let start = Instant::now();
+    let flush = producer.flush_lane(0);
+    tokio::pin!(flush);
+    check!(futures_util::poll!(flush.as_mut()).is_pending());
+    tokio::time::advance(STALL.saturating_sub(Duration::from_millis(1))).await;
+    check!(futures_util::poll!(flush.as_mut()).is_pending());
+    match flush.await {
+        Ok(()) => Err("an unanswered lane barrier reported success".into()),
+        Err(failure) => {
+            check!(same_error(&failure, &error::unknown()));
+            check_eq!(Instant::now().duration_since(start), STALL);
             Ok(())
         }
     }
