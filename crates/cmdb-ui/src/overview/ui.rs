@@ -35,7 +35,7 @@ makepad_widgets::script_mod! {
             border_color_hover: mod.tokens.border_strong
             border_color_down: mod.tokens.accent
             border_color_focus: mod.tokens.transparent
-            border_radius: theme.radius_s
+            border_radius: 6.0
         }
         draw_text +: {
             color: mod.tokens.text_secondary
@@ -86,7 +86,10 @@ makepad_widgets::script_mod! {
     let DeploymentValue = OverviewCardValue{
         draw_text.text_style: theme.font_bold{font_size: 23}
     }
-    let OverviewList = mod.widgets.SymCard{height: 400}
+    let OverviewList = mod.widgets.SymCard{}
+    let OverviewHeading = View{
+        width: Fill height: 22 margin: Inset{bottom: 6} flow: Right spacing: 8 align: Align{y: 0.5}
+    }
 
     mod.widgets.OverviewPanelBase = #(OverviewPanel::register_widget(vm))
     mod.widgets.OverviewPanel = set_type_default() do mod.widgets.OverviewPanelBase{
@@ -99,7 +102,6 @@ makepad_widgets::script_mod! {
         overview_scroll := ScrollYView{
             width: Fill height: Fill
             flow: Down spacing: 16
-            padding: Inset{bottom: 24}
             overview_deployments := RoundedView{
                 visible: false
                 width: Fill height: Fit flow: Down spacing: 7
@@ -107,7 +109,7 @@ makepad_widgets::script_mod! {
                 draw_bg.color: mod.tokens.surface
                 draw_bg.border_color: mod.tokens.border
                 draw_bg.border_size: 1.0
-                draw_bg.border_radius: theme.radius_s
+                draw_bg.border_radius: 6.0
                 View{
                     width: Fill height: Fit flow: Right spacing: 18
                     DeploymentFigure{
@@ -184,7 +186,7 @@ makepad_widgets::script_mod! {
                 flow: Right spacing: 16
                 align: Align{y: 0.0}
                 OverviewList{
-                    mod.widgets.FieldKey{width: Fill text: "TYPES" margin: Inset{bottom: 6}}
+                    OverviewHeading{mod.widgets.FieldKey{width: Fill text: "TYPES"}}
                     overview_kind_0_row := OverviewRow{
                         overview_kind_0 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
@@ -267,7 +269,7 @@ makepad_widgets::script_mod! {
                     }
                 }
                 overview_accounts_list := OverviewList{
-                    mod.widgets.FieldKey{width: Fill text: "ACCOUNTS" margin: Inset{bottom: 6}}
+                    OverviewHeading{mod.widgets.FieldKey{width: Fill text: "ACCOUNTS"}}
                     overview_account_0_row := OverviewRow{
                         overview_account_0 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
@@ -350,7 +352,7 @@ makepad_widgets::script_mod! {
                     }
                 }
                 OverviewList{
-                    mod.widgets.FieldKey{width: Fill text: "REGIONS" margin: Inset{bottom: 6}}
+                    OverviewHeading{mod.widgets.FieldKey{width: Fill text: "REGIONS"}}
                     overview_region_0_row := OverviewRow{
                         overview_region_0 := mod.widgets.OverviewRowButton{}
                         OverviewRowFace{
@@ -433,10 +435,9 @@ makepad_widgets::script_mod! {
                     }
                 }
                 OverviewList{
-                    View{
-                        width: Fill height: 19 margin: Inset{bottom: 6} flow: Right align: Align{y: 0.0}
+                    OverviewHeading{
                         mod.widgets.FieldKey{width: Fill text: "TAGS"}
-                        overview_browse_tags := mod.widgets.DetailLink{width: Fit height: 19 label_walk: Walk{width: Fit height: Fit} text: "See all"}
+                        overview_browse_tags := mod.widgets.DetailLink{width: Fit height: Fit label_walk: Walk{width: Fit height: Fit} text: "See all"}
                     }
                     overview_no_tags := OverviewCaption{text: "No tags"}
                     overview_tag_0_row := OverviewRow{

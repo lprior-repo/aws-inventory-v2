@@ -138,7 +138,7 @@ makepad_widgets::script_mod! {
                         align: Align{y: 0.5}
                         draw_bg.color: mod.tokens.surface_raised
                         draw_bg.border_color: mod.tokens.success
-                        draw_bg.border_radius: 11
+                        draw_bg.border_radius: 10.0
                         record_action_status := Label{
                             width: Fit height: Fit max_lines: 1
                             text: ""
@@ -155,7 +155,7 @@ makepad_widgets::script_mod! {
                             color_down: mod.tokens.surface_selected
                             border_color: mod.tokens.accent
                             border_color_hover: mod.tokens.accent
-                            border_radius: theme.radius_s
+                            border_radius: 6.0
                         }
                         draw_text +: {color: mod.tokens.text_strong color_hover: mod.tokens.text_strong}
                     }
@@ -176,7 +176,7 @@ makepad_widgets::script_mod! {
                     padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
                     draw_bg.color: mod.tokens.surface_raised
                     draw_bg.border_color: mod.tokens.border
-                    draw_bg.border_radius: 12
+                    draw_bg.border_radius: 12.0
                     Label{width: Fit height: Fit text: "TYPE" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     chip_kind_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_body_s}
                 }
@@ -187,7 +187,7 @@ makepad_widgets::script_mod! {
                     padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
                     draw_bg.color: mod.tokens.surface_raised
                     draw_bg.border_color: mod.tokens.border
-                    draw_bg.border_radius: 12
+                    draw_bg.border_radius: 12.0
                     Label{width: Fit height: Fit text: "ACCOUNT" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     chip_account_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_body_s}
                 }
@@ -198,7 +198,7 @@ makepad_widgets::script_mod! {
                     padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
                     draw_bg.color: mod.tokens.surface_raised
                     draw_bg.border_color: mod.tokens.border
-                    draw_bg.border_radius: 12
+                    draw_bg.border_radius: 12.0
                     Label{width: Fit height: Fit text: "REGION" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     chip_region_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_body_s}
                 }
@@ -209,7 +209,7 @@ makepad_widgets::script_mod! {
                     padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
                     draw_bg.color: mod.tokens.surface_raised
                     draw_bg.border_color: mod.tokens.border
-                    draw_bg.border_radius: 12
+                    draw_bg.border_radius: 12.0
                     Label{width: Fit height: Fit text: "ID" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     chip_id_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_code}
                 }
@@ -225,7 +225,7 @@ makepad_widgets::script_mod! {
                     padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
                     draw_bg.color: mod.tokens.surface_raised
                     draw_bg.border_color: mod.tokens.border
-                    draw_bg.border_radius: 12
+                    draw_bg.border_radius: 12.0
                     Label{width: Fit height: Fit text: "FIRST SEEN" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     chip_first_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_code}
                 }
@@ -236,7 +236,7 @@ makepad_widgets::script_mod! {
                     padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
                     draw_bg.color: mod.tokens.surface_raised
                     draw_bg.border_color: mod.tokens.border
-                    draw_bg.border_radius: 12
+                    draw_bg.border_radius: 12.0
                     Label{width: Fit height: Fit text: "LAST CHANGE" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     chip_last_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_code}
                 }
@@ -247,7 +247,7 @@ makepad_widgets::script_mod! {
                     padding: Inset{left: 8 right: 8 top: 0 bottom: 0}
                     draw_bg.color: mod.tokens.surface_raised
                     draw_bg.border_color: mod.tokens.border
-                    draw_bg.border_radius: 12
+                    draw_bg.border_radius: 12.0
                     Label{width: Fit height: Fit text: "SIZE" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     chip_size_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_body_s}
                 }
@@ -266,7 +266,7 @@ makepad_widgets::script_mod! {
             padding: Inset{left: 18 right: 18 top: 10 bottom: 10}
             draw_bg.color: mod.tokens.surface
             draw_bg.border_color: mod.tokens.surface_hover
-            draw_bg.border_radius: theme.radius_s
+            draw_bg.border_radius: 6.0
             View{width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
                 pin_comparison := ButtonFlatter{width: Fit height: 27 text: "Pin current" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: mod.tokens.text_link color_hover: mod.tokens.text_strong}}
                 clear_comparison := ButtonFlatter{visible: false width: Fit height: 27 text: "Clear pin" padding: Inset{left: 10 right: 10 top: 0 bottom: 0} draw_text +: {color: mod.tokens.text_subtle color_hover: mod.tokens.text}}
@@ -285,7 +285,7 @@ makepad_widgets::script_mod! {
                         align: Align{y: 0.5}
                         draw_bg.color: mod.tokens.surface_raised
                         draw_bg.border_color: mod.tokens.success
-                        draw_bg.border_radius: 11
+                        draw_bg.border_radius: 10.0
                         pill_added := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.success draw_text.text_style: theme.font_body_s}
                     }
                     RoundedView{
@@ -294,7 +294,7 @@ makepad_widgets::script_mod! {
                         align: Align{y: 0.5}
                         draw_bg.color: mod.tokens.surface_raised
                         draw_bg.border_color: mod.tokens.danger
-                        draw_bg.border_radius: 11
+                        draw_bg.border_radius: 10.0
                         pill_removed := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.danger draw_text.text_style: theme.font_body_s}
                     }
                     RoundedView{
@@ -303,7 +303,7 @@ makepad_widgets::script_mod! {
                         align: Align{y: 0.5}
                         draw_bg.color: mod.tokens.surface_raised
                         draw_bg.border_color: mod.tokens.warning
-                        draw_bg.border_radius: 11
+                        draw_bg.border_radius: 10.0
                         pill_changed := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.warning draw_text.text_style: theme.font_body_s}
                     }
                 }
@@ -326,7 +326,7 @@ makepad_widgets::script_mod! {
                 draw_bg +: {
                     color: mod.tokens.surface color_hover: mod.tokens.surface_raised color_focus: mod.tokens.surface
                     border_color: mod.tokens.border border_color_hover: mod.tokens.border_strong
-                    border_color_focus: mod.tokens.selection border_radius: theme.radius_s
+                    border_color_focus: mod.tokens.selection border_radius: 6.0
                 }
                 draw_text +: {color: mod.tokens.text_bright color_empty: mod.tokens.text_faint}
                 draw_cursor +: {color: mod.tokens.accent}
@@ -351,7 +351,7 @@ makepad_widgets::script_mod! {
                 flow: Down spacing: 0
                 draw_bg.color: mod.tokens.surface
                 draw_bg.border_color: mod.tokens.surface_hover
-                draw_bg.border_radius: theme.radius_s
+                draw_bg.border_radius: 6.0
                 View{
                     width: Fill height: 36
                     flow: Right spacing: 8
@@ -385,7 +385,7 @@ makepad_widgets::script_mod! {
                 flow: Down spacing: 0
                 draw_bg.color: mod.tokens.surface
                 draw_bg.border_color: mod.tokens.surface_hover
-                draw_bg.border_radius: theme.radius_s
+                draw_bg.border_radius: 6.0
                 View{
                     width: Fill height: 36
                     flow: Right spacing: 8
@@ -425,7 +425,7 @@ makepad_widgets::script_mod! {
                         padding: Inset{left: 12 right: 12 top: 10 bottom: 10}
                         draw_bg.color: mod.tokens.bg
                         draw_bg.border_color: mod.tokens.surface_hover
-                        draw_bg.border_radius: theme.radius_s
+                        draw_bg.border_radius: 6.0
                         selected_value := Label{
                             width: Fill height: Fit
                             text: ""
