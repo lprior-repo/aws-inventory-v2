@@ -498,7 +498,7 @@ mod tests {
         let services = cloudtrail_services();
         let service = services.get("cloudtrail").expect("cloudtrail");
         let (_, token_field) = fields_for(&service);
-        let record = Record::encode(&Value::Map(BTreeMap::from([(Key::Field(token_field), Value::Number(42))]))).expect("record");
+        let record = Record::encode(&Value::Map(BTreeMap::from([(Key::Field(token_field), Value::Int(42))]))).expect("record");
         assert!(matches!(next_token(&record, token_field), Err(HistoryError::Unreadable)));
     }
 
@@ -530,8 +530,8 @@ mod tests {
 
     #[test]
     fn throttled_and_denied_pages_classify_as_force_full_read() {
-        let throttled = SdkServiceError::new(Some(http::StatusCode::from_u16(429).ok()), Some("Throttling".to_owned()), "slow down", http::HeaderMap::new());
-        let denied = SdkServiceError::new(Some(http::StatusCode::from_u16(403).ok()), Some("AccessDenied".to_owned()), "denied", http::HeaderMap::new());
+        let throttled = SdkServiceError::new(http::StatusCode::from_u16(429).ok(), Some("Throttling".to_owned()), "slow down", http::HeaderMap::new());
+        let denied = SdkServiceError::new(http::StatusCode::from_u16(403).ok(), Some("AccessDenied".to_owned()), "denied", http::HeaderMap::new());
         assert!(matches!(classify_error(throttled), HistoryError::Throttled));
         assert!(matches!(classify_error(denied), HistoryError::Unreadable));
     }
