@@ -1,8 +1,14 @@
 use super::fixture_source;
 use super::{snapshot, state, support};
-use inventory_core::inventory::{ResourceKey, Tag, TagCoverage, TagObservation, TagSource};
+use inventory_core::{
+    inventory::{
+        OperationId, ResourceKey, ScopeKey, ServiceId, Tag, TagCoverage, TagObservation, TagSource,
+    },
+    record::{Record, Value},
+};
 use inventory_engine::inventory::{
     PgStore, SweepId, SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode, WorkLease,
+    WorkSpec,
 };
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -255,6 +261,22 @@ async fn planned_root_and_child(
         return Err("claimed tag child has a different owner".into());
     }
     Ok((root, next_child))
+}
+
+fn scoped_work(sweep: &SweepId, owner: &ResourceKey, operation: &str) -> TestResult<WorkSpec> {
+    let bindings = Record::encode(&Value::Map(Default::default()))?.into_bytes();
+    Ok(WorkSpec::new(
+        sweep.clone(),
+        ScopeKey::new(
+            owner.account.clone(),
+            owner.region.clone(),
+            ServiceId::parse("example")?,
+            OperationId::parse(operation)?,
+            Some(owner.clone()),
+        )?,
+        None,
+        bindings,
+    )?)
 }
 
 async fn commit_child_tags(
@@ -1991,5 +2013,134 @@ async fn dedicated_completion_requires_matching_scope_and_verified_legacy_source
         store.close().await;
         database.finish().await?;
     }
+    Ok(())
+}
+
+async fn nested_plan(store: &PgStore) -> TestResult<(SweepId, ResourceKey)> {
+    let sweep_id = SweepId::new("nested-parent-membership".to_owned())?;
+    let root_scope = fixture_source::scope("us-east-1")?;
+    let selection = SweepSelection::from_dimensions(
+        SweepSelectionMode::Full,
+        root_scope.account().clone(),
+        SweepPartition::Aws,
+        Vec::new(),
+        &[],
+    )?;
+    let plan = SweepPlan::new(selection, *store.registry().digest(), [&root_scope])?;
+    store
+        .create_sweep_manifest_with_plan(&sweep_id, root_scope.account(), &plan)
+        .await?;
+    store
+        .seed_works(&[support::work(sweep_id.as_str(), "us-east-1")?])
+        .await?;
+    Ok((sweep_id, support::resource("queue")?))
+}
+
+async fn nested_attributes_page(
+    store: &PgStore,
+    sweep: &SweepId,
+    owner: &ResourceKey,
+) -> TestResult {
+    let root_lease = store
+        .claim(sweep, 99, 60_000)
+        .await?
+        .ok_or("planned root lease missing")?;
+    let mut page = support::page(
+        root_lease,
+        vec![support::observation("queue", "v1")?],
+        true,
+        None,
+        100,
+    );
+    page.children
+        .push(scoped_work(sweep, owner, "GetQueueAttributes")?);
+    store.commit_page(page).await?;
+    Ok(())
+}
+
+async fn nested_tags_page(store: &PgStore, sweep: &SweepId, owner: &ResourceKey) -> TestResult {
+    let attributes_lease = store
+        .claim_batch(sweep, 100, 60_000, 1)
+        .await?
+        .pop()
+        .ok_or("attributes lease missing")?;
+    let mut child = scoped_work(sweep, owner, "ListQueueTags")?;
+    child.mark_scope_member(owner.id.clone());
+    let mut page = support::page(
+        attributes_lease,
+        vec![support::observation("queue", "v2")?],
+        true,
+        None,
+        101,
+    );
+    page.children.push(child);
+    store.commit_page(page).await?;
+    let child_lease = store
+        .claim_batch(sweep, 101, 60_000, 1)
+        .await?
+        .pop()
+        .ok_or("nested child lease missing")?;
+    commit_child_tags(
+        store,
+        child_lease,
+        vec![dedicated(
+            "queue",
+            TagCoverage::Complete,
+            &[("owner", "nested")],
+        )?],
+        102,
+    )
+    .await
+}
+
+async fn nested_dedicated_tags(store: &PgStore) -> TestResult {
+    let (sweep, owner) = nested_plan(store).await?;
+    nested_attributes_page(store, &sweep, &owner).await?;
+    nested_tags_page(store, &sweep, &owner).await
+}
+
+async fn nested_scopes(pool: &PgPool) -> TestResult<(Vec<u8>, Vec<u8>, Option<Vec<u8>>, String)> {
+    let parent: Vec<u8> =
+        sqlx::query_scalar("SELECT scope_key FROM inventory.scope_members WHERE member_id='queue'")
+            .fetch_one(pool)
+            .await?;
+    let child: Vec<u8> = sqlx::query_scalar(
+        "SELECT child_scope FROM inventory.scope_members WHERE member_id='queue'",
+    )
+    .fetch_one(pool)
+    .await?;
+    let observed: (Option<Vec<u8>>, String) = sqlx::query_as(
+        "SELECT observation_scope,dedicated_sweep FROM inventory.tag_observations WHERE id='queue'",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok((parent, child, observed.0, observed.1))
+}
+
+#[tokio::test]
+async fn given_dedicated_tags_on_a_nested_child_when_membership_is_keyed_by_its_parent_then_the_parent_scope_is_retained()
+-> TestResult {
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
+    nested_dedicated_tags(&store).await?;
+    let (parent, child, observation, sweep) = nested_scopes(&pool).await?;
+    assert_ne!(parent, child);
+    assert_eq!(observation.as_deref(), Some(parent.as_slice()));
+    assert_eq!(sweep, "nested-parent-membership");
+    let dedicated: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT dedicated_scope FROM inventory.tag_observations WHERE id='queue'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(dedicated.as_deref(), Some(parent.as_slice()));
+    let pairs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT tag_key,tag_value FROM inventory.tags WHERE id='queue' ORDER BY tag_key",
+    )
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(pairs, vec![("owner".to_owned(), "nested".to_owned())]);
+    pool.close().await;
+    store.close().await;
+    database.finish().await?;
     Ok(())
 }
