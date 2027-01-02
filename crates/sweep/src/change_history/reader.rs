@@ -32,26 +32,45 @@ pub trait HistoryReader {
 }
 
 pub struct LookupEventsReader<'a> {
-    services: Services<'a>,
+    services: std::sync::Arc<Services<'a>>,
+    catalog: &'a RuntimeCatalog<'a>,
     context: &'a Context,
-    signing_name: &'a str,
+    executor: &'a ApiExecutor,
+    metrics: &'a crate::metrics::Accumulators,
+    account: String,
+    region: String,
 }
 
 impl<'a> LookupEventsReader<'a> {
     pub fn new(
-        runtime: &'a RuntimeCatalog<'a>,
+        catalog: &'a RuntimeCatalog<'a>,
         context: &'a Context,
-        signing_name: &'a str,
+        executor: &'a ApiExecutor,
+        metrics: &'a crate::metrics::Accumulators,
+        account: &str,
+        region: &str,
     ) -> Result<Self, HistoryError> {
-        let mut services = Services::from_runtime(runtime).map_err(|_| HistoryError::Unreadable)?;
-        services
-            .admit_read_operation("cloudtrail", "LookupEvents")
-            .map_err(|_| HistoryError::Unreadable)?;
+        let services = Services::from_runtime(catalog).map_err(|_| HistoryError::Unreadable)?;
         Ok(Self {
-            services,
+            services: std::sync::Arc::new(services),
+            catalog,
             context,
-            signing_name,
+            executor,
+            metrics,
+            account: account.to_owned(),
+            region: region.to_owned(),
         })
+    }
+
+    fn plan(&self) -> Result<&'a CallablePlan<'a>, HistoryError> {
+        self.catalog
+            .lookup("cloudtrail", "LookupEvents")
+            .ok_or(HistoryError::Unreadable)
+    }
+
+    fn endpoint(&self, plan: &CallablePlan<'a>) -> Result<ResolvedEndpoint, HistoryError> {
+        let region_id = RegionId::parse(&self.region).map_err(|_| HistoryError::Unreadable)?;
+        routing::resolve(plan, &region_id).map_err(|_| HistoryError::Unreadable)
     }
 }
 
@@ -63,9 +82,9 @@ impl HistoryReader for LookupEventsReader<'_> {
         parent_kind: &str,
         known_event_names: &BTreeSet<&str>,
     ) -> Result<Vec<ChangeEvent>, HistoryError> {
-        let service = self
-            .services
-            .get("cloudtrail")
+        let plan = self.plan()?;
+        let endpoint = self.endpoint(plan)?;
+        let service = self.services.get("cloudtrail")
             .map_err(|_| HistoryError::Unreadable)?;
         let operation = service
             .operation("LookupEvents")
@@ -89,10 +108,7 @@ impl HistoryReader for LookupEventsReader<'_> {
         let mut token: Option<String> = None;
         for _ in 0..MAX_PAGES {
             let mut fields = vec![
-                (
-                    "StartTime",
-                    Value::Time(time_from_ms(window.effective_since_ms())?),
-                ),
+                ("StartTime", Value::Time(time_from_ms(window.effective_since_ms())?)),
                 ("EndTime", Value::Time(time_from_ms(window.until_ms)?)),
             ];
             fields.push((
@@ -107,17 +123,35 @@ impl HistoryReader for LookupEventsReader<'_> {
             if let Some(value) = token.take() {
                 fields.push(("NextToken", Value::Text(value)));
             }
-            let input = operation_input(service, operation.input, fields)?;
-            let page = invoke_at(
-                &self.services,
-                self.context,
-                "cloudtrail",
-                "LookupEvents",
-                input,
-                self.signing_name,
-            )
+            let base = empty_record().map_err(|_| HistoryError::Unreadable)?;
+            let fields: Vec<InputField> = fields
+                .into_iter()
+                .map(|(name, value)| InputField {
+                    path: vec![shape_member(operation.input, name)?.field],
+                    value,
+                })
+                .collect();
+            let region = Region::Regional(RegionId::parse(&self.region).map_err(|_| HistoryError::Unreadable)?);
+            let page = Call {
+                services: &self.services,
+                context: self.context,
+                executor: self.executor,
+                plan,
+                endpoint: &endpoint,
+                endpoint_override: None,
+                endpoint_url: None,
+                base: &base,
+                fields: &fields,
+                metrics: self.metrics,
+                account: &self.account,
+                scope: &region,
+            }
+            .run()
             .await
-            .map_err(classify_error)?;
+            .map_err(|error| match error {
+                SweepError::Api(inventory_engine::limiter::ApiError::Throttled(_)) => HistoryError::Throttled,
+                _ => HistoryError::Unreadable,
+            })?;
             append_page(
                 &page.record,
                 EventFields {
