@@ -1910,7 +1910,7 @@ fn monthly_classifier_amount_cannot_be_labeled_with_another_billing_period() {
 
 #[test]
 fn classified_priced_outcome_maps_to_a_gross_amount() {
-    let rates = crate::rates_fixture();
+    let rates = self::rates_fixture();
     let classified = inventory_assessment::waste::webs01::classify(
         CheckId::UnattachedVolume,
         inventory_assessment::waste::webs01::VolumeEvidence {

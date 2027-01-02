@@ -51,6 +51,8 @@ mod limits;
 mod ordering;
 #[path = "../test_support/reference_records.rs"]
 mod reference_records;
+#[path = "aiv10.rs"]
+mod aiv10;
 
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
     aiv_common::instance_key(id)

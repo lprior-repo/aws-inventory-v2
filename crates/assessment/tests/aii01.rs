@@ -24,6 +24,8 @@ use std::fmt::Debug;
 
 #[path = "aii01/regions.rs"]
 mod regions;
+#[path = "aii14.rs"]
+mod aii14;
 
 const STACK_ID: &str = "arn:aws:cloudformation:us-east-1:111122223333:stack/app/abc-123";
 const CAPTURED_FIELDS: [CapturedField; 2] = [CapturedField::Present; 2];

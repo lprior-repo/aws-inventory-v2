@@ -32,6 +32,8 @@ mod fixture;
 mod page_tests;
 #[path = "aiq01/fixture_q01.rs"]
 mod q01_fixture;
+#[path = "aiq03_sql_defects.rs"]
+mod aiq03_sql_defects;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 

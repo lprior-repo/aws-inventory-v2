@@ -44,7 +44,7 @@ fn evidence() -> LogGroupEvidence {
         security_or_audit: Observed::Known(false),
         daily_incoming_bytes: (0..STALE_LOOKBACK_DAYS)
             .map(|day| DailyIncomingObservation {
-                day_utc: 20_000 + day as i64,
+                day_utc: 20_000 + (day as u64).cast_signed(),
                 incoming_bytes: Observed::Known(0),
             })
             .collect(),

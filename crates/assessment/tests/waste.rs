@@ -96,5 +96,61 @@ mod wlambda05;
 mod wnetwork08;
 #[path = "ws301.rs"]
 mod ws301;
+#[path = "aiwbackup03.rs"]
+mod aiwbackup03;
+#[path = "aiwbalancing01.rs"]
+mod aiwbalancing01;
+#[path = "aiwbalancing03.rs"]
+mod aiwbalancing03;
+#[path = "aiwbalancing05.rs"]
+mod aiwbalancing05;
+#[path = "aiwcloudwatch01.rs"]
+mod aiwcloudwatch01;
+#[path = "aiwcloudwatch03.rs"]
+mod aiwcloudwatch03;
+#[path = "aiwcloudwatch03_intake.rs"]
+mod aiwcloudwatch03_intake;
+#[path = "aiwcontainers06.rs"]
+mod aiwcontainers06;
+#[path = "aiwec201.rs"]
+mod aiwec201;
+#[path = "aiwec204.rs"]
+mod aiwec204;
+#[path = "aiwlambda02.rs"]
+mod aiwlambda02;
+#[path = "aiwlambda04.rs"]
+mod aiwlambda04;
+#[path = "aiwml01.rs"]
+mod aiwml01;
+#[path = "aiwnetwork03.rs"]
+mod aiwnetwork03;
+#[path = "aiwnetwork04.rs"]
+mod aiwnetwork04;
+#[path = "aiwnetwork05.rs"]
+mod aiwnetwork05;
+#[path = "aiwnetwork06.rs"]
+mod aiwnetwork06;
+#[path = "aiwother02.rs"]
+mod aiwother02;
+#[path = "aiwother04.rs"]
+mod aiwother04;
+#[path = "aiwother08.rs"]
+mod aiwother08;
+#[path = "aiwrds01.rs"]
+mod aiwrds01;
+#[path = "aiwrds02.rs"]
+mod aiwrds02;
+#[path = "aiwrds04.rs"]
+mod aiwrds04;
+#[path = "aiwrds08.rs"]
+mod aiwrds08;
+#[path = "aiws305.rs"]
+mod aiws305;
+#[path = "wbackup02_intake.rs"]
+mod wbackup02_intake;
+#[path = "wbackup05_boundary.rs"]
+mod wbackup05_boundary;
+#[path = "webs01_intake.rs"]
+mod webs01_intake;
 
 pub use aiws302::TestAssertionError;
