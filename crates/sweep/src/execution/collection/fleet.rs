@@ -39,6 +39,7 @@ pub(in crate::execution) async fn collect_shared(
         evidence: evidence::Evidence::default(),
         lead_roots: Default::default(),
         page_slots: Some(&shared.pages),
+        repeat_scan: crate::repeat_scan::State::default(),
         progress,
     };
     let regions = discover_target_regions(&context, target.regions).await?;
@@ -60,6 +61,9 @@ pub(in crate::execution) async fn collect_shared(
             selected_regions.clone(),
         )? {
             Some(plan) => {
+                context
+                    .repeat_scan
+                    .store_plan_fingerprint(plan.authority_fingerprint());
                 store
                     .create_sweep_manifest_with_plan(&sweep, &account, &plan)
                     .await?

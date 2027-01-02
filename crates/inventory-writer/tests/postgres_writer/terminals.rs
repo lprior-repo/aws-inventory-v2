@@ -8,6 +8,7 @@ fn finish(item: BatchCommit, outcome: ScopeOutcome, detail: &str) -> ScopeFinish
         outcome,
         observed_at_ms: 101,
         detail: Some(detail.to_owned()),
+        carry_forward: None,
     }
 }
 
@@ -487,7 +488,7 @@ async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
 
         let make_empty = |lease, at| WorkCommit::Page(support::page(lease, at));
         let make_finish = |lease, at, detail: &str| WorkCommit::Finish(ScopeFinish {
-            lease, outcome: ScopeOutcome::Inaccessible, observed_at_ms: at, detail: Some(detail.to_owned()),
+            lease, outcome: ScopeOutcome::Inaccessible, observed_at_ms: at, detail: Some(detail.to_owned()), carry_forward: None,
         });
         let first = make_empty(leases.next().ok_or("missing first page")?, 110);
         let second = make_finish(leases.next().ok_or("missing first finish")?, 111, "before");

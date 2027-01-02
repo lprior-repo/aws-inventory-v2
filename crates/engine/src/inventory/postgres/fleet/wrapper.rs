@@ -199,6 +199,25 @@ impl InventoryStore for PgFleetStore<'_> {
         self.store.sweep_summary(sweep).await
     }
 
+    async fn previous_complete_observations(
+        &self,
+        account: &AccountId,
+    ) -> Result<Option<crate::inventory::CompletedSweep>, StoreError> {
+        self.store.previous_complete_observations(account).await
+    }
+    async fn carry_forward_scope(
+        &self,
+        lease: WorkLease,
+        previous_sweep: &SweepId,
+        observed_at_ms: i64,
+        detail: Option<&str>,
+    ) -> Result<ChangeStats, StoreError> {
+        self.require_work_coordinator(&lease)?;
+        self.store
+            .carry_forward_scope(lease, previous_sweep, observed_at_ms, detail)
+            .await
+    }
+
     fn registry(&self) -> &SchemaRegistry {
         self.store.registry()
     }

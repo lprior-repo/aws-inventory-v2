@@ -62,7 +62,7 @@ const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const DEFAULT_POOL_IDLE_PER_HOST: usize = usize::MAX;
 const DEFAULT_RESPONSE_BODY_LIMIT: usize = 8_388_608;
 const MAX_RESPONSE_BODY_LIMIT: usize = 64 * 1_048_576;
-pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
+pub(crate) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub catalog: &'a RuntimeCatalog<'catalog>,
     pub services: std::sync::Arc<inventory_wire::Services<'catalog>>,
     pub client: &'a Context,
@@ -77,7 +77,7 @@ pub(super) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub cooperative_pages: bool,
 }
 
-pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: InventoryStore> {
+pub(crate) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: InventoryStore> {
     pub bootstrap: BootstrapContext<'a, 'catalog, C>,
     pub store: &'a S,
     pub account: AccountId,
@@ -90,6 +90,7 @@ pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: Inventory
     evidence: evidence::Evidence,
     lead_roots: std::sync::OnceLock<std::collections::HashSet<ScopeKey>>,
     page_slots: Option<&'a shared::PageSlots>,
+    pub repeat_scan: crate::repeat_scan::State,
     pub progress: &'a crate::control::Progress,
 }
 
