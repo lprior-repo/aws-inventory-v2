@@ -9,8 +9,6 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource::only_relations(
         selected_canonical_arn_region => "AWS::Lambda::Function" => "DeadLetterConfig.TargetArn" => "AWS::SQS::Queue" => "USES_DLQ",
         selected_arn_region => "AWS::Lambda::Function" => "KMSKeyArn" => "AWS::KMS::Key" => "KeyArn" => "ENCRYPTED_BY",
         selected_canonical_account_region => "AWS::SNS::Subscription" => "TopicArn" => "AWS::SNS::Topic" => "USES_TOPIC",
-        selected_canonical_arn_region => "AWS::SNS::Subscription" => "Endpoint" => "AWS::SQS::Queue" => "USES_QUEUE",
-        selected_arn_region => "AWS::SNS::Subscription" => "Endpoint" => "AWS::Lambda::Function" => "FunctionArn" => "USES_FUNCTION",
         selected_arn_region => "AWS::DynamoDB::Table" => "SSEDescription.KMSMasterKeyArn" => "AWS::KMS::Key" => "KeyArn" => "ENCRYPTED_BY",
     ],
 );

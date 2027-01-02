@@ -501,8 +501,6 @@ fn serverless_relations_preserve_exact_join_paths_and_scope() -> TestResult {
         ("AWS::Lambda::Function", "DeadLetterConfig.TargetArn", "AWS::SQS::Queue", None, "USES_DLQ", "arn_region"),
         ("AWS::Lambda::Function", "KMSKeyArn", "AWS::KMS::Key", Some("KeyArn"), "ENCRYPTED_BY", "arn_region"),
         ("AWS::SNS::Subscription", "TopicArn", "AWS::SNS::Topic", None, "USES_TOPIC", "account_region"),
-        ("AWS::SNS::Subscription", "Endpoint", "AWS::SQS::Queue", None, "USES_QUEUE", "arn_region"),
-        ("AWS::SNS::Subscription", "Endpoint", "AWS::Lambda::Function", Some("FunctionArn"), "USES_FUNCTION", "arn_region"),
         ("AWS::DynamoDB::Table", "SSEDescription.KMSMasterKeyArn", "AWS::KMS::Key", Some("KeyArn"), "ENCRYPTED_BY", "arn_region"),
     ] {
         assert!(
