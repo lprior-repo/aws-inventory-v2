@@ -2616,3 +2616,17 @@ fn bad_field_id_fails_registry_lookup_not_bypass() -> Result<(), Box<dyn Error>>
     ));
     Ok(())
 }
+
+#[test]
+fn eur_annual_unpriced_row_is_rejected() -> Result<(), Box<dyn Error>> {
+    let (finding, key) = setup("AWS::Kinesis::Stream", KINESIS_EMPTY_STREAM_ID, PERIOD, SOURCE, [7; 32])?;
+    let coverage = [ResourceCoverageEvidence::new(&key, Eligibility::Eligible, true, SOURCE)];
+    let links = [(&key, SOURCE)];
+    let view = view_for(&[&finding], SectionStatus::Complete, &coverage, &links)?;
+    let current = view.findings().next().ok_or("missing current finding")?;
+    let projection = savings_projection(&view, observation(current, 7));
+    let safe = share_view(&view, &RedactionPolicy::new(&[], &[], &[]).with_cost_consent())?;
+    assert!(encode_current_savings_csv(&view, &safe, &[projection], CurrencyCode::new("EUR")?, BillingPeriod::Annual).is_err());
+    assert!(encode_current_savings_csv(&view, &safe, &[projection], CurrencyCode::new("USD")?, BillingPeriod::Monthly).is_ok());
+    Ok(())
+}

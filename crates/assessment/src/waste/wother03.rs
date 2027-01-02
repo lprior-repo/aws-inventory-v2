@@ -550,6 +550,11 @@ impl<'a> SavingsProjection<'a> {
         ) {
             return Err(ProjectionError::FindingEvidenceMismatch);
         }
+        if currency.as_str() != "USD" || billing_period != BillingPeriod::Monthly {
+            return Err(ProjectionError::InvalidCurrency(
+                crate::report::csv::savings::SavingsInputError::InvalidCurrency,
+            ));
+        }
         SavingsRecommendationInput::new(self.finding, None, currency.as_str(), billing_period)
             .map_err(ProjectionError::InvalidCurrency)
     }
