@@ -3,7 +3,7 @@ use super::decision::Withheld;
 use super::decision::{self, Counts, Coverage, Reason, Refusal, refuse};
 use super::estate::{Selected, disposition_name, reason_name};
 use super::scopes::{SectionScope, explanation};
-use crate::query_command::library_run::{LibraryAnswer, hex};
+use inventory_assessment::query::library::run::{LibraryAnswer, hex};
 use aws_inventory::cost_command::report as cost;
 use inventory_assessment::{
     evidence::{
@@ -238,7 +238,7 @@ fn query_value(entry: &QueryEntry) -> Value {
             "status": "answered",
             "columns": answer.columns.iter().map(|column| column.name.as_str()).collect::<Vec<_>>(),
             "scopes": answer.scopes.iter().map(|(account, region)| json!({"account_id": account.as_str(), "region": region.as_str()})).collect::<Vec<_>>(),
-            "rows": answer.rows.iter().map(|row| row.0.iter().map(crate::query_command::library_run::scalar_json).collect::<Vec<_>>()).collect::<Vec<_>>(),
+            "rows": answer.rows.iter().map(|row| row.0.iter().map(inventory_assessment::query::library::run::scalar_json).collect::<Vec<_>>()).collect::<Vec<_>>(),
         }),
     }
 }

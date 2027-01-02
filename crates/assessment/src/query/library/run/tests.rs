@@ -4,10 +4,12 @@
 )]
 
 use super::*;
-use crate::query_command::capture::build_capture;
+use super::super::capture::build_capture;
+use super::super::{InventoryLibrary, Question, Subject};
 use inventory_assessment::query::{
     library::subject_fields::subject_registration,
-    q03::{QueryReject, Scalar, TruncationReason},
+    q03::{QueryReject, Scalar, SnapshotSchema, TruncationReason},
+    q07,
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -25,7 +27,28 @@ const B: &str = "222222222222";
 
 fn catalog() -> TestResult<RuntimeCatalog<'static>> {
     Ok(RuntimeCatalog::from_bytes(
-        aws_inventory::catalog::embedded(),
+        include_bytes!("../../../../../../catalog/aws-api.catalog"),
+    )?)
+}
+
+fn library_query(
+    library: &InventoryLibrary<'_>,
+    schema: &SnapshotSchema,
+    subject: Subject,
+    question: Question,
+) -> Result<q07::ValidatedNamedQuery<'_>, Box<dyn std::error::Error>> {
+    let pack = library
+        .pack(subject)
+        .ok_or_else(|| -> Box<dyn std::error::Error> { "library pack missing".into() })?;
+    let id = super::super::query_id_value(subject, question);
+    let definition = pack
+        .definitions()
+        .iter()
+        .find(|definition| definition.id().get() == id)
+        .ok_or_else(|| -> Box<dyn std::error::Error> { "library question missing".into() })?;
+    Ok(q07::validate_named_query(
+        definition,
+        &q07::QueryCatalog::new(pack.definitions(), schema),
     )?)
 }
 
@@ -56,12 +79,12 @@ fn only_a_complete_outcome_is_an_answer() {
         provenance: provenance(),
     };
     assert!(outcome_disposition(complete).is_ok());
-    for (reason, expected) in [
-        (TruncationReason::ElapsedTime, Reason::Timeout),
-        (TruncationReason::RowLimit, Reason::ResultTooLarge),
-        (TruncationReason::ByteLimit, Reason::ResultTooLarge),
-        (TruncationReason::CellLimit, Reason::ResultTooLarge),
-        (TruncationReason::WorkLimit, Reason::ResultTooLarge),
+    for reason in [
+        TruncationReason::ElapsedTime,
+        TruncationReason::RowLimit,
+        TruncationReason::ByteLimit,
+        TruncationReason::CellLimit,
+        TruncationReason::WorkLimit,
     ] {
         let truncated = QueryOutcome::Truncated {
             columns: Vec::new(),
@@ -69,7 +92,10 @@ fn only_a_complete_outcome_is_an_answer() {
             reason,
             provenance: provenance(),
         };
-        assert_eq!(outcome_disposition(truncated), Err(expected));
+        assert_eq!(
+            outcome_disposition(truncated).map(|(_, _, _, truncated)| truncated),
+            Ok(true)
+        );
     }
     assert_eq!(
         outcome_disposition(QueryOutcome::Cancelled),
@@ -390,7 +416,7 @@ async fn answer_json_is_deterministic_and_names_filters_scopes_and_evidence() ->
     .await??;
     let schema = inventory_snapshot_schema()?;
     let library = InventoryLibrary::new(&schema)?;
-    let query = crate::query_command::library_query(
+    let query = library_query(
         &library,
         &schema,
         Subject::Instances,

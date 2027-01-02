@@ -1,6 +1,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
-pub(crate) enum Reason {
+pub enum Reason {
     UnknownId,
     UnknownName,
     InvalidId,
@@ -21,6 +21,8 @@ pub(crate) enum Reason {
     Unavailable,
     Cancelled,
     InvalidStoredData,
+    NoCatalog,
+    UnreadableCatalog,
 }
 
 impl Reason {
@@ -46,6 +48,8 @@ impl Reason {
             Self::Unavailable => "unavailable",
             Self::Cancelled => "cancelled",
             Self::InvalidStoredData => "invalid_stored_data",
+            Self::NoCatalog => "no_catalog",
+            Self::UnreadableCatalog => "unreadable_catalog",
         }
     }
 }
@@ -58,11 +62,11 @@ impl std::fmt::Display for Reason {
 
 impl std::error::Error for Reason {}
 
-pub(crate) fn position_of(ids: &[u32], wanted: u32) -> Option<usize> {
+pub fn position_of(ids: &[u32], wanted: u32) -> Option<usize> {
     ids.iter().position(|id| *id == wanted)
 }
 
-pub(crate) fn library_coordinates(id: u32) -> Option<(u8, u8)> {
+pub fn library_coordinates(id: u32) -> Option<(u8, u8)> {
     let pack = u8::try_from(id.checked_div(10)?).ok()?;
     let ordinal = u8::try_from(id.checked_rem(10)?).ok()?;
     ((1..=20).contains(&pack) && (1..=5).contains(&ordinal)).then_some((pack, ordinal))
@@ -70,7 +74,7 @@ pub(crate) fn library_coordinates(id: u32) -> Option<(u8, u8)> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
-pub(crate) enum KeyOutcome {
+pub enum KeyOutcome {
     Complete,
     Partial,
     Other,
@@ -78,7 +82,7 @@ pub(crate) enum KeyOutcome {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
-pub(crate) enum Fold {
+pub enum Fold {
     Complete,
     MissingScope,
     Partial,
@@ -87,7 +91,7 @@ pub(crate) enum Fold {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
-pub(crate) struct ScopeFold {
+pub struct ScopeFold {
     pub partial: bool,
     pub other: bool,
 }
@@ -118,7 +122,7 @@ impl ScopeFold {
     }
 }
 
-pub(crate) const fn early_gate(observed_scopes: usize, all_complete: bool) -> Option<Reason> {
+pub const fn early_gate(observed_scopes: usize, all_complete: bool) -> Option<Reason> {
     if observed_scopes == 0 {
         Some(Reason::NotSwept)
     } else if !all_complete {
@@ -128,11 +132,11 @@ pub(crate) const fn early_gate(observed_scopes: usize, all_complete: bool) -> Op
     }
 }
 
-pub(crate) const fn over(count: usize, limit: usize) -> bool {
+pub const fn over(count: usize, limit: usize) -> bool {
     count > limit
 }
 
-pub(crate) const fn scan_step(
+pub const fn scan_step(
     rows: usize,
     bytes: usize,
     charge: usize,
@@ -151,7 +155,7 @@ pub(crate) const fn scan_step(
     }
 }
 
-pub(crate) const fn capture_limit(captured_scopes: usize, max_scopes: usize) -> Reason {
+pub const fn capture_limit(captured_scopes: usize, max_scopes: usize) -> Reason {
     if over(captured_scopes, max_scopes) {
         Reason::TooManyScopes
     } else {
@@ -159,7 +163,7 @@ pub(crate) const fn capture_limit(captured_scopes: usize, max_scopes: usize) -> 
     }
 }
 
-pub(crate) const fn truncation(elapsed: bool) -> Reason {
+pub const fn truncation(elapsed: bool) -> Reason {
     if elapsed {
         Reason::Timeout
     } else {

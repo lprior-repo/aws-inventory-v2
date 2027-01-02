@@ -4,6 +4,7 @@ mod extra_edges;
 mod frame_harness;
 mod graph_tasks;
 mod lifecycle;
+mod library;
 mod ontology;
 mod supplement;
 pub(crate) mod tag_sources;
@@ -297,6 +298,10 @@ pub enum WorkerEvent {
     Waste {
         report: Result<crate::cost::model::CostReport, String>,
     },
+
+    LibraryQuestion {
+        result: crate::question_library::model::LibraryResult,
+    },
 }
 
 pub struct DataWorker {
@@ -465,6 +470,21 @@ impl DataWorker {
         Ok(())
     }
 
+    pub fn library_question(
+        &self,
+        subject: inventory_assessment::query::library::Subject,
+        question: inventory_assessment::query::library::Question,
+    ) -> Result<(), WorkerError> {
+        let permit = self.commands.try_reserve().map_err(command_error)?;
+        let revision = self.revisions.library_question()?;
+        permit.send(Command::LibraryQuestion {
+            revision,
+            subject,
+            question,
+        });
+        Ok(())
+    }
+
     pub fn is_closed(&self) -> bool {
         self.commands.is_closed()
     }
@@ -528,7 +548,8 @@ fn is_terminal_error(event: &WorkerEvent) -> bool {
         | WorkerEvent::HarnessGraph { .. }
         | WorkerEvent::Estate { .. }
         | WorkerEvent::Ontology { .. }
-        | WorkerEvent::Waste { .. } => false,
+        | WorkerEvent::Waste { .. }
+        | WorkerEvent::LibraryQuestion { .. } => false,
     }
 }
 
@@ -570,6 +591,7 @@ enum WorkerSource {
 struct DatabaseWorkerSource {
     graph: GraphAccess,
     database: Database,
+    url: String,
 }
 
 struct WorkerState {
@@ -686,7 +708,7 @@ async fn setup(
     };
     let graph = GraphAccess::new(config.graph_url, config.graph_name, config.graph_limits);
     let state = WorkerState {
-        source: WorkerSource::Database(Box::new(DatabaseWorkerSource { graph, database })),
+        source: WorkerSource::Database(Box::new(DatabaseWorkerSource { graph, database, url })),
         page: PageState::new(Filter::default(), None, 0, 0),
         deployment: config.deployment,
         timeouts: config.timeouts,

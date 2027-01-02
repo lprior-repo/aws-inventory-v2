@@ -1,5 +1,6 @@
 use super::graph_tasks::GroupPageRequest;
 use super::{Filter, GraphNode, WorkerError, WorkerEvent};
+use inventory_assessment::query::library::{Question, Subject};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) const COMMAND_CAPACITY: usize = 32;
@@ -41,6 +42,11 @@ pub(super) enum Command {
     Waste {
         revision: u64,
     },
+    LibraryQuestion {
+        revision: u64,
+        subject: Subject,
+        question: Question,
+    },
 }
 
 pub(super) struct Output {
@@ -69,6 +75,7 @@ pub(super) struct Revisions {
     explore: AtomicU64,
     ontology: AtomicU64,
     waste: AtomicU64,
+    library_question: AtomicU64,
 }
 
 impl Revisions {
@@ -89,6 +96,12 @@ impl Revisions {
     pub fn waste(&self) -> Result<u64, WorkerError> {
         let revision = self.next()?;
         self.waste.store(revision, Ordering::Release);
+        Ok(revision)
+    }
+
+    pub fn library_question(&self) -> Result<u64, WorkerError> {
+        let revision = self.next()?;
+        self.library_question.store(revision, Ordering::Release);
         Ok(revision)
     }
 
@@ -166,6 +179,7 @@ impl Revisions {
             | WorkerEvent::HarnessGraph { .. } => &self.graph,
             WorkerEvent::Ontology { .. } => &self.ontology,
             WorkerEvent::Waste { .. } => &self.waste,
+            WorkerEvent::LibraryQuestion { .. } => &self.library_question,
         };
         latest.load(Ordering::Acquire) == revision
     }
@@ -224,6 +238,9 @@ impl Revisions {
                 self.ontology.load(Ordering::Acquire) == *revision
             }
             Command::Waste { revision } => self.waste.load(Ordering::Acquire) == *revision,
+            Command::LibraryQuestion { revision, .. } => {
+                self.library_question.load(Ordering::Acquire) == *revision
+            }
         }
     }
 }
@@ -247,6 +264,7 @@ pub(super) fn current_events(
 ) -> Vec<WorkerEvent> {
     let mut explore = Vec::new();
     let mut waste = None;
+    let mut library_question = None;
     let (status, graph, page, appended, estate, ontology) = outputs
         .take(EVENT_CAPACITY)
         .filter_map(|output| current_event(output, revisions))
@@ -267,6 +285,10 @@ pub(super) fn current_events(
                     }
                     WorkerEvent::Waste { .. } => {
                         waste = Some(event);
+                        (status, graph, page, appended, estate, ontology)
+                    }
+                    WorkerEvent::LibraryQuestion { .. } => {
+                        library_question = Some(event);
                         (status, graph, page, appended, estate, ontology)
                     }
                     WorkerEvent::GraphStatus { .. } => {
@@ -312,6 +334,7 @@ pub(super) fn current_events(
         .chain(estate_ref)
         .chain(ontology)
         .chain(waste)
+        .chain(library_question)
         .chain(explore)
         .collect()
 }

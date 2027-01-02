@@ -1,10 +1,7 @@
-use super::decision::{self, Reason};
-use inventory_assessment::query::{
-    library::{
-        InventoryLibrary, InventoryRunOptions, LibraryRunError, Question,
-        inventory_snapshot_schema,
-        projection::{CapturedInventory, CapturedProjection, ProjectionError, Subject},
-    },
+use super::capture_decision::{self, Reason};
+use super::projection::{CapturedInventory, CapturedProjection, ProjectionError, Subject};
+use super::{InventoryLibrary, InventoryRunOptions, LibraryRunError, Question, inventory_snapshot_schema};
+use crate::query::{
     q03::{self, ColumnSchema, EvalRow, QueryBudget, QueryOutcome, QueryProvenance},
     q07,
 };
@@ -14,26 +11,29 @@ use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LibraryAnswer {
+pub struct LibraryAnswer {
     pub columns: Vec<ColumnSchema>,
     pub rows: Vec<EvalRow>,
     pub provenance: QueryProvenance,
     pub scopes: Vec<(AccountId, Region)>,
+    pub truncated: bool,
 }
 
-pub(crate) fn outcome_disposition(
+pub fn outcome_disposition(
     outcome: QueryOutcome,
-) -> Result<(Vec<ColumnSchema>, Vec<EvalRow>, QueryProvenance), Reason> {
+) -> Result<(Vec<ColumnSchema>, Vec<EvalRow>, QueryProvenance, bool), Reason> {
     match outcome {
         QueryOutcome::Complete {
             columns,
             rows,
             provenance,
-        } => Ok((columns, rows, provenance)),
-        QueryOutcome::Truncated { reason, .. } => Err(decision::truncation(matches!(
-            reason,
-            q03::TruncationReason::ElapsedTime
-        ))),
+        } => Ok((columns, rows, provenance, false)),
+        QueryOutcome::Truncated {
+            columns,
+            rows,
+            provenance,
+            ..
+        } => Ok((columns, rows, provenance, true)),
         QueryOutcome::Rejected(_) => Err(Reason::Rejected),
         QueryOutcome::Unavailable(_) => Err(Reason::Unavailable),
         QueryOutcome::Cancelled => Err(Reason::Cancelled),
@@ -77,7 +77,7 @@ fn covered_scopes(
         .collect()
 }
 
-pub(crate) async fn run_library(
+pub async fn run_library(
     capture: &CapturedInventory,
     subject: Subject,
     question: Question,
@@ -112,20 +112,21 @@ pub(crate) async fn run_library(
             | LibraryRunError::Allocation
             | LibraryRunError::QueryId(_) => Reason::Rejected,
         })?;
-    let (columns, rows, provenance) = outcome_disposition(outcome)?;
+    let (columns, rows, provenance, truncated) = outcome_disposition(outcome)?;
     Ok(LibraryAnswer {
         columns,
         rows,
         provenance,
         scopes,
+        truncated,
     })
 }
 
-pub(crate) fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     base16ct::lower::encode_string(bytes)
 }
 
-pub(crate) fn scalar_json(scalar: &q03::Scalar) -> Value {
+pub fn scalar_json(scalar: &q03::Scalar) -> Value {
     match scalar {
         q03::Scalar::Null => Value::Null,
         q03::Scalar::Boolean(value) => json!(value),
@@ -135,7 +136,7 @@ pub(crate) fn scalar_json(scalar: &q03::Scalar) -> Value {
     }
 }
 
-pub(crate) fn answer_json(
+pub fn answer_json(
     query: &q07::ValidatedNamedQuery<'_>,
     answer: &LibraryAnswer,
     account: Option<&AccountId>,
@@ -155,7 +156,7 @@ pub(crate) fn answer_json(
         .filter_map(|row| resource_column.and_then(|column| row.get(column)).cloned())
         .collect::<Vec<_>>();
     json!({
-        "status": "complete",
+        "status": if answer.truncated { "truncated" } else { "complete" },
         "query": {
             "id": query.id().to_string(),
             "name": query.name(),
@@ -182,7 +183,7 @@ pub(crate) fn answer_json(
     })
 }
 
-pub(crate) fn library_notes(question: Question) -> Value {
+pub fn library_notes(question: Question) -> Value {
     let note = match question {
         Question::MissingDetails => Some(
             "Detail evidence is not stored, so every resource of the selection is listed with reason not_captured.",

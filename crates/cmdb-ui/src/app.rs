@@ -25,6 +25,7 @@ mod paging_tests;
 mod requests;
 #[path = "app/sql_action.rs"]
 mod sql_action;
+mod question_library;
 mod tag_map;
 mod tag_schema;
 #[path = "app/workspace.rs"]
@@ -58,6 +59,7 @@ enum ViewMode {
     Tags,
     Cost,
     Ontology,
+    Questions,
 }
 
 #[derive(Script, ScriptHook)]
@@ -298,7 +300,8 @@ impl App {
                 | ViewMode::Fleet
                 | ViewMode::Investigation
                 | ViewMode::Saved
-                | ViewMode::Cost => false,
+                | ViewMode::Cost
+                | ViewMode::Questions => false,
             };
             if !needs_resources {
                 return;
@@ -564,6 +567,17 @@ impl App {
             }
             WorkerEvent::Waste { report } => {
                 self.apply_cost_report(cx, report);
+                return;
+            }
+            WorkerEvent::LibraryQuestion { result } => {
+                match result {
+                    crate::question_library::model::LibraryResult::Ok(entry) => {
+                        self.apply_question_entry(cx, entry)
+                    }
+                    crate::question_library::model::LibraryResult::Err(error) => {
+                        self.apply_question_error(cx, error.entry)
+                    }
+                }
                 return;
             }
         }

@@ -18,7 +18,7 @@ const B: &str = "222222222222";
 
 fn catalog() -> TestResult<RuntimeCatalog<'static>> {
     Ok(RuntimeCatalog::from_bytes(
-        aws_inventory::catalog::embedded(),
+        include_bytes!("../../../../../../catalog/aws-api.catalog"),
     )?)
 }
 

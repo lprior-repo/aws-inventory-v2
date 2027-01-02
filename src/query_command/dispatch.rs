@@ -1,10 +1,10 @@
 use super::{
-    capture,
-    decision::Reason,
     render,
     select::{self, LibraryRequest, Surface, Target},
 };
-use inventory_assessment::query::{
+use inventory_assessment::query::library::{
+    capture,
+    capture_decision::Reason,
     library::{
         InventoryLibrary, Question,
         projection::Subject,

@@ -1,4 +1,4 @@
-use super::decision::{self, Reason};
+use inventory_assessment::query::library::capture_decision::{self, Reason};
 use inventory_assessment::query::{
     library::{Question, Subject},
     q07, q08,
