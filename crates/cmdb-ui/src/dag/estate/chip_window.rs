@@ -1,4 +1,4 @@
-pub const CHIP_SLOTS: usize = 12;
+pub const CHIP_SLOTS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(flux, flux::refined_by(start: int, len: int))]
@@ -28,7 +28,7 @@ pub fn page_of(index: usize) -> usize {
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,
-    flux::sig(fn(total: usize, page: usize) -> Window{w: w.start + w.len <= total && w.len <= 12 && (total > 0 => w.len > 0)})
+    flux::sig(fn(total: usize, page: usize) -> Window{w: w.start + w.len <= total && w.len <= 8 && (total > 0 => w.len > 0)})
 )]
 #[allow(
     clippy::arithmetic_side_effects,
@@ -84,35 +84,35 @@ mod tests {
     }
 
     #[test]
-    fn given_one_to_twelve_services_when_counted_then_they_fill_one_page() {
+    fn given_one_to_eight_services_when_counted_then_they_fill_one_page() {
         for total in 1..=CHIP_SLOTS {
             assert_eq!(page_count(total), 1);
         }
     }
 
     #[test]
-    fn given_thirteen_services_when_counted_then_a_second_page_holds_the_last_one() {
-        assert_eq!(page_count(13), 2);
-        assert_eq!(chip_window(13, 1), Window { start: 12, len: 1 });
+    fn given_nine_services_when_counted_then_a_second_page_holds_the_last_one() {
+        assert_eq!(page_count(9), 2);
+        assert_eq!(chip_window(9, 1), Window { start: 8, len: 1 });
     }
 
     #[test]
-    fn given_thirty_seven_services_when_paged_then_the_last_page_holds_one() {
-        assert_eq!(page_count(37), 4);
-        assert_eq!(chip_window(37, 0), Window { start: 0, len: 12 });
-        assert_eq!(chip_window(37, 2), Window { start: 24, len: 12 });
-        assert_eq!(chip_window(37, 3), Window { start: 36, len: 1 });
+    fn given_twenty_five_services_when_paged_then_the_last_page_holds_one() {
+        assert_eq!(page_count(25), 4);
+        assert_eq!(chip_window(25, 0), Window { start: 0, len: 8 });
+        assert_eq!(chip_window(25, 2), Window { start: 16, len: 8 });
+        assert_eq!(chip_window(25, 3), Window { start: 24, len: 1 });
     }
 
     #[test]
     fn given_a_page_past_the_last_when_windowed_then_it_clamps_to_the_last_page() {
-        assert_eq!(chip_window(37, 4), chip_window(37, 3));
-        assert_eq!(chip_window(37, usize::MAX), chip_window(37, 3));
+        assert_eq!(chip_window(25, 4), chip_window(25, 3));
+        assert_eq!(chip_window(25, usize::MAX), chip_window(25, 3));
     }
 
     #[test]
     fn given_any_index_when_its_page_is_windowed_then_the_window_contains_it() {
-        for total in [1, 12, 13, 37, 5_000] {
+        for total in [1, 8, 9, 25, 5_000] {
             for index in 0..total {
                 let window = chip_window(total, page_of(index));
                 assert!(window.start <= index && index < window.start + window.len);

@@ -16,10 +16,7 @@ use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::f32_of;
 use crate::data::Row;
 use crate::table::badge_colour;
-use model::{
-    NO_FIGURE, OTHER, OverviewModel, can_drill, coverage_label, is_folded_entry, overview_model,
-    share,
-};
+use model::{NO_FIGURE, OTHER, OverviewModel, can_drill, is_folded_entry, overview_model, share};
 use slots::{ACCOUNT_SLOTS, CHANGED_SLOTS, FIRST_SEEN_SLOTS, KIND_SLOTS, REGION_SLOTS, TAG_SLOTS};
 pub use ui::script_mod;
 
@@ -134,51 +131,6 @@ impl Widget for OverviewBar {
     }
 }
 
-#[derive(Script, ScriptHook, Debug)]
-#[repr(C)]
-pub struct DrawCoverageRing {
-    #[deref]
-    pub draw_super: DrawQuad,
-    #[live]
-    pub fraction: f32,
-}
-
-#[derive(Script, ScriptHook, Widget)]
-pub struct OverviewRing {
-    #[uid]
-    uid: WidgetUid,
-    #[source]
-    source: ScriptObjectRef,
-    #[walk]
-    walk: Walk,
-    #[layout]
-    layout: Layout,
-    #[redraw]
-    #[live]
-    draw_ring: DrawCoverageRing,
-    #[rust]
-    fraction: f32,
-}
-
-impl OverviewRing {
-    pub(crate) fn set_shape(&mut self, cx: &mut Cx, fraction: f32) {
-        self.fraction = fraction;
-        self.redraw(cx);
-    }
-}
-
-impl Widget for OverviewRing {
-    fn draw_walk(&mut self, cx: &mut Cx2d, _scope: &mut Scope, walk: Walk) -> DrawStep {
-        let rect = cx.walk_turtle(walk);
-        if rect.size.x < 1.0 || rect.size.y < 1.0 {
-            return DrawStep::done();
-        }
-        self.draw_ring.fraction = self.fraction;
-        self.draw_ring.draw_abs(cx, rect);
-        DrawStep::done()
-    }
-}
-
 #[derive(Script, ScriptHook, Widget)]
 pub struct OverviewPanel {
     #[deref]
@@ -188,11 +140,7 @@ pub struct OverviewPanel {
     #[rust]
     deployments: Option<model::DeploymentTotals>,
     #[rust]
-    isolated: Option<u64>,
-    #[rust]
     bars: Vec<BarPlan>,
-    #[rust]
-    coverage: f32,
     #[rust]
     growth: Option<Growth>,
     #[rust]
@@ -232,6 +180,13 @@ impl OverviewPanel {
         self.view
             .widget(cx, ids!(overview_metadata))
             .set_visible(cx, show_metadata);
+        for id in [
+            ids!(overview_deployments),
+            ids!(overview_classes),
+            ids!(overview_name_toggle),
+        ] {
+            self.view.widget(cx, id).set_visible(cx, show_metadata);
+        }
         let details = totals.filter(|_| show_metadata);
         self.paint_unclassified(cx, details.as_ref());
         self.paint_unreadable(cx, details.as_ref());
@@ -291,9 +246,6 @@ impl OverviewPanel {
         let ready = loaded && filter.class != crate::data::RecordClass::All;
         self.paint_deployments(cx, loaded);
         self.view
-            .widget(cx, ids!(overview_isolated_card))
-            .set_visible(cx, crate::data::deployed_only());
-        self.view
             .widget(cx, ids!(overview_browse_tags))
             .set_visible(cx, filter.class.is_deployment_scope());
         self.view.label(cx, ids!(overview_empty)).set_text(
@@ -308,6 +260,13 @@ impl OverviewPanel {
         self.view
             .label(cx, ids!(overview_scope))
             .set_text(cx, &scope);
+        self.view
+            .widget(cx, ids!(overview_scope_row))
+            .set_visible(cx, !scope.is_empty());
+        self.view.widget(cx, ids!(overview_reset)).set_visible(
+            cx,
+            !scope_label(&filter, crate::data::RecordClass::Deployed).is_empty(),
+        );
         for id in [ids!(overview_breakdown), ids!(overview_history)] {
             self.view
                 .widget(cx, id)
@@ -327,12 +286,9 @@ impl OverviewPanel {
             ids!(overview_accounts),
             ids!(overview_regions),
             ids!(overview_kinds),
-            ids!(overview_untagged),
-            ids!(overview_isolated),
         ] {
             self.view.label(cx, id).set_text(cx, NO_FIGURE);
         }
-        self.isolated = None;
     }
 
     pub fn show(&mut self, cx: &mut Cx, rows: &[Row], now_ms: i64) {
@@ -351,17 +307,6 @@ impl OverviewPanel {
     pub fn set_rows(&mut self, cx: &mut Cx, rows: &[Row], now_ms: i64) {
         self.rebuild(cx, rows, now_ms);
         self.paint_bars(cx, self.growth.map(|growth| growth.elapsed));
-    }
-
-    pub fn set_isolated(&mut self, cx: &mut Cx, isolated: Option<u64>) {
-        if self.isolated == isolated {
-            return;
-        }
-        self.isolated = isolated;
-        self.view
-            .label(cx, ids!(overview_isolated))
-            .set_text(cx, &isolated.map_or_else(|| NO_FIGURE.to_owned(), grouped));
-        self.view.redraw(cx);
     }
 
     #[cfg(test)]
@@ -458,7 +403,6 @@ impl OverviewPanel {
     fn rebuild(&mut self, cx: &mut Cx, rows: &[Row], now_ms: i64) {
         self.model = overview_model(rows, now_ms);
         self.bars = plan_bars(&self.model);
-        self.coverage = self.model.tagged_fraction;
         self.paint_text(cx);
     }
 
@@ -491,13 +435,6 @@ impl OverviewPanel {
                 widget.set_shape(cx, fill, bar.tint, bar.vertical);
             }
         }
-        if let Some(mut ring) = self
-            .view
-            .widget(cx, ids!(overview_coverage))
-            .borrow_mut::<OverviewRing>()
-        {
-            ring.set_shape(cx, grown(self.coverage, 0.0, elapsed));
-        }
     }
 
     fn paint_text(&self, cx: &mut Cx) {
@@ -514,14 +451,14 @@ impl OverviewPanel {
             (ids!(overview_accounts), model.accounts_seen),
             (ids!(overview_regions), model.regions_seen),
             (ids!(overview_kinds), model.kinds_seen),
-            (ids!(overview_untagged), model.untagged),
         ] {
             self.view.label(cx, id).set_text(cx, &count_text(count));
         }
-        self.view.label(cx, ids!(overview_isolated)).set_text(
-            cx,
-            &self.isolated.map_or_else(|| NO_FIGURE.to_owned(), grouped),
-        );
+        for id in [ids!(overview_accounts_card), ids!(overview_accounts_list)] {
+            self.view
+                .widget(cx, id)
+                .set_visible(cx, model.accounts_seen > 1);
+        }
         self.view
             .widget(cx, ids!(overview_empty))
             .set_visible(cx, model.total == 0);
@@ -529,17 +466,9 @@ impl OverviewPanel {
 
     fn paint_coverage(&self, cx: &mut Cx) {
         let model = &self.model;
-        let total = model.total;
-        let tagged = total
-            .saturating_sub(model.untagged)
-            .saturating_sub(model.unknown_tags);
-        let (percent, note) = coverage_text(model, tagged);
-        self.view
-            .label(cx, ids!(overview_coverage_label))
-            .set_text(cx, &percent);
         self.view
             .label(cx, ids!(overview_coverage_note))
-            .set_text(cx, &note);
+            .set_text(cx, &coverage_text(model));
         self.view
             .widget(cx, ids!(overview_no_tags))
             .set_visible(cx, model.tags.is_empty());
@@ -579,6 +508,12 @@ impl OverviewPanel {
 
     fn paint_history(&self, cx: &mut Cx) {
         let model = &self.model;
+        for (id, shown) in [
+            (ids!(overview_first_card), spread(&model.first_seen)),
+            (ids!(overview_changed_card), spread(&model.changed)),
+        ] {
+            self.view.widget(cx, id).set_visible(cx, shown);
+        }
         self.paint_histogram(cx, &model.first_seen, &FIRST_SEEN_SLOTS);
         self.view
             .label(cx, ids!(overview_first_coverage))
@@ -709,9 +644,9 @@ fn scope_label(filter: &crate::data::Filter, initial_class: crate::data::RecordC
     }
     parts.extend(filter.tags().map(tag_label));
     if parts.is_empty() {
-        "Select a kind, account, region or tag to open Inventory.".to_owned()
+        String::new()
     } else {
-        format!("Filtered inventory  ·  {}", parts.join("  ·  "))
+        parts.join("  ·  ")
     }
 }
 
@@ -799,19 +734,26 @@ fn stagger(index: usize) -> f64 {
     f64::from(u32::try_from(index).unwrap_or(u32::MAX)) * STAGGER_SECONDS
 }
 
-fn coverage_text(model: &OverviewModel, tagged: usize) -> (String, String) {
-    if model.total == 0 {
-        return (NO_FIGURE.to_owned(), "No records to count yet".to_owned());
+fn coverage_text(model: &OverviewModel) -> String {
+    let tagged = model
+        .total
+        .saturating_sub(model.untagged)
+        .saturating_sub(model.unknown_tags);
+    let mut text = format!(
+        "{} tagged · {} untagged",
+        count_text(tagged),
+        count_text(model.untagged)
+    );
+    if model.unknown_tags > 0 {
+        text.push_str(" · ");
+        text.push_str(&count_text(model.unknown_tags));
+        text.push_str(" not read");
     }
-    (
-        coverage_label(tagged, model.total),
-        format!(
-            "{} tagged · {} untagged · {} unknown",
-            count_text(tagged),
-            count_text(model.untagged),
-            count_text(model.unknown_tags)
-        ),
-    )
+    text
+}
+
+fn spread<const N: usize>(counts: &[usize; N]) -> bool {
+    counts.iter().filter(|count| **count > 0).nth(1).is_some()
 }
 
 fn history_coverage_label<const N: usize>(counts: &[usize; N], total: usize) -> String {
@@ -826,7 +768,7 @@ fn history_coverage_label<const N: usize>(counts: &[usize; N], total: usize) -> 
 
 fn entry_name(value: &str, folded: bool, kinds: bool) -> String {
     let name = if folded {
-        format!("{OTHER}  ·  Browse ›")
+        format!("{OTHER} ›")
     } else if kinds {
         friendly_kind(value)
     } else {

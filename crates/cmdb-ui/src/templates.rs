@@ -82,6 +82,42 @@ makepad_widgets::script_mod! {
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
+    mod.widgets.ScreenHeader = View{
+        width: Fill height: 36
+        flow: Right spacing: 12
+        align: Align{y: 0.5}
+    }
+
+    mod.widgets.ScreenTitle = Label{
+        width: Fit height: Fit padding: 0
+        draw_text.color: mod.tokens.text
+        draw_text.text_style: theme.font_title_m
+    }
+
+    mod.widgets.Figure = RoundedView{
+        width: Fill height: 84
+        flow: Down spacing: 8
+        align: Align{x: 0.0 y: 0.5}
+        padding: Inset{left: 20 right: 20 top: 0 bottom: 0}
+        draw_bg.color: mod.tokens.surface
+        draw_bg.border_radius: 10.0
+    }
+
+    mod.widgets.FigureValue = Label{
+        width: Fill height: Fit padding: 0 max_lines: 1
+        text: "—"
+        draw_text.color: mod.tokens.text
+        draw_text.text_style: theme.font_bold{font_size: 19}
+    }
+
+    mod.widgets.Card = RoundedView{
+        width: Fill height: Fit
+        flow: Down spacing: 6
+        padding: Inset{left: 20 right: 20 top: 18 bottom: 18}
+        draw_bg.color: mod.tokens.surface
+        draw_bg.border_radius: 10.0
+    }
+
     mod.widgets.ColumnHead = Label{
         height: Fit
         draw_text.color: mod.tokens.text_muted
@@ -273,8 +309,8 @@ makepad_widgets::script_mod! {
     }
 
     mod.widgets.FilterInput = TextInput{
-        width: Fill height: 32
-        padding: Inset{left: 9 right: 8 top: 6 bottom: 0}
+        width: Fill height: 32 margin: 0
+        padding: Inset{left: 10 right: 10 top: 3 bottom: 0}
         label_align: Align{y: 0.5}
         draw_bg +: {
             color: mod.tokens.surface
@@ -354,7 +390,7 @@ makepad_widgets::script_mod! {
             detail_region := mod.widgets.DetailLink{text: ""}
         }
         DetailField{
-            mod.widgets.FieldKey{text: "KIND"}
+            mod.widgets.FieldKey{text: "TYPE"}
             detail_kind := mod.widgets.DetailLink{text: ""}
         }
         detail_id_block := DetailField{
@@ -363,21 +399,26 @@ makepad_widgets::script_mod! {
             detail_id := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
         DetailField{
-            mod.widgets.FieldKey{text: "RECORD SIZE"}
-            detail_record := mod.widgets.FieldValue{text: ""}
-        }
-        DetailField{
-            mod.widgets.FieldKey{text: "FIRST SEEN · UTC"}
+            mod.widgets.FieldKey{text: "FIRST SEEN"}
             detail_first_seen := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
         DetailField{
-            mod.widgets.FieldKey{text: "LAST CHANGED · UTC"}
+            mod.widgets.FieldKey{text: "LAST CHANGED"}
             detail_last_changed := mod.widgets.FieldValue{text: "" max_lines: 3}
         }
-        detail_hash_block := DetailField{
-            cursor: MouseCursor.Default
-            mod.widgets.FieldKey{text: "CONTENT HASH"}
-            detail_hash := mod.widgets.FieldValue{text: ""}
+        detail_technical_toggle := DetailAction{text: "Technical details"}
+        detail_technical := View{
+            width: Fill height: Fit visible: false
+            flow: Down spacing: 15
+            DetailField{
+                mod.widgets.FieldKey{text: "RECORD SIZE"}
+                detail_record := mod.widgets.FieldValue{text: ""}
+            }
+            detail_hash_block := DetailField{
+                cursor: MouseCursor.Default
+                mod.widgets.FieldKey{text: "CONTENT HASH"}
+                detail_hash := mod.widgets.FieldValue{text: ""}
+            }
         }
     }
 }

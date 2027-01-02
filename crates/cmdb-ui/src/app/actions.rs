@@ -19,7 +19,7 @@ struct FacetChip<'a> {
 const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
     (ids!(sort_name), SortKey::Name, "NAME"),
     (ids!(sort_id), SortKey::Id, "ID"),
-    (ids!(sort_kind), SortKey::Kind, "KIND"),
+    (ids!(sort_kind), SortKey::Kind, "TYPE"),
     (ids!(sort_region), SortKey::Region, "REGION"),
     (ids!(sort_account), SortKey::Account, "ACCOUNT"),
 ];
@@ -155,8 +155,27 @@ impl App {
     }
 
     fn handle_inspector_actions(&mut self, cx: &mut Cx, actions: &Actions) {
-        if let Some(reduced) = self.ui.check_box(cx, ids!(motion_toggle)).changed(actions) {
-            self.apply_reduced_motion(cx, reduced);
+        for (toggle, panel, open_text, closed_text) in [
+            (
+                ids!(more_filters),
+                ids!(more_filters_panel),
+                "Fewer filters",
+                "More filters",
+            ),
+            (
+                ids!(detail_technical_toggle),
+                ids!(detail_technical),
+                "Hide technical details",
+                "Technical details",
+            ),
+        ] {
+            let button = self.ui.button(cx, toggle);
+            if button.clicked(actions) {
+                let panel = self.ui.widget(cx, panel);
+                let open = !panel.visible();
+                panel.set_visible(cx, open);
+                button.set_text(cx, if open { open_text } else { closed_text });
+            }
         }
         if self
             .ui

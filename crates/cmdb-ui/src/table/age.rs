@@ -15,18 +15,6 @@ pub enum AgeBucket {
     Older,
 }
 
-impl AgeBucket {
-    #[must_use]
-    pub fn dot_rgb(self) -> Option<u32> {
-        match self {
-            Self::Day => Some(0x55d9cb),
-            Self::Week => Some(0x3aa99f),
-            Self::Month => Some(0x2b6f73),
-            Self::Older => None,
-        }
-    }
-}
-
 #[must_use]
 pub fn age_bucket(now_ms: i64, last_changed_ms: i64) -> AgeBucket {
     if last_changed_ms > now_ms {
@@ -185,14 +173,6 @@ mod tests {
     #[test]
     fn given_a_future_timestamp_when_bucketed_then_it_is_day() {
         assert_eq!(age_bucket(NOW, NOW + 5 * HOUR_MS), AgeBucket::Day);
-    }
-
-    #[test]
-    fn given_each_bucket_when_asked_for_its_dot_then_only_older_has_none() {
-        assert_eq!(AgeBucket::Day.dot_rgb(), Some(0x55d9cb));
-        assert_eq!(AgeBucket::Week.dot_rgb(), Some(0x3aa99f));
-        assert_eq!(AgeBucket::Month.dot_rgb(), Some(0x2b6f73));
-        assert_eq!(AgeBucket::Older.dot_rgb(), None);
     }
 
     #[test]

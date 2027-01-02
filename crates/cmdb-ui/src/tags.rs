@@ -223,7 +223,7 @@ impl TagsPanel {
         let matches = self.directory.matches.len();
         let total = self.directory.rows.len();
         let results = self.view.label(cx, ids!(tags_results));
-        results.set_visible(cx, self.unavailable.is_none());
+        results.set_visible(cx, self.unavailable.is_none() && total != matches);
         results.set_text(
             cx,
             &if total == matches {
@@ -256,9 +256,6 @@ impl TagsPanel {
         list.set_first_id_and_scroll(0, 0.0);
         self.view
             .widget(cx, ids!(tags_table))
-            .set_visible(cx, matches > 0);
-        self.view
-            .label(cx, ids!(tags_enter_hint))
             .set_visible(cx, matches > 0);
         self.view.redraw(cx);
     }

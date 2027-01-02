@@ -4,10 +4,7 @@ use super::{GROW_SECONDS, grown, history_coverage_label, scope_label};
 fn scope_caption_identifies_nondefault_record_classes() {
     use crate::data::{Filter, RecordClass};
 
-    assert_eq!(
-        scope_label(&Filter::default(), RecordClass::Deployed),
-        "Select a kind, account, region or tag to open Inventory."
-    );
+    assert_eq!(scope_label(&Filter::default(), RecordClass::Deployed), "");
     for class in [
         RecordClass::All,
         RecordClass::Excluded,
@@ -19,12 +16,12 @@ fn scope_caption_identifies_nondefault_record_classes() {
         };
         assert_eq!(
             scope_label(&filter, RecordClass::Deployed),
-            format!("Filtered inventory  ·  {}", class.label())
+            format!("{}", class.label())
         );
         filter.account = Some("example".to_owned());
         assert_eq!(
             scope_label(&filter, RecordClass::Deployed),
-            format!("Filtered inventory  ·  {}  ·  example", class.label())
+            format!("{}  ·  example", class.label())
         );
     }
     assert_eq!(
@@ -35,7 +32,7 @@ fn scope_caption_identifies_nondefault_record_classes() {
             },
             RecordClass::Deployed,
         ),
-        "Filtered inventory  ·  awsi-bench- hidden"
+        "awsi-bench- hidden"
     );
 }
 
@@ -47,14 +44,11 @@ fn all_records_workspace_only_shows_a_class_when_narrowed() {
         class: RecordClass::All,
         ..Filter::default()
     };
-    let unfiltered = "Select a kind, account, region or tag to open Inventory.";
+    let unfiltered = "";
     let mut filter = initial.clone();
     assert_eq!(scope_label(&filter, initial.class), unfiltered);
     filter.class = RecordClass::Deployed;
-    assert_eq!(
-        scope_label(&filter, initial.class),
-        "Filtered inventory  ·  Resources"
-    );
+    assert_eq!(scope_label(&filter, initial.class), "Resources");
     filter = initial;
     assert_eq!(scope_label(&filter, RecordClass::All), unfiltered);
 }

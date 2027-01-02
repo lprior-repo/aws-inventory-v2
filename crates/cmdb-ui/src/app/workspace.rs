@@ -2,8 +2,7 @@ use super::{
     App, ChangedWithin, Filter, ResourceTable, TipRequest, ViewMode, dim_tab, highlight_tab,
 };
 use crate::dag::estate::scope::{
-    CHIP_SLOTS, clamp_page, page_count, page_label, page_services, scope_line, service_chips,
-    swatch, toggle,
+    CHIP_SLOTS, clamp_page, page_count, page_label, page_services, service_chips, swatch, toggle,
 };
 use crate::dag::estate::{
     EstateDisplayOptions, EstateMap, EstateMapAction, EstateState, EstateTipAction,
@@ -16,7 +15,7 @@ use crate::topology_path::Endpoint;
 use crate::workflows::{WorkflowAction, WorkflowPanel};
 use inventory_read::model::GraphNode;
 use makepad_widgets::{
-    Actions, ButtonRef, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, PortalListWidgetRefExt,
+    Actions, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, PortalListWidgetRefExt,
     ScriptApply, ScriptMod, Splitter, SplitterAlign, SplitterCollapse, SplitterWidgetRefExt,
     TextInputWidgetRefExt, TooltipPosition, ViewRef, ViewWidgetRefExt, WidgetActionsApi, WidgetRef,
     WidgetUid, ids, script_apply_eval, vec4,
@@ -129,51 +128,7 @@ const ESTATE_CHIPS: [(&[LiveId], &[LiveId], &[LiveId]); CHIP_SLOTS] = [
         ids!(estate_swatch_7),
         ids!(estate_service_row_7),
     ),
-    (
-        ids!(estate_service_8),
-        ids!(estate_swatch_8),
-        ids!(estate_service_row_8),
-    ),
-    (
-        ids!(estate_service_9),
-        ids!(estate_swatch_9),
-        ids!(estate_service_row_9),
-    ),
-    (
-        ids!(estate_service_10),
-        ids!(estate_swatch_10),
-        ids!(estate_service_row_10),
-    ),
-    (
-        ids!(estate_service_11),
-        ids!(estate_swatch_11),
-        ids!(estate_service_row_11),
-    ),
 ];
-
-fn style_scope_chip(cx: &mut Cx, mut chip: ButtonRef, active: bool) {
-    if active {
-        script_apply_eval!(cx, chip, {
-            draw_bg +: {
-                color: mod.tokens.surface_selected, color_hover: mod.tokens.surface_selected,
-                color_focus: mod.tokens.surface_selected,
-                border_color: mod.tokens.selection, border_color_hover: mod.tokens.selection,
-                border_color_focus: mod.tokens.selection
-            }
-            draw_text +: {color: mod.tokens.text_strong, color_focus: mod.tokens.text_strong}
-        });
-    } else {
-        script_apply_eval!(cx, chip, {
-            draw_bg +: {
-                color: mod.tokens.surface, color_hover: mod.tokens.surface_raised,
-                color_focus: mod.tokens.surface,
-                border_color: mod.tokens.border_subtle, border_color_hover: mod.tokens.border_strong,
-                border_color_focus: mod.tokens.border_subtle
-            }
-            draw_text +: {color: mod.tokens.text_secondary, color_focus: mod.tokens.text_secondary}
-        });
-    }
-}
 
 fn operations_row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
     let labels = [
@@ -227,10 +182,6 @@ pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
 
 pub(super) fn is_active(control: TopControl, mode: ViewMode) -> bool {
     active_top_control(mode) == control
-}
-
-pub(super) fn key_hint_visible(mode: ViewMode) -> bool {
-    mode == ViewMode::Table
 }
 
 impl App {
@@ -292,9 +243,7 @@ impl App {
                 dim_tab(cx, tab);
             }
         }
-        self.ui
-            .widget(cx, ids!(key_hint))
-            .set_visible(cx, key_hint_visible(self.view_mode));
+        self.sql_action.sync_toggle(cx, &self.ui);
         self.ui.button(cx, ids!(map_focus)).set_text(
             cx,
             if focused {
@@ -954,9 +903,6 @@ impl App {
         drop(map);
         let shown = page_services(&services, page);
         let chips = service_chips(shown);
-        self.ui
-            .label(cx, ids!(estate_scope))
-            .set_text(cx, &scope_line(scope.as_deref()));
         for (index, (chip_id, swatch_id, row_id)) in ESTATE_CHIPS.iter().enumerate() {
             let chip = chips.get(index);
             self.ui.view(cx, row_id).set_visible(cx, chip.is_some());
@@ -972,7 +918,7 @@ impl App {
             if let Some(present_chip) = chip {
                 button.set_text(cx, &present_chip.text);
                 let active = scope.as_deref() == shown.get(index).map(|s| s.name.as_str());
-                style_scope_chip(cx, button, active);
+                crate::chrome::style_scope_chip(cx, button, active);
             }
         }
         self.sync_estate_pager(cx, services.len(), page);
@@ -1281,28 +1227,6 @@ fn investigation_endpoint(record: &crate::investigate::InvestigationRecord) -> E
     }
 }
 
-fn scoped_isolated(table: &ResourceTable) -> Option<u64> {
-    let estate = table.estate();
-    if !table.can_drill()
-        || table.more_pending()
-        || !table.estate_loaded()
-        || table.estate_error().is_some()
-        || estate.edges_truncated
-    {
-        return None;
-    }
-    let linked: std::collections::HashSet<_> =
-        estate.edges.iter().flat_map(|e| [&e.from, &e.to]).collect();
-    u64::try_from(
-        table
-            .loaded_rows()
-            .iter()
-            .filter(|r| !linked.contains(&r.key))
-            .count(),
-    )
-    .ok()
-}
-
 fn append_unverified_records(status: &mut String, estate: &crate::data::Estate) {
     crate::data::append_additional_records(status, estate.excluded);
     if estate.unclassified > 0 || estate.unreadable > 0 {
@@ -1392,9 +1316,6 @@ impl App {
                 .borrow_mut::<OverviewPanel>(),
         ) {
             panel.sync_table(cx, &present_table, true);
-            if crate::data::deployed_only() {
-                panel.set_isolated(cx, scoped_isolated(&present_table));
-            }
         }
     }
 
@@ -1422,23 +1343,6 @@ impl App {
             .borrow_mut::<OverviewPanel>()
         {
             panel.sync_table(cx, &present_table, false);
-            if crate::data::deployed_only() {
-                panel.set_isolated(cx, scoped_isolated(&present_table));
-            }
-        }
-    }
-
-    pub(super) fn sync_overview_isolated(&self, cx: &mut Cx) {
-        let isolated = self
-            .table(cx)
-            .borrow::<ResourceTable>()
-            .and_then(|table| scoped_isolated(&table));
-        if let Some(mut panel) = self
-            .ui
-            .widget(cx, ids!(overview_panel))
-            .borrow_mut::<OverviewPanel>()
-        {
-            panel.set_isolated(cx, isolated);
         }
     }
 

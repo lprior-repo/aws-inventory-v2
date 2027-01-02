@@ -448,7 +448,7 @@ fn describe_path(
     {
         evidence = format!("{identity} · start and target are the same resource");
     }
-    let mut chain = cmdb_ui::naming::short_name("", &root.id).to_owned();
+    let mut chain = cmdb_ui::naming::short_name("", &root.id).into_owned();
     for edge in &graph.edges {
         let to = graph
             .nodes

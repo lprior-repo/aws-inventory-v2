@@ -664,9 +664,6 @@ impl App {
             self.ensure_summary_class(cx);
         }
         self.sync_inventory_panels(cx);
-        if crate::data::deployed_only() && self.view_mode == ViewMode::Overview {
-            self.sync_overview_isolated(cx);
-        }
         if self.ontology.requested {
             if crate::data::deployed_only() || self.view_mode == ViewMode::Ontology {
                 self.start_ontology_pass(cx);

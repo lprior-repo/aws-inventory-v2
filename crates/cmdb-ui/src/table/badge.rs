@@ -4,8 +4,6 @@ const PALETTE: [u32; 8] = [
     0x4ea1ff, 0x55d9cb, 0xf0b429, 0xc792ea, 0xff7a90, 0x7bd88f, 0xffa261, 0x9aa7ff,
 ];
 const NEUTRAL: u32 = 0x7d8696;
-const FILL_ALPHA: f32 = 0.18;
-const BORDER_ALPHA: f32 = 0.55;
 const FNV_OFFSET: u32 = 0x811c_9dc5;
 const FNV_PRIME: u32 = 0x0100_0193;
 
@@ -33,19 +31,7 @@ pub(crate) fn badge_colour(kind: &str) -> Vec4f {
         .map_or_else(|| hex(NEUTRAL), |&rgb| hex(rgb))
 }
 
-pub(crate) fn pill_fill(kind: &str) -> Vec4f {
-    with_alpha(badge_colour(kind), FILL_ALPHA)
-}
-
-pub(crate) fn pill_border(kind: &str) -> Vec4f {
-    with_alpha(badge_colour(kind), BORDER_ALPHA)
-}
-
-fn with_alpha(colour: Vec4f, alpha: f32) -> Vec4f {
-    vec4(colour.x, colour.y, colour.z, alpha)
-}
-
-pub(crate) fn hex(rgb: u32) -> Vec4f {
+fn hex(rgb: u32) -> Vec4f {
     let [_, red, green, blue] = rgb.to_be_bytes();
     vec4(
         f32::from(red) / 255.0,

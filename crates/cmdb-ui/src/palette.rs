@@ -19,10 +19,11 @@ pub(crate) enum PaletteAction {
     ClearFilters,
     ExportCsv,
     FitMap,
+    OpenSql,
 }
 
 impl PaletteAction {
-    pub(crate) const ALL: [PaletteAction; 13] = [
+    pub(crate) const ALL: [PaletteAction; 14] = [
         PaletteAction::GoInventory,
         PaletteAction::GoEstate,
         PaletteAction::GoOverview,
@@ -35,6 +36,7 @@ impl PaletteAction {
         PaletteAction::ToggleReduceMotion,
         PaletteAction::ClearFilters,
         PaletteAction::ExportCsv,
+        PaletteAction::OpenSql,
         PaletteAction::FitMap,
     ];
 
@@ -52,7 +54,8 @@ impl PaletteAction {
             | PaletteAction::ToggleReduceMotion
             | PaletteAction::ClearFilters
             | PaletteAction::ExportCsv
-            | PaletteAction::FitMap => "Action",
+            | PaletteAction::FitMap
+            | PaletteAction::OpenSql => "Action",
         }
     }
 
@@ -71,6 +74,7 @@ impl PaletteAction {
             PaletteAction::ClearFilters => "Clear filters",
             PaletteAction::ExportCsv => "Export CSV",
             PaletteAction::FitMap => "Fit map",
+            PaletteAction::OpenSql => "Run SQL query",
         }
     }
 }
@@ -101,7 +105,7 @@ impl PaletteItem {
             PaletteItem::Filter { facet, .. } => match facet {
                 crate::data::Facet::Region => "Region",
                 crate::data::Facet::Account => "Account",
-                crate::data::Facet::Kind => "Kind",
+                crate::data::Facet::Kind => "Type",
             },
             PaletteItem::Resource { .. } => "Resource",
         }

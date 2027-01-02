@@ -1,12 +1,12 @@
 use cmdb_ui::naming::{grouped, items};
 use inventory_core::inventory::ResourceKey;
 use makepad_widgets::{
-    Actions, Animate, Apply, Area, ButtonAction, ButtonWidgetExt, CheckBoxWidgetExt, Cx, Cx2d,
-    DVec2, DrawStep, DrawStepApi, Event, LabelWidgetExt, LabelWidgetRefExt, LiveId, PortalList,
-    PortalListWidgetExt, PortalListWidgetRefExt, Scope, Script, ScriptApply, ScriptDeriveMarker,
-    ScriptHook, ScriptNew, ScriptObject, ScriptTypeId, ScriptTypeProps, ScriptValue, ScriptVm,
-    ScriptVmCx, TextInputWidgetExt, Vec2d, View, Walk, Widget, WidgetActionsApi, WidgetNode,
-    WidgetRef, WidgetRegister, WidgetUid, id, ids, live_id, register_widget, script_proto_build_c,
+    Actions, Apply, Area, ButtonAction, ButtonWidgetExt, Cx, Cx2d, DVec2, DrawStep, DrawStepApi,
+    Event, LabelWidgetExt, LabelWidgetRefExt, LiveId, PortalList, PortalListWidgetExt,
+    PortalListWidgetRefExt, Scope, Script, ScriptApply, ScriptDeriveMarker, ScriptHook, ScriptNew,
+    ScriptObject, ScriptTypeId, ScriptTypeProps, ScriptValue, ScriptVm, ScriptVmCx,
+    TextInputWidgetExt, Vec2d, View, Walk, Widget, WidgetActionsApi, WidgetNode, WidgetRef,
+    WidgetRegister, WidgetUid, id, ids, live_id, register_widget, script_proto_build_c,
     script_proto_inner, script_type_check_c,
 };
 use model::{CostReport, State, dollars, matching};
@@ -17,7 +17,7 @@ pub use ui::script_mod;
 
 const FILTERS: [(State, &[LiveId]); 3] = [
     (State::Finding, ids!(cost_findings)),
-    (State::NoFinding, ids!(cost_clear)),
+    (State::NoFinding, ids!(cost_passed)),
     (State::NotAssessed, ids!(cost_not_assessed)),
 ];
 
@@ -29,8 +29,8 @@ pub struct CostPanel {
     report: Option<Result<CostReport, String>>,
     #[rust]
     matches: Vec<usize>,
-    #[rust]
-    state: Option<State>,
+    #[rust(State::Finding)]
+    state: State,
     #[rust]
     generation: u64,
 }
@@ -50,54 +50,84 @@ impl CostPanel {
         self.refresh(cx);
     }
 
-    fn summary(&self) -> String {
-        let Some(Ok(report)) = &self.report else {
-            return String::new();
+    fn write_figures(&self, cx: &mut Cx) {
+        let counts = match &self.report {
+            Some(Ok(report)) => Some(&report.counts),
+            Some(Err(_)) | None => None,
         };
-        let counts = &report.counts;
-        let saving = if counts.usd_micros > 0 {
-            format!("  ·  {} possible saving", dollars(counts.usd_micros))
-        } else {
-            String::new()
+        let ran = counts.map(|counts| counts.checks.saturating_sub(counts.not_assessed));
+        let figures = [
+            (
+                ids!(cost_savings),
+                counts
+                    .filter(|counts| {
+                        counts.usd_micros > 0 || (counts.not_assessed == 0 && counts.unpriced == 0)
+                    })
+                    .map(|counts| dollars(counts.usd_micros)),
+            ),
+            (
+                ids!(cost_finding_count),
+                counts
+                    .filter(|_| ran != Some(0))
+                    .map(|counts| number(counts.findings)),
+            ),
+            (
+                ids!(cost_checks_run),
+                counts
+                    .zip(ran)
+                    .map(|(counts, done)| format!("{} of {}", number(done), number(counts.checks))),
+            ),
+        ];
+        for (id, value) in figures {
+            self.view
+                .label(cx, id)
+                .set_text(cx, value.as_deref().unwrap_or("—"));
+        }
+    }
+
+    fn empty_message(&self, searching: bool) -> String {
+        let report = match &self.report {
+            None => return "Running cost checks…".to_owned(),
+            Some(Err(error)) => return error.clone(),
+            Some(Ok(report)) => report,
         };
-        let unpriced = if counts.unpriced > 0 {
-            format!("  ·  {} without a price", number(counts.unpriced))
-        } else {
-            String::new()
-        };
-        format!(
-            "{} of {} checks ran  ·  {}{saving}{unpriced}",
-            number(counts.checks.saturating_sub(counts.not_assessed)),
-            number(counts.checks),
-            items(counts.findings, "finding", "findings"),
-        )
+        if searching {
+            return "No matches".to_owned();
+        }
+        let ran = report
+            .counts
+            .checks
+            .saturating_sub(report.counts.not_assessed);
+        match self.state {
+            State::Finding if ran == 0 => {
+                "Nothing to report yet. The checks need more data about this account.".to_owned()
+            }
+            State::Finding => format!(
+                "No waste found by the {} that ran",
+                items(ran, "check", "checks")
+            ),
+            State::NoFinding => "No checks have passed".to_owned(),
+            State::NotAssessed => "Every check ran".to_owned(),
+        }
     }
 
     fn refresh(&mut self, cx: &mut Cx) {
         self.generation = self.generation.wrapping_add(1);
         let query = self.view.text_input(cx, ids!(find_cost_check)).text();
         self.matches = match &self.report {
-            Some(Ok(report)) => matching(&report.entries, &query, self.state),
+            Some(Ok(report)) => matching(&report.entries, &query, Some(self.state)),
             Some(Err(_)) | None => Vec::new(),
         };
-        let summary = self.summary();
-        self.view
-            .label(cx, ids!(cost_summary))
-            .set_text(cx, &summary);
+        self.write_figures(cx);
         for (state, id) in FILTERS {
             let count = match &self.report {
                 Some(Ok(report)) => matching(&report.entries, &query, Some(state)).len(),
                 Some(Err(_)) | None => 0,
             };
-            let check = self.view.check_box(cx, id);
-            self.view
-                .widget(cx, id)
-                .set_text(cx, &format!("{} ({})", state.label(), number(count)));
-            check.set_active(cx, self.state == Some(state), Animate::No);
+            let tab = self.view.button(cx, id);
+            tab.set_text(cx, &format!("{}  {}", state.label(), number(count)));
+            crate::chrome::style_scope_chip(cx, tab, self.state == state);
         }
-        self.view
-            .button(cx, ids!(cost_clear_search))
-            .set_enabled(cx, !query.is_empty() || self.state.is_some());
         let empty = self.matches.is_empty();
         self.view
             .widget(cx, ids!(cost_table))
@@ -105,14 +135,7 @@ impl CostPanel {
         let message = self.view.label(cx, ids!(cost_empty));
         message.set_visible(cx, empty);
         if empty {
-            message.set_text(
-                cx,
-                match &self.report {
-                    None => "Running cost checks…",
-                    Some(Err(error)) => error,
-                    Some(Ok(_)) => "No matching checks. Try another search or clear it.",
-                },
-            );
+            message.set_text(cx, &self.empty_message(!query.trim().is_empty()));
         }
         let list = self.view.portal_list(cx, ids!(cost_list));
         list.stop_scrolling();
@@ -124,22 +147,13 @@ impl CostPanel {
         self.view
             .text_input(cx, ids!(find_cost_check))
             .set_text(cx, "");
-        self.state = None;
         self.refresh(cx);
     }
 
     pub(crate) fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) -> Option<ResourceKey> {
-        if self
-            .view
-            .button(cx, ids!(cost_clear_search))
-            .clicked(actions)
-        {
-            self.clear_search(cx);
-            return None;
-        }
         for (state, id) in FILTERS {
-            if let Some(active) = self.view.check_box(cx, id).changed(actions) {
-                self.state = active.then_some(state);
+            if self.view.button(cx, id).clicked(actions) {
+                self.state = state;
                 self.refresh(cx);
                 return None;
             }
@@ -199,15 +213,10 @@ impl CostPanel {
             }
             item.label(cx, ids!(cost_detail))
                 .set_text(cx, &entry.detail);
-            for (state, id) in [
-                (State::Finding, ids!(cost_state_finding)),
-                (State::NoFinding, ids!(cost_state_clear)),
-                (State::NotAssessed, ids!(cost_state_missing)),
-            ] {
-                item.label(cx, id).set_visible(cx, entry.state == state);
-            }
             item.label(cx, ids!(cost_amount))
                 .set_text(cx, &entry.amount);
+            item.widget(cx, ids!(cost_finding_tail))
+                .set_visible(cx, entry.state == State::Finding);
             let button = item.widget(cx, ids!(view_cost_resource));
             button.set_visible(cx, entry.resource.is_some());
             button.set_action_data((self.generation, position));

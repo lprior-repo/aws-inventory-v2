@@ -197,15 +197,12 @@ impl App {
             })
             .unzip();
         let hint = match (query.is_empty(), total) {
-            (false, 0) => "No matching names or IDs".to_owned(),
-            (false, n) => cmdb_ui::naming::items(n, "match", "matches"),
-            (true, 0) => "No deployed resources in this selection".to_owned(),
-            _ if destinations.iter().any(Option::is_some) => {
-                "Explore either end · Right-click for actions".to_owned()
-            }
-            _ => "Click to explore · Right-click for actions".to_owned(),
+            (false, 0) => Some("No matching names or IDs".to_owned()),
+            (false, n) => Some(cmdb_ui::naming::items(n, "match", "matches")),
+            (true, 0) => Some("No deployed resources in this selection".to_owned()),
+            (true, _) => None,
         };
-        self.set_list_note(cx, Some(hint));
+        self.set_list_note(cx, hint);
         self.set_ontology_rows(cx, &[], sources, destinations);
         true
     }

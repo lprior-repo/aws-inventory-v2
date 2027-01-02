@@ -181,7 +181,8 @@ fn hub_labels(rows: &[Row], labels: &[String], layout: &EstateLayout) -> HashMap
             } else {
                 "links"
             };
-            Some((node, format!("{degree} {unit} · {label}")))
+            let shown = crate::naming::grouped(u64::try_from(degree).unwrap_or(u64::MAX));
+            Some((node, format!("{shown} {unit} · {label}")))
         })
         .collect()
 }
@@ -297,7 +298,7 @@ impl EstateModel {
 }
 
 fn label_of(row: &crate::data::Row) -> String {
-    super::tip::single_line(crate::naming::short_name(&row.name, &row.id))
+    super::tip::single_line(&crate::naming::short_name(&row.name, &row.id))
 }
 
 fn record_fingerprint(record: &inventory_assessment::evidence::estate::EstateRecord) -> u64 {

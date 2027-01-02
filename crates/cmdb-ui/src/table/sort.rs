@@ -62,7 +62,9 @@ pub(crate) fn sorted_order(
         .iter()
         .map(|row| {
             let text: &str = match key {
-                SortKey::Name => cmdb_ui::naming::short_name(&row.name, &row.id),
+                SortKey::Name => {
+                    return cmdb_ui::naming::short_name(&row.name, &row.id).to_lowercase();
+                }
                 SortKey::Id => &row.id,
                 SortKey::Kind => {
                     cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind_label);

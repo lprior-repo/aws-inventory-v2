@@ -138,7 +138,7 @@ pub(crate) fn status_text(model: &OntologyModel) -> String {
     }
     let mut text = format!(
         "{} · {} · {} scanned",
-        cmdb_ui::naming::items(model.kinds.len(), "kind", "kinds"),
+        cmdb_ui::naming::items(model.kinds.len(), "type", "types"),
         cmdb_ui::naming::items(
             model.relations.len(),
             "relationship type",
@@ -655,12 +655,12 @@ mod tests {
         stopped.stopped_after_secs = Some(1);
         assert_eq!(
             status_text(&stopped),
-            "1 kind · 0 relationship types · 0 relationships scanned · scan stopped after 1 s"
+            "1 type · 0 relationship types · 0 relationships scanned · scan stopped after 1 s"
         );
         stopped.stopped_after_secs = None;
         assert_eq!(
             status_text(&stopped),
-            "1 kind · 0 relationship types · 0 relationships scanned · scan incomplete"
+            "1 type · 0 relationship types · 0 relationships scanned · scan incomplete"
         );
     }
 
@@ -673,7 +673,7 @@ mod tests {
         big.edges_scanned = 8819;
         assert_eq!(
             status_text(&big),
-            "2 kinds · 1 relationship type · 8,819 relationships scanned"
+            "2 types · 1 relationship type · 8,819 relationships scanned"
         );
     }
 
@@ -686,12 +686,12 @@ mod tests {
         capped.truncated = true;
         assert_eq!(
             status_text(&capped),
-            "2 kinds · 1 relationship type · 1 relationship scanned · scan incomplete"
+            "2 types · 1 relationship type · 1 relationship scanned · scan incomplete"
         );
         capped.edges_scanned = MAX_EDGES_SCANNED;
         assert_eq!(
             status_text(&capped),
-            "2 kinds · 1 relationship type · 200,000 relationships scanned · scan stopped at 200,000"
+            "2 types · 1 relationship type · 200,000 relationships scanned · scan stopped at 200,000"
         );
     }
 

@@ -1,12 +1,57 @@
+use std::borrow::Cow;
+
 #[must_use]
-pub fn short_name<'a>(name: &'a str, id: &'a str) -> &'a str {
+pub fn short_name<'a>(name: &'a str, id: &'a str) -> Cow<'a, str> {
     let trimmed_name = name.trim();
     let source = if trimmed_name.is_empty() {
         id
     } else {
         trimmed_name
     };
-    arn_tail(source).unwrap_or(source)
+    if let Some(composite) = composite_name(source) {
+        return Cow::Owned(composite);
+    }
+    Cow::Borrowed(arn_tail(source).unwrap_or(source))
+}
+
+fn composite_name(id: &str) -> Option<String> {
+    let fields = composite_fields(id)?;
+    match fields.as_slice() {
+        [instance, _, account, principal, principal_type]
+            if instance.starts_with("arn:") && instance.contains(":sso:") =>
+        {
+            Some(format!(
+                "{account} · {} {principal}",
+                principal_type.to_ascii_lowercase()
+            ))
+        }
+        [_, _, ..] => Some(
+            fields
+                .iter()
+                .map(|field| arn_tail(field).unwrap_or(field))
+                .collect::<Vec<_>>()
+                .join(" · "),
+        ),
+        _ => None,
+    }
+}
+
+fn composite_fields(id: &str) -> Option<Vec<&str>> {
+    if !id.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    let mut fields = Vec::new();
+    let mut rest = id;
+    loop {
+        let (length, tail) = rest.split_once(':')?;
+        let length = length.parse::<usize>().ok()?;
+        fields.push(tail.get(..length)?);
+        rest = tail.get(length..)?;
+        if rest.is_empty() {
+            return Some(fields);
+        }
+        rest = rest.strip_prefix('|')?;
+    }
 }
 
 fn arn_tail(value: &str) -> Option<&str> {
@@ -290,6 +335,27 @@ mod tests {
             assert_eq!(short_name(id, id), expected, "{id}");
         }
         assert_eq!(short_name(" portal ", "arn:aws:s3:::bucket"), "portal");
+    }
+
+    #[test]
+    fn length_prefixed_ids_read_as_their_parts() {
+        for (id, expected) in [
+            (
+                "46:arn:aws:sso:::instance/ssoins-7223821d38cdac39|71:arn:aws:sso:::permissionSet/ssoins-7223821d38cdac39/ps-d5171c13f27951ba|12:757603959121|36:e498b4d8-80d1-70fb-6817-5334030523fa|4:USER",
+                "757603959121 · user e498b4d8-80d1-70fb-6817-5334030523fa",
+            ),
+            (
+                "19:backstage-flow-logs|9:terraform",
+                "backstage-flow-logs · terraform",
+            ),
+            ("3:a|b|1:c", "a|b · c"),
+            ("3:abc", "3:abc"),
+            ("9:abc|1:d", "9:abc|1:d"),
+            ("3:abcd|1:e", "3:abcd|1:e"),
+            ("1:é|1:a", "1:é|1:a"),
+        ] {
+            assert_eq!(short_name("", id), expected, "{id}");
+        }
     }
 
     #[test]
