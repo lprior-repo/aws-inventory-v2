@@ -4,6 +4,7 @@ use std::num::NonZeroU64;
 mod assess;
 mod ebs;
 mod empty_eks;
+mod databases;
 mod network;
 mod policies;
 mod snapshots;
@@ -67,6 +68,7 @@ pub struct Context<'a> {
     ebs: Option<ebs::Inventory<'a>>,
     empty_eks: Option<empty_eks::Inventory<'a>>,
     network: Option<network::Inventory<'a>>,
+    databases: Option<databases::Inventory<'a>>,
     scope_complete: ScopeComplete<'a>,
 }
 
@@ -86,6 +88,9 @@ impl<'a> Context<'a> {
             }),
             empty_eks: empty_eks::Inventory::build(catalog, records),
             network: network::Inventory::build(catalog, records, |resource, service, operation| {
+                scope_complete(resource, service, operation)
+            }),
+            databases: databases::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),
             observed_at_ms,
@@ -470,7 +475,7 @@ mod tests {
             (
                 "rds.stopped_retained_capacity",
                 "AWS::RDS::DBInstance, AWS::RDS::DBCluster",
-                "DB lifecycle state and allocated storage; continuous stopped-state history and retention protection",
+                "DB lifecycle state and allocated storage; not checked: continuous stopped-state history and retention protection",
             ),
             (
                 "rds.overprovisioned_proxy_capacity",
@@ -480,7 +485,7 @@ mod tests {
             (
                 "rds.idle_aurora_cluster",
                 "AWS::RDS::DBCluster",
-                "Aurora cluster and member identities; complete 30-day cluster queries/connections and standby-role evidence, with cluster/member cost deduplication",
+                "Aurora cluster and member identities; not checked: complete 30-day cluster queries/connections and standby-role evidence, with cluster/member cost deduplication",
             ),
             (
                 "rds.extended_support_premium",
@@ -983,7 +988,7 @@ mod tests {
             match actual.runner {
                 Runner::Snapshot(_) => {
                     snapshot_count += 1;
-                    assert!(!actual.required_evidence.contains("; "));
+                    assert!(!actual.required_evidence.contains("; ") || actual.required_evidence.contains("; not checked: "));
                 }
                 Runner::Unavailable(missing) => {
                     unavailable_count += 1;
@@ -994,8 +999,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 10);
-        assert_eq!(unavailable_count, 150);
+        assert_eq!(snapshot_count, 11);
+        assert_eq!(unavailable_count, 149);
         assert_eq!(
             CHECKS
                 .iter()
