@@ -23,12 +23,11 @@ pub fn exclusion_reason(kind: &str) -> Option<&'static str> {
             AWS_MANAGED
         }),
         Rule::Text {
-            path,
             test,
             matched,
             unmatched,
+            ..
         } => {
-            let _ = path;
             match (matched, unmatched, test) {
                 (Deployment::Excluded, _, Test::Prefix(_)) => Some(match kind {
                     "AWS::KMS::Alias" => "alias/aws/ prefix: an AWS-managed KMS alias",
