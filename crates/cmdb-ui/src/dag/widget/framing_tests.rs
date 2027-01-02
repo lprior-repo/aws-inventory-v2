@@ -45,6 +45,7 @@ fn chain() -> Graph {
 fn dag_widget() -> (makepad_widgets::test_cx::PooledCx, WidgetRef) {
     let mut cx = checkout_test_cx(|vm| {
         makepad_widgets::script_mod(vm);
+        crate::symmetry::script_mod(vm);
         crate::templates::script_mod(vm);
         crate::dag::script_mod(vm);
     });

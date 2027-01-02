@@ -38,3 +38,4 @@ pub mod age;
 pub mod hierarchy;
 #[path = "templates.rs"]
 pub mod templates;
+pub mod symmetry;

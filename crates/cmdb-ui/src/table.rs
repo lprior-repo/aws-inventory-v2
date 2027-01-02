@@ -123,10 +123,8 @@ makepad_widgets::script_mod! {
     let TableRow = View{
         width: Fill height: 37
         flow: Down spacing: 0
-        row_head := RoundedView{
+        row_head := mod.widgets.SymRow{
             width: Fill height: 36
-            flow: Right spacing: 0
-            align: Align{y: 0.5}
             draw_bg.color: theme.color_u_hidden
             cursor: MouseCursor.Hand
             View{
@@ -166,10 +164,10 @@ makepad_widgets::script_mod! {
                 draw_text.text_style: theme.font_body_s
             }
         }
-        empty_block := View{
-            width: Fit height: Fit
-            margin: Inset{top: 0 left: 0 right: 0 bottom: 0}
-            flow: Down spacing: 10 align: Align{x: 0.5 y: 0.5}
+            empty_block := mod.widgets.SymColumn{
+                width: Fit height: Fit
+                margin: Inset{top: 0 left: 0 right: 0 bottom: 0}
+                align: Align{x: 0.5 y: 0.5}
             table_empty_icon := mod.widgets.IconSearch{}
             table_empty_title := Label{
                 text: "No matching items"

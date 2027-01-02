@@ -40,10 +40,10 @@ makepad_widgets::script_mod! {
     }
 
     let RailHeading = SectionLabel{
-        width: Fill padding: Inset{left: 10 top: 6 bottom: 4 right: 0}
+        width: Fill padding: Inset{left: 8 top: 12 bottom: 4 right: 0}
     }
     let RailRow = View{
-        width: Fill height: 28 flow: Right spacing: 2 align: Align{y: 0.5}
+        width: Fill height: 28 flow: Right spacing: 0 align: Align{y: 0.5}
         cursor: MouseCursor.Hand
     }
     let RailCount = ButtonFlatter{
@@ -55,14 +55,19 @@ makepad_widgets::script_mod! {
         draw_text.text_style: theme.font_body_s
     }
     let RailBrowse = ViewTab{
-        width: Fit height: 26 margin: 0
-        padding: Inset{left: 4 right: 4 top: 0 bottom: 0}
+        width: Fit height: 26 margin: Inset{left: 8}
+        padding: Inset{left: 0 right: 4 top: 0 bottom: 0}
         text: "See all" visible: false draw_text.color: mod.tokens.text_link
     }
-    let KindChip = FilterChip{
-        height: Fit flow: Flow.Right{wrap: true}
-        padding: Inset{left: 5 right: 3 top: 5 bottom: 5}
-        draw_text.max_lines: 2
+    let RailChip = FilterChip{
+        height: 28
+        padding: Inset{left: 0 right: 5 top: 0 bottom: 0}
+    }
+    let KindChip = RailChip{
+        height: 28 flow: Right
+        padding: Inset{left: 0 right: 5 top: 0 bottom: 0}
+        draw_text.max_lines: 1
+        draw_text.text_overflow: Ellipsis
     }
     let TimeChip = FilterChip{
         width: Fill height: 26
@@ -123,12 +128,11 @@ makepad_widgets::script_mod! {
                                 }
                             }
                             center: RoundedView{
-                                width: Fit height: 40 flow: Right spacing: 4
+                                width: Fit height: 40 flow: Right spacing: 2
                                 align: Align{x: 0.5 y: 0.5}
-                                padding: 5
-                                draw_bg.color: mod.tokens.surface
-                                draw_bg.border_color: mod.tokens.border
-                                draw_bg.border_size: 1.0
+                                padding: 4
+                                draw_bg.color: mod.tokens.surface_raised
+                                draw_bg.border_size: 0.0
                                 draw_bg.border_radius: 10
                                 table_tab := WorkspaceTab{text: "Inventory"}
                                 estate_tab := WorkspaceTab{text: "Resource map"}
@@ -183,11 +187,8 @@ makepad_widgets::script_mod! {
                         width: Fill height: Fill
                         visible: false
                         flow: Down spacing: 0
-                        ontology_toolbar := View{
-                            width: Fill height: Fit flow: Right spacing: 8
-                            align: Align{y: 0.5}
-                            padding: Inset{left: 24, right: 24, top: 16, bottom: 12}
-                            mod.widgets.ScreenTitle{text: "Resource types"}
+                        ontology_toolbar := mod.widgets.SymToolbar{
+                            mod.widgets.SymTitle{text: "Resource types"}
                             ontology_status := Label{
                                 width: Fill height: Fit
                                 margin: Inset{left: 8}
@@ -605,18 +606,18 @@ makepad_widgets::script_mod! {
                         }
                         a: View{
                         width: Fill height: Fill
-                        facet_rail := SolidView{
-                            width: Fill height: Fill
-                            flow: Down spacing: theme.space_1
-                            padding: Inset{left: 14 right: 10 top: 16 bottom: 16}
-                            draw_bg.color: mod.tokens.surface
-                            ScrollYView{
-                            width: Fill height: Fill
-                            flow: Down spacing: 2
-                            padding: Inset{right: 10}
-                            View{width: Fill height: 28 flow: Right align: Align{y: 0.5}
-                                Label{
-                                    width: Fill height: Fit padding: Inset{left: 10 right: 0 top: 0 bottom: 0}
+                            facet_rail := SolidView{
+                                width: Fill height: Fill
+                                flow: Down spacing: 4
+                                padding: Inset{left: 16 right: 16 top: 16 bottom: 16}
+                                draw_bg.color: mod.tokens.surface
+                                ScrollYView{
+                                width: Fill height: Fill
+                                flow: Down spacing: 4
+                                padding: Inset{right: 0}
+                                View{width: Fill height: 28 flow: Right align: Align{y: 0.5}
+                                    Label{
+                                        width: Fill height: Fit padding: Inset{left: 8 right: 0 top: 0 bottom: 0}
                                     text: "Filters"
                                     draw_text.color: mod.tokens.text
                                     draw_text.text_style: theme.font_title_s
@@ -627,42 +628,42 @@ makepad_widgets::script_mod! {
                                 RailHeading{text: "SHOW"}
                             }
                             class_deployed_row := RailRow{
-                                View{width: 3 height: 18 class_deployed_mark := RailMark{}}
-                                class_deployed := FilterChip{text: "Resources"}
+                                View{width: 8 height: 18 class_deployed_mark := RailMark{}}
+                                class_deployed := RailChip{text: "Resources"}
                             }
                             class_excluded_row := RailRow{
-                                View{width: 3 height: 18 class_excluded_mark := RailMark{}}
-                                class_excluded := FilterChip{text: "Metadata"}
+                                View{width: 8 height: 18 class_excluded_mark := RailMark{}}
+                                class_excluded := RailChip{text: "Metadata"}
                             }
                             class_unknown_row := RailRow{
-                                View{width: 3 height: 18 class_unknown_mark := RailMark{}}
-                                class_unknown := FilterChip{text: "Unclassified"}
+                                View{width: 8 height: 18 class_unknown_mark := RailMark{}}
+                                class_unknown := RailChip{text: "Unclassified"}
                             }
                             class_all_row := RailRow{
-                                View{width: 3 height: 18 class_all_mark := RailMark{}}
-                                class_all := FilterChip{text: "All"}
+                                View{width: 8 height: 18 class_all_mark := RailMark{}}
+                                class_all := RailChip{text: "All"}
                             }
                             class_normal_row := RailRow{
-                                View{width: 3 height: 18 class_normal_mark := RailMark{}}
-                                class_normal := FilterChip{text: "Hide awsi-bench-"}
+                                View{width: 8 height: 18 class_normal_mark := RailMark{}}
+                                class_normal := RailChip{text: "Hide awsi-bench-"}
                             }
                             View{width: Fill height: Fit flow: Right align: Align{y: 0.5}
                                 account_heading := RailHeading{width: Fill text: "ACCOUNTS"}
                                 account_browse := RailBrowse{}
                             }
                             account_option_0_row := RailRow{
-                                View{width: 3 height: 18 prod_mark := RailMark{}}
-                                prod_button := FilterChip{text: "prod"}
+                                View{width: 8 height: 18 prod_mark := RailMark{}}
+                                prod_button := RailChip{text: "prod"}
                                 facet_count := RailCount{}
                             }
                             account_option_1_row := RailRow{
-                                View{width: 3 height: 18 staging_mark := RailMark{}}
-                                staging_button := FilterChip{text: "staging"}
+                                View{width: 8 height: 18 staging_mark := RailMark{}}
+                                staging_button := RailChip{text: "staging"}
                                 facet_count := RailCount{}
                             }
                             account_option_2_row := RailRow{
-                                View{width: 3 height: 18 sandbox_mark := RailMark{}}
-                                sandbox_button := FilterChip{text: "sandbox"}
+                                View{width: 8 height: 18 sandbox_mark := RailMark{}}
+                                sandbox_button := RailChip{text: "sandbox"}
                                 facet_count := RailCount{}
                             }
                             View{width: Fill height: Fit flow: Right align: Align{y: 0.5}
@@ -670,43 +671,43 @@ makepad_widgets::script_mod! {
                                 region_browse := RailBrowse{}
                             }
                             region_option_0_row := RailRow{
-                                View{width: 3 height: 18 useast_mark := RailMark{}}
-                                useast_button := FilterChip{text: "us-east-1"}
+                                View{width: 8 height: 18 useast_mark := RailMark{}}
+                                useast_button := RailChip{text: "us-east-1"}
                                 facet_count := RailCount{}
                             }
                             region_option_1_row := RailRow{
-                                View{width: 3 height: 18 euwest_mark := RailMark{}}
-                                euwest_button := FilterChip{text: "eu-west-1"}
+                                View{width: 8 height: 18 euwest_mark := RailMark{}}
+                                euwest_button := RailChip{text: "eu-west-1"}
                                 facet_count := RailCount{}
                             }
                             View{width: Fill height: Fit flow: Right align: Align{y: 0.5}
                                 kind_heading := RailHeading{width: Fill text: "TYPES"}
                                 kind_browse := RailBrowse{}
                             }
-                            kind_option_0_row := RailRow{height: Fit
-                                View{width: 3 height: 18 ec2_mark := RailMark{}}
+                            kind_option_0_row := RailRow{
+                                View{width: 8 height: 18 ec2_mark := RailMark{}}
                                 ec2_button := KindChip{text: "ec2"}
                                 facet_count := RailCount{}
                             }
-                            kind_option_1_row := RailRow{height: Fit
-                                View{width: 3 height: 18 s3_mark := RailMark{}}
+                            kind_option_1_row := RailRow{
+                                View{width: 8 height: 18 s3_mark := RailMark{}}
                                 s3_button := KindChip{text: "s3"}
                                 facet_count := RailCount{}
                             }
-                            kind_option_2_row := RailRow{height: Fit
-                                View{width: 3 height: 18 rds_mark := RailMark{}}
+                            kind_option_2_row := RailRow{
+                                View{width: 8 height: 18 rds_mark := RailMark{}}
                                 rds_button := KindChip{text: "rds"}
                                 facet_count := RailCount{}
                             }
-                            kind_option_3_row := RailRow{height: Fit
-                                View{width: 3 height: 18 lambda_mark := RailMark{}}
+                            kind_option_3_row := RailRow{
+                                View{width: 8 height: 18 lambda_mark := RailMark{}}
                                 lambda_button := KindChip{text: "lambda"}
                                 facet_count := RailCount{}
                             }
                             View{width: Fill height: Fit flow: Right
                                 changed_heading := RailHeading{text: "CHANGED"}
                             }
-                            View{width: Fill height: Fit flow: Right spacing: 4
+                            View{width: Fill height: Fit flow: Right spacing: 4 margin: Inset{left: 8}
                                 TimeSlot{
                                     changed_any := TimeChip{text: "Any"}
                                     changed_any_mark := mod.widgets.RailMark{width: Fill height: 2}
@@ -724,11 +725,11 @@ makepad_widgets::script_mod! {
                                     changed_30d_mark := mod.widgets.RailMark{width: Fill height: 2}
                                 }
                             }
-                            View{width: Fill height: 8}
-                            more_filters := RailBrowse{visible: true margin: Inset{left: 6} text: "More filters"}
+                            more_filters := RailBrowse{visible: true text: "More filters"}
                             more_filters_panel := View{
                             width: Fill height: Fit visible: false
-                            flow: Down spacing: 6
+                            flow: Down spacing: 4
+                            margin: Inset{left: 8}
                             account_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Account ID"}
                             region_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Region"}
                             kind_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Resource type"}
@@ -736,10 +737,8 @@ makepad_widgets::script_mod! {
                             tag_value_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag value"}
                             tag_value_exact := mod.widgets.RailCheck{text: "Match value"}
                             }
-                            View{width: Fill height: 8}
                             }
-                            View{width: Fill height: 8}
-                            saved_views := mod.widgets.InspectorAction{text: "Saved views"}
+                            saved_views := mod.widgets.InspectorAction{text: "Saved views" margin: Inset{left: 8}}
                         }
                         }
                         b: View{

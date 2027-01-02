@@ -30,17 +30,15 @@ makepad_widgets::script_mod! {
         align: Align{x: 0.0 y: 0.5}
     }
 
-    let PaletteCard = RoundedView{
-        width: 560 height: Fit
-        flow: Down spacing: 6
-        padding: Inset{left: 12 right: 12 top: 12 bottom: 10}
+    let PaletteCard = mod.widgets.SymCard{
+        width: 560
         draw_bg +: {
             color: mod.tokens.surface
             border_color: mod.tokens.border_strong
             border_size: 1.0
             border_radius: 12.0
         }
-        palette_heading := Label{width: Fill height: Fit text: "Commands and resources" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
+        palette_heading := mod.widgets.SymTitle{text: "Commands and resources"}
         palette_input := mod.widgets.FilterInput{width: Fill height: 36 empty_text: "Type to search"}
 
         palette_slot_0 := PaletteSlot{

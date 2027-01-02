@@ -5,34 +5,17 @@ makepad_widgets::script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    let Note = Label{
-        width: Fill height: Fit
-        draw_text.color: mod.tokens.text_secondary
-        draw_text.text_style: theme.font_body_s
-    }
-    let TagColumn = ButtonFlatter{
-        width: Fill height: 32 margin: 0 padding: 0
-        align: Align{x: 0.0 y: 0.5}
-        label_align: Align{x: 0.0 y: 0.5}
-        draw_text.color: mod.tokens.text_secondary
-        draw_text.text_style: theme.font_bold
-    }
-    let Cell = Label{
-        width: Fill height: Fit padding: 0
-        draw_text.color: mod.tokens.text
-        draw_text.text_style: theme.font_body_m
-    }
-    let RowLayout = RoundedView{
-        width: Fill height: Fit flow: Right spacing: 18
+    let Note = mod.widgets.SymNote{}
+    let TagColumn = mod.widgets.SymHead{}
+    let Cell = mod.widgets.SymCell{}
+    let RowLayout = mod.widgets.SymRow{
         padding: Inset{left: 20 right: 20 top: 9 bottom: 9}
-        align: Align{y: 0.5}
         draw_bg.color: mod.tokens.surface
         draw_bg.border_radius: theme.radius_s
     }
     let TagLine = RowLayout{
         tag_name := Cell{draw_text.text_style: theme.font_bold}
-        View{
-            width: Fill height: Fit flow: Down
+        mod.widgets.SymColumn{
             tag_value := Cell{draw_text.color: mod.tokens.text_bright}
             tag_blank := RoundedView{
                 width: Fit height: Fit padding: Inset{left: 8 right: 8 top: 4 bottom: 4}
@@ -49,16 +32,13 @@ makepad_widgets::script_mod! {
 
     mod.widgets.TagsPanelBase = #(TagsPanel::register_widget(vm))
     mod.widgets.TagsPanel = set_type_default() do mod.widgets.TagsPanelBase{
-        width: Fill height: Fill flow: Down spacing: 16
-        padding: Inset{left: 24 right: 24 top: 16 bottom: 24}
-        draw_bg.color: mod.tokens.bg
-        mod.widgets.ScreenHeader{
-            mod.widgets.ScreenTitle{text: "Tags"}
+        mod.widgets.SymPage{
+        mod.widgets.SymHeader{
+            mod.widgets.SymTitle{text: "Tags"}
             tags_summary := Note{text: ""}
             tags_show_all := mod.widgets.InspectorAction{visible: false height: 32 text: "Show all resources"}
         }
-        View{
-            width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
+        mod.widgets.SymToolbar{
             find_tag_name := mod.widgets.FilterInput{width: Fill height: 32 empty_text: "Find a tag name"}
             find_tag_value := mod.widgets.FilterInput{width: Fill height: 32 empty_text: "Find a value"}
             tags_blank := mod.widgets.RailCheck{width: Fit text: "No value"}
@@ -66,8 +46,7 @@ makepad_widgets::script_mod! {
         }
         tags_results := Note{padding: 0}
         tags_empty := Note{visible: false align: Align{x: 0.5 y: 0.5} height: 100}
-        tags_table := View{
-            width: Fill height: Fill flow: Down spacing: 10
+        tags_table := mod.widgets.SymSection{
             RowLayout{
                 padding: Inset{left: 20 right: 20 top: 2 bottom: 2}
                 draw_bg.color: mod.tokens.surface_raised
@@ -83,4 +62,5 @@ makepad_widgets::script_mod! {
             }
         }
     }
+}
 }

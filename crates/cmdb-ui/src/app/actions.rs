@@ -589,6 +589,7 @@ impl App {
 impl AppMain for App {
     fn script_mod(vm: &mut ScriptVm) -> ScriptValue {
         crate::makepad_widgets::script_mod(vm);
+        crate::symmetry::script_mod(vm);
         crate::templates::script_mod(vm);
         crate::table::script_mod(vm);
         crate::dag::script_mod(vm);
@@ -937,15 +938,31 @@ pub(super) fn tag_filter(
 
 pub(super) fn highlight_tab(cx: &mut Cx, mut button: ButtonRef) {
     script_apply_eval!(cx, button, {
-        draw_text +: { color: #eef7ff }
-        draw_bg +: {color: #263e61, border_color: #547aac}
+        draw_text +: {color: mod.tokens.text_strong, color_focus: mod.tokens.text_strong}
+        draw_bg +: {
+            color: mod.tokens.surface_selected
+            color_hover: mod.tokens.surface_selected
+            color_focus: mod.tokens.surface_selected
+            border_size: 0.0
+            border_color: mod.tokens.transparent
+            border_color_hover: mod.tokens.transparent
+            border_color_focus: mod.tokens.selection
+        }
     });
 }
 
 pub(super) fn dim_tab(cx: &mut Cx, mut button: ButtonRef) {
     script_apply_eval!(cx, button, {
-        draw_text +: { color: #abbcce }
-        draw_bg +: {color: #182438, border_color: #2b3a52}
+        draw_text +: {color: mod.tokens.text_muted, color_focus: mod.tokens.text_muted}
+        draw_bg +: {
+            color: mod.tokens.transparent
+            color_hover: mod.tokens.surface_hover
+            color_focus: mod.tokens.transparent
+            border_size: 0.0
+            border_color: mod.tokens.transparent
+            border_color_hover: mod.tokens.transparent
+            border_color_focus: mod.tokens.selection
+        }
     });
 }
 
