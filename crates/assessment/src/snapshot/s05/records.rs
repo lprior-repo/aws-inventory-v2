@@ -270,6 +270,14 @@ fn verify_coverage(
         let account = persisted_scope_account(scope.key).ok_or(CodecError::Resolution)?;
         *slot = Some((account, sweep.sweep_id));
     }
+    collect_covered(&authority, &current, entries)
+}
+
+fn collect_covered(
+    authority: &super::super::s06::AuthoritySnapshot<'_>,
+    current: &[Option<(&str, u32)>; MAX_SCOPES],
+    entries: &[EndpointEvidence<'_>],
+) -> Result<CensusMembers, CodecError> {
     let mut covered = CensusMembers::empty();
     let mut live = CensusMembers::empty();
     for row in &authority.retirement_members {
@@ -385,11 +393,7 @@ impl<'a> EndpointEvidenceSet<'a> {
         key: &ResourceKey,
     ) -> super::super::s18::ResourcePresence {
         let endpoint = Endpoint::from_key(key);
-        let Some(index) = self
-            .entries
-            .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
-            .ok()
-        else {
+        let Ok(index) = self.entries.binary_search_by(|entry| entry.endpoint().cmp(&endpoint)) else {
             return super::super::s18::ResourcePresence::NotObserved;
         };
         if self.retired.is_live(index) {
