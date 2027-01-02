@@ -921,3 +921,86 @@ pub async fn execute<Q: Clone, R: PageReader<Q>>(
         cost_spent_micros: state.cost_spent_micros,
     }
 }
+mod tests {
+    use super::*;
+    use std::time::Duration;
+    use tokio_util::sync::CancellationToken;
+
+    struct CountingReader {
+        calls: usize,
+        first_deny: bool,
+    }
+
+    impl PageReader<&'static str> for CountingReader {
+        type Value = &'static str;
+
+        async fn read_page(
+            &mut self,
+            request: PageRequest<'_, &'static str>,
+        ) -> Result<SourcePage<Self::Value>, SourceFailure> {
+            self.calls += 1;
+            if self.first_deny && self.calls == 1 {
+                return Err(SourceFailure::Denied);
+            }
+            let queries = request
+                .needs
+                .iter()
+                .enumerate()
+                .map(|(query_index, _)| PageQuery {
+                    query_index,
+                    status: PageQueryStatus::Complete,
+                    values: vec!["value"],
+                })
+                .collect();
+            Ok(SourcePage {
+                queries,
+                next_token: None,
+                response_bytes: 8,
+                provenance: SourceProvenance {
+                    source_id: String::from("test"),
+                    evidence_id: String::from("test-1"),
+                    observed_at_ms: Some(1),
+                    scope_id: String::from("test:1"),
+                },
+            })
+        }
+    }
+
+    fn two_batch_request() -> EnrichmentRequest<&'static str> {
+        let needs = vec![ReadNeed::new(
+            "metric-a",
+            vec![RuleNeed::new(String::from("rule-a"))],
+        )];
+        EnrichmentRequest::new(
+            vec![
+                ReadBatch::new(needs.clone(), 1),
+                ReadBatch::new(needs, 1),
+            ],
+            ReadConsent::Granted,
+            ReadBudget::new(Duration::from_secs(5), 10, 10, 64),
+        )
+    }
+
+    #[tokio::test]
+    async fn first_batch_stop_prevents_second_batch_dispatch() {
+        let mut reader = CountingReader {
+            calls: 0,
+            first_deny: true,
+        };
+        let report = execute(
+            &mut reader,
+            two_batch_request(),
+            &CancellationToken::new(),
+        )
+        .await;
+        assert_eq!(reader.calls, 1);
+        assert_eq!(report.calls_made, 1);
+        assert_eq!(report.stop, Some(StopReason::SourceDenied));
+        assert_eq!(report.batches.len(), 2);
+        assert_eq!(
+            report.batches[1].completion,
+            BatchCompletion::Unavailable(UnavailableReason::Denied)
+        );
+        assert!(report.batches[1].pages.is_empty());
+    }
+}
