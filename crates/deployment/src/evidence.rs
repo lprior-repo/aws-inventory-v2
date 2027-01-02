@@ -11,7 +11,6 @@ const ROLE: &str = "AWS::IAM::Role";
 const ALIAS: &str = "AWS::KMS::Alias";
 const FUNCTION: &str = "AWS::Lambda::Function";
 const VERSION: &str = "AWS::Lambda::Version";
-const FUNCTION_ALIAS: &str = "AWS::Lambda::Alias";
 
 const AWS_ROLE_PATHS: &[&str] = &["/aws-service-role/", "/aws-reserved/"];
 
