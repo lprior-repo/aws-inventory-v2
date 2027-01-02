@@ -440,16 +440,17 @@ fn given_same_operation_stages_when_context_reopens_then_stage_lookup_never_uses
                 .is_none()
         );
     }
-    assert!(matches!(
-        reopened.value(&DiscoveryValueQuery {
-            service: "proton",
-            operation: "ListTemplateVersions",
-            branch: None,
-            source: ContextSource::SelectedItem,
-            path: &path,
-        })?,
-        Some(ValueRef::Text("minor"))
-    ));
+    assert!(
+        reopened
+            .value(&DiscoveryValueQuery {
+                service: "proton",
+                operation: "ListTemplateVersions",
+                branch: None,
+                source: ContextSource::SelectedItem,
+                path: &path,
+            })?
+            .is_none()
+    );
     assert_ne!(
         DiscoveryContext::empty()
             .push(frame("majors", "same", "same", "same")?)?
@@ -503,5 +504,45 @@ fn given_bounded_stage_names_when_frames_encode_then_exact_sizes_hold_and_invali
             Err(ContextError::Invalid)
         ));
     }
+    Ok(())
+}
+
+#[test]
+fn branch_none_query_matches_only_unbranched_frames() -> TestResult {
+    let frame = DiscoveryFrame::project(
+        &DiscoveryFrameIdentity {
+            service: ServiceId::parse("proton")?,
+            operation: OperationId::parse("ListTemplateVersions")?,
+            ordinal: 0,
+            branch: Some("majors"),
+        },
+        &projection()?,
+        &record("major", "SECRET")?,
+        &record("major-response", "SECRET")?,
+        &record("major-request", "SECRET")?,
+    )?;
+    let context = DiscoveryContext::empty().push(frame)?;
+    let path = [FieldId::new(1)?];
+    assert!(
+        context
+            .value(&DiscoveryValueQuery {
+                service: "proton",
+                operation: "ListTemplateVersions",
+                branch: None,
+                source: ContextSource::SelectedItem,
+                path: &path,
+            })?
+            .is_none()
+    );
+    assert!(matches!(
+        context.value(&DiscoveryValueQuery {
+            service: "proton",
+            operation: "ListTemplateVersions",
+            branch: Some("majors"),
+            source: ContextSource::SelectedItem,
+            path: &path,
+        })?,
+        Some(ValueRef::Text("major"))
+    ));
     Ok(())
 }
