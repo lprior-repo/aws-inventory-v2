@@ -59,16 +59,12 @@ fn links(
 }
 
 #[test]
-fn both_listing_paths_link_versions_without_reversing_the_edge() -> TestResult {
+fn published_versions_link_to_their_function_without_reversing_the_edge() -> TestResult {
     let compiled = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
-    let latest = format!("{FUNCTION}:$LATEST");
     let published = format!("{FUNCTION}:7");
-    let rows = [row(&compiled, &latest)?, row(&compiled, &published)?];
-    let keys = [
-        key("AWS::Lambda::Version", &latest)?,
-        key("AWS::Lambda::Version", &published)?,
-    ];
+    let rows = [row(&compiled, &published)?];
+    let keys = [key("AWS::Lambda::Version", &published)?];
     for operation in ["ListFunctions", "ListVersionsByFunction"] {
         let references = links(&catalog, operation, &rows, &keys)?;
         assert_eq!(references.len(), keys.len());
@@ -367,7 +363,7 @@ async fn assert_bulk_edges(
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn bulk_registration_assembles_unqualified_parent_and_qualified_versions_across_pages()
+async fn bulk_registration_omits_latest_and_stores_published_versions_across_pages()
 -> TestResult {
     let compiled = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
@@ -380,7 +376,7 @@ async fn bulk_registration_assembles_unqualified_parent_and_qualified_versions_a
     let home = RegionId::parse("us-east-1")?;
     let sweep = SweepId::new("lambda-bulk-pages".to_owned())?;
     register_bulk_root(&store, plan, &account, &home, &sweep).await?;
-    let first_versions = [format!("{FUNCTION}:$LATEST"), format!("{FUNCTION}:7")];
+    let first_versions: [String; 0] = [];
     apply_bulk_page(
         &store,
         &catalog,
@@ -388,15 +384,12 @@ async fn bulk_registration_assembles_unqualified_parent_and_qualified_versions_a
         &compiled,
         &sweep,
         1000,
-        &[
-            "arn:aws:lambda:us-east-1:123456789012:function:example:$LATEST",
-            "arn:aws:lambda:us-east-1:123456789012:function:example:7",
-        ],
+        &["arn:aws:lambda:us-east-1:123456789012:function:example:$LATEST"],
         Some("page-two"),
         &first_versions,
     )
     .await?;
-    let second_versions = [format!("{FUNCTION}:$LATEST"), format!("{FUNCTION}:8")];
+    let second_versions = [format!("{FUNCTION}:7"), format!("{FUNCTION}:8")];
     apply_bulk_page(
         &store,
         &catalog,
@@ -406,6 +399,7 @@ async fn bulk_registration_assembles_unqualified_parent_and_qualified_versions_a
         1002,
         &[
             "arn:aws:lambda:us-east-1:123456789012:function:example:$LATEST",
+            "arn:aws:lambda:us-east-1:123456789012:function:example:7",
             "arn:aws:lambda:us-east-1:123456789012:function:example:8",
         ],
         None,
@@ -417,6 +411,43 @@ async fn bulk_registration_assembles_unqualified_parent_and_qualified_versions_a
     database.finish().await?;
     Ok(())
 }
+
+#[test]
+fn latest_function_arn_reference_targets_the_unqualified_function() -> TestResult {
+    let compiled = crate::consumer_fixture::compile(
+        "lambda",
+        "2015-03-31",
+        &["ListFunctionEventInvokeConfigs"],
+    )?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let latest = format!("{FUNCTION}:$LATEST");
+    let config = key("AWS::ApiOnly::LambdaFunctionEventInvokeConfig", "config")?;
+    let references = links(
+        &catalog,
+        "ListFunctionEventInvokeConfigs",
+        &[row(&compiled, &latest)?],
+        &[config],
+    )?;
+    let [reference] = references.as_slice() else {
+        return Err("expected one function ARN reference".into());
+    };
+    assert_eq!(reference.target.kind().as_str(), "AWS::Lambda::Function");
+    assert_eq!(reference.target.value().as_str(), FUNCTION);
+    for qualified in [format!("{FUNCTION}:7"), format!("{FUNCTION}:live")] {
+        let references = links(
+            &catalog,
+            "ListFunctionEventInvokeConfigs",
+            &[row(&compiled, &qualified)?],
+            &[config],
+        )?;
+        let [reference] = references.as_slice() else {
+            return Err("expected one qualified function reference".into());
+        };
+        assert_eq!(reference.target.value().as_str(), qualified);
+    }
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn bulk_version_resolves_to_its_unqualified_parent_in_postgres() -> TestResult {
