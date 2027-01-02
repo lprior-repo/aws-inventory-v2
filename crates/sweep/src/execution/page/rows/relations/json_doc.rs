@@ -56,7 +56,8 @@ fn states(root: &serde_json::Value) -> Result<Vec<(String, Kind, Box<[inventory_
 }
 
 fn walk_states(node: &serde_json::Value, depth: usize, out: &mut Vec<(String, Kind, Box<[inventory_core::record::FieldId]>, Relation, RelationScope)>) -> Result<(), SweepError> {
-    if depth > MAX_DEPTH || out.len() >= MAX_REFS { return Ok(()) }
+    if depth > MAX_DEPTH { return Err(SweepError::Operation("json_doc States depth exceeds bound")) }
+    if out.len() >= MAX_REFS { return Err(SweepError::Operation("json_doc States reference count exceeds bound")) }
     if let Some(states) = node.get("States").and_then(|v| v.as_object()) {
         for state in states.values() {
             walk_states(state, depth + 1, out)?;
@@ -108,4 +109,81 @@ fn resource_kind(resource: &str, node: &serde_json::Value) -> Result<Option<(Str
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn one_state(resource: &str) -> serde_json::Value {
+        json!({"StartAt": "Task1", "States": {"Task1": {"Type": "Task", "Resource": resource, "Next": "End"}}})
+    }
+
+    #[test]
+    fn task_state_lambda_arn_is_extracted() {
+        let root = one_state("arn:aws:lambda:us-east-1:123456789012:function:fn:1");
+        let out = states(&root).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].0, "arn:aws:lambda:us-east-1:123456789012:function:fn:1");
+        assert_eq!(out[0].1.as_str(), "AWS::Lambda::Function");
+    }
+
+    #[test]
+    fn parallel_branches_are_walked() {
+        let root = json!({"StartAt": "P", "States": {"P": {"Type": "Parallel", "Branches": [
+            {"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:lambda:us-east-1:123456789012:function:a", "End": true}}},
+            {"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:lambda:us-east-1:123456789012:function:b", "End": true}}}
+        ]}}});
+        let out = states(&root).unwrap();
+        assert_eq!(out.len(), 2);
+    }
+
+    #[test]
+    fn map_item_processor_is_walked() {
+        let root = json!({"StartAt": "M", "States": {"M": {"Type": "Map", "ItemProcessor": {"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:lambda:us-east-1:123456789012:function:m", "End": true}}}}}});
+        let out = states(&root).unwrap();
+        assert_eq!(out.len(), 1);
+    }
+
+    #[test]
+    fn lambda_invoke_with_function_name_parameter_is_extracted() {
+        let root = json!({"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:states:::lambda:invoke", "Parameters": {"FunctionName": "myFn"}, "End": true}}});
+        let out = states(&root).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].0, "myFn");
+    }
+
+    #[test]
+    fn jsonpath_function_name_gives_no_link() {
+        let root = json!({"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:states:::lambda:invoke", "Parameters": {"FunctionName.$": "$.fn"}, "End": true}}});
+        let out = states(&root).unwrap();
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn service_integration_arn_without_resource_is_not_a_link() {
+        let root = one_state("arn:aws:states:::s3:getObject");
+        let out = states(&root).unwrap();
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn depth_limit_is_typed_refusal_not_panic() {
+        let mut root = json!({"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:lambda:us-east-1:123456789012:function:fn", "End": true}}});
+        for _ in 0..40 {
+            root = json!({"StartAt": "M", "States": {"M": {"Type": "Map", "ItemProcessor": root}}});
+        }
+        assert!(matches!(states(&root), Err(SweepError::Operation("json_doc States depth exceeds bound"))));
+    }
+
+    #[test]
+    fn size_limit_is_typed_refusal_not_panic() {
+        let mut states_map = serde_json::Map::new();
+        for i in 0..300 {
+            states_map.insert(format!("T{i}"), json!({"Type": "Task", "Resource": format!("arn:aws:lambda:us-east-1:123456789012:function:f{i}"), "End": true}));
+        }
+        let root = json!({"StartAt": "T0", "States": states_map});
+        assert!(matches!(states(&root), Err(SweepError::Operation("json_doc States reference count exceeds bound"))));
+    }
 }
