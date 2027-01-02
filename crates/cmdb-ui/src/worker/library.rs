@@ -17,10 +17,6 @@ use inventory_core::inventory::Kind;
 use inventory_read::native::{NativeReadOptions, NativeReader};
 use tokio_util::sync::CancellationToken;
 
-const NO_CATALOG: &str = "Questions need the AWS service catalog, and this database has none.";
-const UNREADABLE_CATALOG: &str =
-    "Questions need the AWS service catalog, and this database's copy can't be read.";
-
 pub(super) async fn library_pass(
     state: &WorkerState,
     subject: Subject,
@@ -63,9 +59,9 @@ async fn run(
         .reviewed_catalog()
         .await
         .map_err(|_| LibraryError::new(subject, question, Reason::DbUnavailable))?
-        .ok_or_else(|| LibraryError::new(subject, question, Reason::CatalogMismatch))?;
+        .ok_or_else(|| LibraryError::new(subject, question, Reason::NoCatalog))?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)
-        .map_err(|_| LibraryError::new(subject, question, Reason::CatalogMismatch))?;
+        .map_err(|_| LibraryError::new(subject, question, Reason::UnreadableCatalog))?;
     let registration = subject_registration(&catalog, subject)
         .map_err(|_| LibraryError::new(subject, question, Reason::UnsupportedSchema))?;
     let kind = Kind::parse(registration.subject.catalog_kind())

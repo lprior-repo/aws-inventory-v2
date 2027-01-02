@@ -21,6 +21,8 @@ pub enum Reason {
     Unavailable,
     Cancelled,
     InvalidStoredData,
+    NoCatalog,
+    UnreadableCatalog,
 }
 
 impl Reason {
@@ -46,6 +48,8 @@ impl Reason {
             Self::Unavailable => "unavailable",
             Self::Cancelled => "cancelled",
             Self::InvalidStoredData => "invalid_stored_data",
+            Self::NoCatalog => "no_catalog",
+            Self::UnreadableCatalog => "unreadable_catalog",
         }
     }
 }

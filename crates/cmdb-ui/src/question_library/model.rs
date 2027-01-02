@@ -198,8 +198,22 @@ pub(crate) fn from_library_error(
     }
 }
 
+pub(crate) const NO_CATALOG: &str = "Questions need the AWS service catalog, and this database has none.";
+pub(crate) const UNREADABLE_CATALOG: &str =
+    "Questions need the AWS service catalog, and this database's copy can't be read.";
+
 pub(crate) fn from_reason(subject: Subject, question: Question, reason: Reason) -> Entry {
     match reason {
+        Reason::NoCatalog => Entry {
+            state: State::NotAssessed,
+            missing: NO_CATALOG.to_owned(),
+            ..unrun(subject, question)
+        },
+        Reason::UnreadableCatalog => Entry {
+            state: State::NotAssessed,
+            missing: UNREADABLE_CATALOG.to_owned(),
+            ..unrun(subject, question)
+        },
         Reason::CoverageIncomplete | Reason::NotSwept => Entry {
             state: State::NotAssessed,
             missing: format!("coverage incomplete ({})", reason.as_str()),
