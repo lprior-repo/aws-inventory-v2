@@ -244,6 +244,7 @@ mod tests {
         let ui = cx.with_vm(|vm| {
             vm.capture_errors();
             makepad_widgets::script_mod(vm);
+            crate::symmetry::script_mod(vm);
             crate::templates::script_mod(vm);
             crate::table::script_mod(vm);
             crate::dag::script_mod(vm);

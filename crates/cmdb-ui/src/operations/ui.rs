@@ -387,14 +387,10 @@ makepad_widgets::script_mod! {
 
     mod.widgets.OperationsPanelBase = #(OperationsPanel::register_widget(vm))
     mod.widgets.OperationsPanel = set_type_default() do mod.widgets.OperationsPanelBase{
-        width: Fill height: Fill
-        flow: Down spacing: 16
-        padding: Inset{left: 24 right: 24 top: 16 bottom: 0}
-        draw_bg.color: mod.tokens.bg
-        View{
-            width: Fill height: Fit flow: Down spacing: 4
-            mod.widgets.ScreenHeader{
-                collection_title := mod.widgets.ScreenTitle{text: "Collection status"}
+        mod.widgets.SymPage{
+        mod.widgets.SymSection{
+            mod.widgets.SymHeader{
+                collection_title := mod.widgets.SymTitle{text: "Collection status"}
                 ops_summary_status := CheckNote{width: Fit}
                 Filler{}
                 refresh_busy := Label{
@@ -514,4 +510,5 @@ makepad_widgets::script_mod! {
         }
         ops_details := TechnicalResults{visible: false}
     }
+}
 }

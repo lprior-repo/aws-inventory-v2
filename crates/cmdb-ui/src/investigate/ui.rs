@@ -104,21 +104,9 @@ makepad_widgets::script_mod! {
 
     mod.widgets.InvestigationPanelBase = #(InvestigationPanel::register_widget(vm))
     mod.widgets.InvestigationPanel = set_type_default() do mod.widgets.InvestigationPanelBase{
-        width: Fill height: Fill
-        flow: Down spacing: 10
-        padding: Inset{left: 16 right: 16 top: 12 bottom: 0}
-        draw_bg.color: mod.tokens.bg
-        RoundedView{
-            width: Fill height: Fit
-            flow: Down spacing: 12
-            padding: Inset{left: 18 right: 18 top: 14 bottom: 14}
-            draw_bg.color: mod.tokens.surface
-            draw_bg.border_color: mod.tokens.surface_hover
-            draw_bg.border_radius: theme.radius_s
-            View{
-                width: Fill height: Fit
-                flow: Right spacing: 16
-                align: Align{y: 0.0}
+        mod.widgets.SymPage{
+        mod.widgets.SymCard{
+            mod.widgets.SymHeader{
                 View{
                     width: Fill height: Fit
                     flow: Down spacing: 5
@@ -128,11 +116,9 @@ makepad_widgets::script_mod! {
                         draw_text.color: mod.tokens.text_link
                         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
                     }
-                    record_title := Label{
+                    record_title := mod.widgets.SymTitle{
                         width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis
                         text: "Select a resource"
-                        draw_text.color: mod.tokens.text
-                        draw_text.text_style: theme.font_title_m
                     }
                     baseline_delta := Label{
                         width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis
@@ -451,4 +437,5 @@ makepad_widgets::script_mod! {
             }
         }
     }
+}
 }

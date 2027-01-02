@@ -76,39 +76,23 @@ makepad_widgets::script_mod! {
         draw_text.color: mod.tokens.text_subtle
         draw_text.text_style: theme.font_body_s
     }
-    let OverviewColumn = View{
-        width: Fill height: Fit
-        flow: Down spacing: 5
+    let OverviewColumn = mod.widgets.SymColumn{
         align: Align{x: 0.5 y: 0.0}
     }
 
-    let OverviewCardValue = Label{
-        width: Fill height: Fit max_lines: 1
-        text: "—"
-        draw_text.color: mod.tokens.text
-        draw_text.text_style: theme.font_bold{font_size: 17}
-    }
-    let DeploymentFigure = View{
-        width: Fill height: Fit flow: Down spacing: 3
-    }
-    let DeploymentLabel = Label{
-        width: Fill height: Fit
-        draw_text.color: mod.tokens.text_secondary
-        draw_text.text_style: theme.font_body_s
-    }
+    let OverviewCardValue = mod.widgets.SymFigureValue{}
+    let DeploymentFigure = mod.widgets.SymColumn{}
+    let DeploymentLabel = mod.widgets.SymNote{}
     let DeploymentValue = OverviewCardValue{
         draw_text.text_style: theme.font_bold{font_size: 23}
     }
-    let OverviewList = mod.widgets.Card{height: 400}
+    let OverviewList = mod.widgets.SymCard{height: 400}
 
     mod.widgets.OverviewPanelBase = #(OverviewPanel::register_widget(vm))
     mod.widgets.OverviewPanel = set_type_default() do mod.widgets.OverviewPanelBase{
-        width: Fill height: Fill
-        flow: Down spacing: 16
-        padding: Inset{left: 24 right: 24 top: 16 bottom: 0}
-        draw_bg.color: mod.tokens.bg
-        mod.widgets.ScreenHeader{
-            mod.widgets.ScreenTitle{text: "Overview"}
+        mod.widgets.SymPage{
+        mod.widgets.SymHeader{
+            mod.widgets.SymTitle{text: "Overview"}
             Filler{}
             overview_name_toggle := mod.widgets.InspectorAction{visible: false height: 32 text: "Show name breakdown"}
         }
@@ -620,4 +604,5 @@ makepad_widgets::script_mod! {
             }
         }
     }
+}
 }

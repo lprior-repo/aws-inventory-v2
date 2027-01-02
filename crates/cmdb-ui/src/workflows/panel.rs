@@ -70,12 +70,10 @@ makepad_widgets::script_mod! {
     }
     mod.widgets.WorkflowPanelBase = #(WorkflowPanel::register_widget(vm))
     mod.widgets.WorkflowPanel = set_type_default() do mod.widgets.WorkflowPanelBase{
-        width: Fill height: Fill flow: Down spacing: 12
-        padding: Inset{left: 28 right: 28 top: 20 bottom: 18}
-        draw_bg +: {color: mod.tokens.bg}
-        View{width: Fill height: Fit flow: Down spacing: 4
-            View{width: Fill height: Fit flow: Right spacing: 14 align: Align{y: 0.5}
-                Label{text: "Saved investigations" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_title_m}
+        mod.widgets.SymPage{
+        mod.widgets.SymSection{
+            mod.widgets.SymHeader{
+                mod.widgets.SymTitle{text: "Saved investigations"}
                 status := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "Saved on this device only." draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
             }
             Label{text: "Keep useful filters and compare bookmarked resource observations." draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_m}
@@ -134,6 +132,7 @@ makepad_widgets::script_mod! {
             }
         }
     }
+}
 }
 
 #[derive(Script, ScriptHook, Widget)]

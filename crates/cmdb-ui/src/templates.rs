@@ -7,7 +7,7 @@ makepad_widgets::script_mod! {
     mod.tokens = {
         bg: #071522
         surface: #0b1d2b
-        surface_raised: #x122e3d
+        surface_raised: #122e3d
         surface_hover: #244150
         surface_selected: #245d69
         surface_muted: #56717d
@@ -82,47 +82,17 @@ makepad_widgets::script_mod! {
         draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
 
-    mod.widgets.ScreenHeader = View{
-        width: Fill height: 36
-        flow: Right spacing: 12
-        align: Align{y: 0.5}
-    }
+    mod.widgets.ScreenHeader = mod.widgets.SymHeader
 
-    mod.widgets.ScreenTitle = Label{
-        width: Fit height: Fit padding: 0
-        draw_text.color: mod.tokens.text
-        draw_text.text_style: theme.font_title_m
-    }
+    mod.widgets.ScreenTitle = mod.widgets.SymTitle
 
-    mod.widgets.Figure = RoundedView{
-        width: Fill height: 84
-        flow: Down spacing: 8
-        align: Align{x: 0.0 y: 0.5}
-        padding: Inset{left: 20 right: 20 top: 0 bottom: 0}
-        draw_bg.color: mod.tokens.surface
-        draw_bg.border_radius: 10.0
-    }
+    mod.widgets.Figure = mod.widgets.SymFigure
 
-    mod.widgets.FigureValue = Label{
-        width: Fill height: Fit padding: 0 max_lines: 1
-        text: "—"
-        draw_text.color: mod.tokens.text
-        draw_text.text_style: theme.font_bold{font_size: 19}
-    }
+    mod.widgets.FigureValue = mod.widgets.SymFigureValue
 
-    mod.widgets.Card = RoundedView{
-        width: Fill height: Fit
-        flow: Down spacing: 6
-        padding: Inset{left: 20 right: 20 top: 18 bottom: 18}
-        draw_bg.color: mod.tokens.surface
-        draw_bg.border_radius: 10.0
-    }
+    mod.widgets.Card = mod.widgets.SymCard
 
-    mod.widgets.ColumnHead = Label{
-        height: Fit
-        draw_text.color: mod.tokens.text_muted
-        draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
-    }
+    mod.widgets.ColumnHead = mod.widgets.SymLabel
 
     mod.widgets.ColumnSort = InventoryButton{
         height: Fit
@@ -185,19 +155,11 @@ makepad_widgets::script_mod! {
     mod.widgets.IconUnlink = mod.widgets.AppIcon{
         draw_icon +: {svg: crate_resource("self:resources/icons/unlink.svg")}
     }
-    mod.widgets.FieldKey = Label{
-        height: Fit padding: 0
-        draw_text.color: mod.tokens.text_muted
-        draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
-    }
+    mod.widgets.FieldKey = mod.widgets.SymFieldKey
 
-    mod.widgets.FieldValue = Label{
-        width: Fill height: Fit padding: 0
-        max_lines: 1
-        text_overflow: Ellipsis
-        draw_text.color: theme.color_text
-        draw_text.text_style: theme.font_code
-    }
+    mod.widgets.FieldValue = mod.widgets.SymFieldValue
+
+    mod.widgets.FieldText = mod.widgets.SymFieldText
 
     mod.widgets.DetailLink = InventoryButton{
         width: Fill height: 22
@@ -351,6 +313,27 @@ makepad_widgets::script_mod! {
         }
     }
 
+    mod.widgets.WorkspaceTab = mod.widgets.ViewTab{
+        height: 30 margin: 0 spacing: 0
+        align: Align{x: 0.5 y: 0.5}
+        padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
+        draw_bg +: {
+            color: mod.tokens.transparent
+            color_hover: mod.tokens.surface_hover
+            color_down: mod.tokens.surface_selected
+            color_focus: mod.tokens.transparent
+            border_size: 0.0
+            border_color: mod.tokens.transparent
+            border_color_hover: mod.tokens.transparent
+            border_color_focus: mod.tokens.selection
+            border_radius: 7
+        }
+        draw_text +: {
+            color: mod.tokens.text_muted
+            color_focus: mod.tokens.text_muted
+        }
+    }
+
     mod.widgets.RefreshTab = mod.widgets.ViewTab{
         icon_walk: Walk{width: 12.0 height: 12.0 margin: Inset{right: 5}}
         draw_icon +: {
@@ -398,14 +381,14 @@ makepad_widgets::script_mod! {
             mod.widgets.FieldKey{text: "ID"}
             detail_id := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
-        DetailField{
-            mod.widgets.FieldKey{text: "FIRST SEEN"}
-            detail_first_seen := mod.widgets.FieldValue{text: "" max_lines: 2}
-        }
-        DetailField{
-            mod.widgets.FieldKey{text: "LAST CHANGED"}
-            detail_last_changed := mod.widgets.FieldValue{text: "" max_lines: 3}
-        }
+            DetailField{
+                mod.widgets.FieldKey{text: "FIRST SEEN"}
+                detail_first_seen := mod.widgets.FieldText{text: "" max_lines: 2}
+            }
+            DetailField{
+                mod.widgets.FieldKey{text: "LAST CHANGED"}
+                detail_last_changed := mod.widgets.FieldText{text: "" max_lines: 3}
+            }
         detail_technical_toggle := DetailAction{text: "Technical details"}
         detail_technical := View{
             width: Fill height: Fit visible: false
