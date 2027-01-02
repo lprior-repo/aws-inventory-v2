@@ -176,7 +176,8 @@ impl ReportConsumer {
                 inner_source,
             ));
             source_links.push((resource, inner_source));
-            let price = priced_micros(publication)?.filter(|(_, currency)| currency == b"USD");
+            let price = priced_micros(publication, interval_hours(request))?
+                .filter(|(_, currency)| currency == b"USD");
             all_priced &= price.is_some();
             amounts.push(price.map(|(amount, _)| micros(i128::from(amount), Style::Compact)));
             currencies.push(price.map_or(*b"USD", |(_, currency)| currency));
@@ -401,7 +402,7 @@ fn build_finding(
             ReasonCode::None,
             AmountBasis::Uncertain { usd_micros: 0 },
         ),
-        Decision::Match => match priced_micros(publication)? {
+        Decision::Match => match priced_micros(publication, interval_hours(request))? {
             Some((usd_micros, currency)) if currency == *b"USD" => (
                 CoverageClass::Fresh,
                 ReasonCode::None,
@@ -446,22 +447,47 @@ fn finding_period(request: &Request) -> u64 {
         .map_or(0, |interval| u64::try_from(interval.end_ms).unwrap_or(0))
 }
 
-fn priced_micros(publication: &Publication) -> Result<Option<(u64, [u8; 3])>, ReportError> {
+fn interval_hours(request: &Request) -> Option<i128> {
+    let interval = request.observation.interval?;
+    let duration = i128::from(interval.end_ms) - i128::from(interval.start_ms);
+    if duration <= 0 || duration % 3_600_000 != 0 {
+        return None;
+    }
+    Some(duration / 3_600_000)
+}
+
+fn monthly_micros(minor: i128, hours: i128) -> Result<Option<u64>, ReportError> {
+    let numerator = minor.checked_mul(HOURS_PER_MONTH).ok_or(ReportError::InvalidPrice)?;
+    let Some(remainder) = numerator.checked_rem(hours) else {
+        return Err(ReportError::InvalidPrice);
+    };
+    if remainder != 0 {
+        return Err(ReportError::InvalidPrice);
+    }
+    let monthly_minor = numerator.checked_div(hours).ok_or(ReportError::InvalidPrice)?;
+    let micros = u64::try_from(monthly_minor / SCALED_TO_MICROS).map_err(|_| ReportError::InvalidPrice)?;
+    if micros == 0 && monthly_minor > 0 {
+        return Ok(None);
+    }
+    Ok(Some(micros))
+}
+
+fn priced_micros(
+    publication: &Publication,
+    interval_hours: Option<i128>,
+) -> Result<Option<(u64, [u8; 3])>, ReportError> {
     let Savings::Priced(amount) = publication.savings else {
         return Ok(None);
     };
     if amount.unit() != Unit::Hours || amount.minor() < 0 {
         return Err(ReportError::InvalidPrice);
     }
-    let monthly_minor = amount
-        .minor()
-        .checked_mul(HOURS_PER_MONTH)
-        .ok_or(ReportError::InvalidPrice)?;
-    let micros = u64::try_from(monthly_minor / SCALED_TO_MICROS)
-        .map_err(|_| ReportError::InvalidPrice)?;
-    if micros == 0 && monthly_minor > 0 {
+    let Some(hours) = interval_hours.filter(|hours| *hours > 0) else {
         return Ok(None);
-    }
+    };
+    let Some(micros) = monthly_micros(amount.minor(), hours)? else {
+        return Ok(None);
+    };
     Ok(Some((micros, amount.currency())))
 }
 
@@ -598,6 +624,19 @@ mod tests {
             validate_priced(Some("1.5"), "EUR"),
             Err(ReportError::NonUsdCurrency)
         ));
+    }
+
+    #[test]
+    fn monthly_micros_24h_and_720h_same_rate_give_same_monthly() {
+        let rate_5_usd_per_hour = 5 * 10_000_000_000;
+        assert_eq!(monthly_micros(rate_5_usd_per_hour * 24, 24).unwrap(), Some(3_650_000_000));
+        assert_eq!(monthly_micros(rate_5_usd_per_hour * 720, 720).unwrap(), Some(3_650_000_000));
+    }
+
+    #[test]
+    fn monthly_micros_two_attachments_double() {
+        let rate_5_usd_per_hour = 5 * 10_000_000_000;
+        assert_eq!(monthly_micros(rate_5_usd_per_hour * 1440, 720).unwrap(), Some(7_300_000_000));
     }
 
     #[test]
