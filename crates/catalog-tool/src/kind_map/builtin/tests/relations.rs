@@ -499,7 +499,7 @@ fn serverless_relations_preserve_exact_join_paths_and_scope() -> TestResult {
         ("AWS::Lambda::EventSourceMapping", "FunctionArn", "AWS::Lambda::Function", Some("FunctionArn"), "USES_FUNCTION", "arn_region"),
         ("AWS::Lambda::EventSourceMapping", "EventSourceArn", "AWS::SQS::Queue", None, "USES_QUEUE", "arn_region"),
         ("AWS::Lambda::Function", "DeadLetterConfig.TargetArn", "AWS::SQS::Queue", None, "USES_DLQ", "arn_region"),
-        ("AWS::Lambda::Function", "KmsKeyArn", "AWS::KMS::Key", Some("KeyArn"), "ENCRYPTED_BY", "arn_region"),
+        ("AWS::Lambda::Function", "KMSKeyArn", "AWS::KMS::Key", Some("KeyArn"), "ENCRYPTED_BY", "arn_region"),
         ("AWS::SNS::Subscription", "TopicArn", "AWS::SNS::Topic", Some("TopicArn"), "USES_TOPIC", "account_region"),
         ("AWS::SNS::Subscription", "Endpoint", "AWS::SQS::Queue", None, "USES_QUEUE", "arn_region"),
         ("AWS::SNS::Subscription", "Endpoint", "AWS::Lambda::Function", Some("FunctionArn"), "USES_FUNCTION", "arn_region"),
