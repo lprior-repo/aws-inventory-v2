@@ -41,13 +41,24 @@ pub(super) fn bulk_version_field(
         .transpose()
 }
 
+pub(super) struct VersionEvidence<'a> {
+    pub catalog: &'a inventory_core::catalog::runtime::RuntimeCatalog<'a>,
+    pub selectors: &'a [String],
+    pub bulk: bool,
+    pub resume: bool,
+    pub custom_endpoint: bool,
+    pub page_limited: bool,
+}
+
 pub(super) fn uses_version_evidence(
-    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
-    selectors: &[String],
-    bulk: bool,
-    resume: bool,
-    custom_endpoint: bool,
-    page_limited: bool,
+    VersionEvidence {
+        catalog,
+        selectors,
+        bulk,
+        resume,
+        custom_endpoint,
+        page_limited,
+    }: VersionEvidence<'_>,
 ) -> bool {
     bulk && !resume
         && !custom_endpoint

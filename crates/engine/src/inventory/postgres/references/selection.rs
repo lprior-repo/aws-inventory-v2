@@ -129,13 +129,13 @@ fn target(
     let (account, region) = target_scope(scope)?;
     let kind = Kind::parse(row.try_get("target_kind")?)?;
     let kinds = decode(row.try_get("target_kinds")?, &kind)?;
-    decode_target(
+    decode_target(crate::inventory::reference_candidates::TypedTarget {
         account,
         region,
         kind,
-        path,
-        ResourceId::parse(row.try_get("target_value")?)?,
-    )?
+        bytes: path,
+        value: ResourceId::parse(row.try_get("target_value")?)?,
+    })?
     .with_candidate_kinds(kinds)
     .map_err(StoreError::from)
 }

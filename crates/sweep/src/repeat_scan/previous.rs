@@ -135,10 +135,20 @@ impl ParentIdentity {
         if self.kind != expected_kind || event.kind != expected_kind {
             return ParentMatch::Unchanged;
         }
-        let Some(self_canonical) = canonical_parent(&self.kind, &self.id, Some(&self.account), Some(&self.region)) else {
+        let Some(self_canonical) = canonical_parent(CanonicalParentSource {
+            kind: &self.kind,
+            id: &self.id,
+            account: Some(&self.account),
+            region: Some(&self.region),
+        }) else {
             return ParentMatch::Unresolvable;
         };
-        let Some(event_canonical) = canonical_parent(&event.kind, &event.id, None, None) else {
+        let Some(event_canonical) = canonical_parent(CanonicalParentSource {
+            kind: &event.kind,
+            id: &event.id,
+            account: None,
+            region: None,
+        }) else {
             return ParentMatch::Unresolvable;
         };
         if self_canonical.name == event_canonical.name
@@ -241,11 +251,15 @@ pub struct CanonicalParent {
 }
 
 #[must_use]
+pub struct CanonicalParentSource<'a> {
+    pub kind: &'a str,
+    pub id: &'a str,
+    pub account: Option<&'a str>,
+    pub region: Option<&'a str>,
+}
+
 pub fn canonical_parent(
-    kind: &str,
-    id: &str,
-    account: Option<&str>,
-    region: Option<&str>,
+    CanonicalParentSource { kind, id, account, region }: CanonicalParentSource<'_>,
 ) -> Option<CanonicalParent> {
     let mut parts = id.splitn(6, ':');
     let mut account = account.map(str::to_owned);

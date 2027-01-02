@@ -390,7 +390,7 @@ impl Call<'_, '_> {
         }
         self.metrics.first_aws_request();
 
-        let response = inventory_wire::invoke_at(
+        let response = inventory_wire::invoke(
             self.services,
             context,
             inventory_wire::OperationTarget {

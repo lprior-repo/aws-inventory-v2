@@ -82,20 +82,20 @@ fn given_global_source_without_execution_home_when_home_region_is_claimed_then_n
         components: Box::new([]),
         json_doc: None,
     };
-    assert!(!owner_matches(
-        &rule,
-        &source,
-        &source.account,
-        &Region::parse("us-east-1")?,
-        "target"
-    ));
-    assert!(!owner_matches(
-        &rule,
-        &source,
-        &source.account,
-        &Region::parse("us-west-2")?,
-        "target"
-    ));
+    assert!(!owner_matches(OwnerMatch {
+        rule: &rule,
+        from: &source,
+        account: &source.account,
+        region: &Region::parse("us-east-1")?,
+        value: "target",
+    }));
+    assert!(!owner_matches(OwnerMatch {
+        rule: &rule,
+        from: &source,
+        account: &source.account,
+        region: &Region::parse("us-west-2")?,
+        value: "target",
+    }));
     Ok(())
 }
 
@@ -123,41 +123,41 @@ fn given_global_source_when_arn_region_rule_names_regional_arn_then_only_same_ac
     };
     let key = "arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555";
     let us_east = Region::parse("us-east-1")?;
-    assert!(owner_matches(
-        &rule,
-        &source,
-        &source.account,
-        &us_east,
-        key
-    ));
-    assert!(!owner_matches(
-        &rule,
-        &source,
-        &source.account,
-        &Region::Global,
-        key
-    ));
-    assert!(!owner_matches(
-        &rule,
-        &source,
-        &AccountId::parse("210987654321")?,
-        &us_east,
-        key
-    ));
-    assert!(!owner_matches(
-        &rule,
-        &source,
-        &source.account,
-        &Region::parse("us-west-2")?,
-        key
-    ));
-    assert!(!owner_matches(
-        &rule,
-        &source,
-        &source.account,
-        &us_east,
-        "11111111-2222-3333-4444-555555555555"
-    ));
+    assert!(owner_matches(OwnerMatch {
+        rule: &rule,
+        from: &source,
+        account: &source.account,
+        region: &us_east,
+        value: key,
+    }));
+    assert!(!owner_matches(OwnerMatch {
+        rule: &rule,
+        from: &source,
+        account: &source.account,
+        region: &Region::Global,
+        value: key,
+    }));
+    assert!(!owner_matches(OwnerMatch {
+        rule: &rule,
+        from: &source,
+        account: &AccountId::parse("210987654321")?,
+        region: &us_east,
+        value: key,
+    }));
+    assert!(!owner_matches(OwnerMatch {
+        rule: &rule,
+        from: &source,
+        account: &source.account,
+        region: &Region::parse("us-west-2")?,
+        value: key,
+    }));
+    assert!(!owner_matches(OwnerMatch {
+        rule: &rule,
+        from: &source,
+        account: &source.account,
+        region: &us_east,
+        value: "11111111-2222-3333-4444-555555555555",
+    }));
     Ok(())
 }
 
