@@ -141,6 +141,55 @@ fn classified_backup_observation_is_hygiene_only_and_emits_no_savings_amount() {
 
 #[test]
 fn redundant_copy_uses_separate_rule_identity_and_hygiene_effect() {
+#[test]
+fn current_savings_requires_usd_and_monthly() {
+    let key = key();
+    let intake = BackupIntake::new();
+    let mut builder = ViewBuilder::new();
+    let result = intake
+        .record_classified(
+            &mut builder,
+            ClassifiedRecord {
+                check: CheckId::ExpiredRecoveryPoint,
+                evidence: evidence(),
+                policy: BackupPolicy::aws_default(),
+                resource: &key,
+                evidence_source: b"backup:DescribeRecoveryPoint",
+                evidence_reference: EvidenceReference::from_bytes([6; 32]),
+                period: 1,
+                observed_at_ms: 1_000,
+                section_id: "wbackup02.current",
+            },
+        )
+        .must("record classified backup observation");
+    assert_eq!(result.intake_outcome(), BackupIntakeOutcome::Published);
+    let identity = BackupFindingIdentity {
+        rule_id: BACKUP_RULE_ID,
+        rule_version: BACKUP_RULE_VERSION,
+        resource: &key,
+        period: 1,
+    };
+    assert_eq!(
+        current_savings_recommendation(&builder, &identity, "wbackup02.current", "EUR", BillingPeriod::Monthly),
+        Err(BackupProjectionError::UnsupportedCurrency)
+    );
+    assert_eq!(
+        current_savings_recommendation(&builder, &identity, "wbackup02.current", "USD", BillingPeriod::Annual),
+        Err(BackupProjectionError::UnsupportedBillingPeriod)
+    );
+    assert_eq!(
+        current_savings_recommendation(&builder, &identity, "wbackup02.current", "usd", BillingPeriod::Monthly),
+        Err(BackupProjectionError::UnsupportedCurrency)
+    );
+    assert_eq!(
+        current_savings_recommendation(&builder, &identity, "wbackup02.current", "EUR", BillingPeriod::Annual),
+        Err(BackupProjectionError::UnsupportedCurrency)
+    );
+    assert!(current_savings_recommendation(&builder, &identity, "wbackup02.current", "USD", BillingPeriod::Monthly).is_ok());
+}
+
+#[test]
+fn redundant_copy_uses_separate_rule_identity_and_hygiene_effect() {
     let key = key();
     let intake = BackupIntake::new();
     let mut builder = ViewBuilder::new();

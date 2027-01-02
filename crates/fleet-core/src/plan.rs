@@ -358,13 +358,13 @@ mod tests {
     fn fingerprint_ignores_service_region_and_target_order() -> TestResult {
         let mut first = spec(vec![target("222222222222"), target("111111111111")]);
         first.services = vec!["ec2".to_owned(), "s3:ListBuckets".to_owned()];
-        for target in first.targets.iter_mut() {
+        for target in &mut first.targets {
             target.regions = Some(vec!["us-east-1".to_owned(), "eu-west-1".to_owned()]);
         }
         let mut second = first.clone();
         second.services.reverse();
         second.targets.reverse();
-        for target in second.targets.iter_mut() {
+        for target in &mut second.targets {
             if let Some(regions) = &mut target.regions {
                 regions.reverse();
             }

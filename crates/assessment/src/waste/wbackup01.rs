@@ -4,7 +4,7 @@ use vstd::prelude::*;
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{AmountBasis, EvidenceReference};
 #[cfg(not(inventory_verus))]
-use crate::report::csv::savings::BillingPeriod;
+use crate::report::csv::savings::{BillingPeriod, SavingsAmount};
 
 #[path = "wbackup01/flux_core.rs"]
 mod flux_core;
@@ -1845,6 +1845,16 @@ fn savings_recommendation<'a>(
     currency: &'a str,
     period: BillingPeriod,
 ) -> Result<crate::report::csv::savings::SavingsRecommendationInput<'a>, ProjectionRejection> {
+    if let Some(amount_text) = amount {
+        SavingsAmount::new(amount_text).map_err(|_| ProjectionRejection::InvalidTerms)?;
+    }
+    if currency != "USD" {
+        return Err(ProjectionRejection::InvalidTerms);
+    }
+    if period != BillingPeriod::Monthly {
+        return Err(ProjectionRejection::InvalidTerms);
+    }
+    check_pricing_join(finding_view, result, amount)?;
     let recommendation = crate::report::csv::savings::SavingsRecommendationInput::new(
         *finding_view,
         amount,
@@ -1852,7 +1862,6 @@ fn savings_recommendation<'a>(
         period,
     )
     .map_err(|_| ProjectionRejection::InvalidTerms)?;
-    check_pricing_join(finding_view, result, amount)?;
     Ok(recommendation)
 }
 

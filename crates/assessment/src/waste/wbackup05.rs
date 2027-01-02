@@ -1502,6 +1502,12 @@ pub(super) fn priced_recommendation_for_amount<'a>(
     if rate.currency != currency {
         return Err(RecommendationError::PricingCurrencyMismatch);
     }
+    if currency != "USD" {
+        return Err(RecommendationError::SavingsInput(SavingsInputError::InvalidCurrency));
+    }
+    if period != BillingPeriod::Monthly {
+        return Err(RecommendationError::SavingsInput(SavingsInputError::InvalidAmount));
+    }
     let amount_text = minor_units_as_decimal(amount, rate.fractional_digits).ok_or(
         RecommendationError::SavingsInput(SavingsInputError::InvalidAmount),
     )?;

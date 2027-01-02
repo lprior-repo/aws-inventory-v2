@@ -595,6 +595,10 @@ pub enum BackupProjectionError {
     SectionNotCurrent,
     #[error("current section carries no finding for the bound identity")]
     IdentityNotBound,
+    #[error("savings recommendation currency is not USD")]
+    UnsupportedCurrency,
+    #[error("savings recommendation billing period is not Monthly")]
+    UnsupportedBillingPeriod,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -641,8 +645,14 @@ pub fn current_savings_recommendation<'a>(
         .iter()
         .find(|view| identity.matches(view.finding()))
         .ok_or(BackupProjectionError::IdentityNotBound)?;
+    if currency != "USD" {
+        return Err(BackupProjectionError::UnsupportedCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(BackupProjectionError::UnsupportedBillingPeriod);
+    }
     SavingsRecommendationInput::new(finding, None, currency, billing_period)
-        .map_err(|_| BackupProjectionError::IdentityNotBound)
+        .map_err(|_| BackupProjectionError::UnsupportedCurrency)
 }
 
 pub fn resource_key(

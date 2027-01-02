@@ -2304,6 +2304,30 @@ fn invalid_currency_leaves_no_partial_amount() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dyn Error>> {
+#[test]
+fn priced_recommendation_requires_usd_and_monthly() -> Result<(), Box<dyn Error>> {
+    let key = key_with_id("22")?;
+    let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
+    let view = view_for(&finding, &key)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let mut amount_out = String::from("stale");
+    let result = priced_recommendation(
+        CheckId::OrphanedClusterSnapshot,
+        priced_orphan(),
+        THRESHOLD,
+        LOOKBACK,
+        finding_view,
+        "USD",
+        BillingPeriod::Annual,
+        &mut amount_out,
+    );
+    assert!(matches!(result, Err(RecommendationError::SavingsInput(_))));
+    assert!(amount_out.is_empty());
+    Ok(())
+}
+
+#[test]
+fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dyn Error>> {
     let key = key_with_id("22")?;
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
     let view = view_for(&finding, &key)?;
