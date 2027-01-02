@@ -4,6 +4,7 @@ use std::num::NonZeroU64;
 mod assess;
 mod ebs;
 mod empty_eks;
+mod databases;
 mod network;
 mod policies;
 mod snapshots;
@@ -67,6 +68,7 @@ pub struct Context<'a> {
     ebs: Option<ebs::Inventory<'a>>,
     empty_eks: Option<empty_eks::Inventory<'a>>,
     network: Option<network::Inventory<'a>>,
+    databases: Option<databases::Inventory<'a>>,
     scope_complete: ScopeComplete<'a>,
 }
 
@@ -88,6 +90,9 @@ impl<'a> Context<'a> {
                 scope_complete(resource, "eks", operation)
             }),
             network: network::Inventory::build(catalog, records, |resource, service, operation| {
+                scope_complete(resource, service, operation)
+            }),
+            databases: databases::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),
             observed_at_ms,
@@ -472,7 +477,7 @@ mod tests {
             (
                 "rds.stopped_retained_capacity",
                 "AWS::RDS::DBInstance, AWS::RDS::DBCluster",
-                "DB lifecycle state and allocated storage; continuous stopped-state history and retention protection",
+                "DBInstanceIdentifier, DBInstanceStatus and AllocatedStorage",
             ),
             (
                 "rds.overprovisioned_proxy_capacity",
@@ -482,7 +487,7 @@ mod tests {
             (
                 "rds.idle_aurora_cluster",
                 "AWS::RDS::DBCluster",
-                "Aurora cluster and member identities; complete 30-day cluster queries/connections and standby-role evidence, with cluster/member cost deduplication",
+                "DBClusterIdentifier, Status, AllocatedStorage and DBInstance DBClusterIdentifier",
             ),
             (
                 "rds.extended_support_premium",
@@ -832,7 +837,7 @@ mod tests {
             (
                 "other.idle_elasticache_cluster",
                 "AWS::ElastiCache::CacheCluster",
-                "cluster configuration; complete 30-day command history, cluster-hours and standby role",
+                "CacheClusterId, CacheClusterStatus and NumCacheNodes",
             ),
             (
                 "other.idle_opensearch_domain",
@@ -996,8 +1001,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 9);
-        assert_eq!(unavailable_count, 151);
+        assert_eq!(snapshot_count, 12);
+        assert_eq!(unavailable_count, 148);
         assert_eq!(
             CHECKS
                 .iter()
