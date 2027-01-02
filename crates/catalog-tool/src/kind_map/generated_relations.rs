@@ -68,7 +68,7 @@ impl KindMap {
             )) {
                 return Err(row_error(index, "duplicate generated relation"));
             }
-            if self.relations.len() + added.len() >= super::MAX_ROWS {
+            if self.relations.len().saturating_add(added.len()) >= super::MAX_ROWS {
                 return Err(KindMapError::TooManyRows);
             }
             added.push(row);

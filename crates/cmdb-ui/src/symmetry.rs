@@ -22,6 +22,7 @@ pub enum Space {
 }
 
 impl Space {
+    #[must_use]
     pub fn value(self) -> f64 {
         match self {
             Self::Xs => 4.0,
@@ -47,6 +48,7 @@ pub enum TypeScale {
 }
 
 impl TypeScale {
+    #[must_use]
     pub fn size(self) -> f64 {
         match self {
             Self::Display => 26.0,
@@ -63,50 +65,62 @@ impl TypeScale {
 pub struct SymLayout;
 
 impl SymLayout {
+    #[must_use]
     pub fn page_padding() -> f64 {
         PAGE_PADDING
     }
 
+    #[must_use]
     pub fn section_gap() -> f64 {
         SECTION_GAP
     }
 
+    #[must_use]
     pub fn header_height() -> f64 {
         HEADER_HEIGHT
     }
 
+    #[must_use]
     pub fn row_height() -> f64 {
         ROW_HEIGHT
     }
 
+    #[must_use]
     pub fn card_padding() -> f64 {
         CARD_PADDING
     }
 
+    #[must_use]
     pub fn card_gap() -> f64 {
         CARD_GAP
     }
 
+    #[must_use]
     pub fn figure_height() -> f64 {
         FIGURE_HEIGHT
     }
 
+    #[must_use]
     pub fn figure_value_size() -> f64 {
         FIGURE_VALUE_SIZE
     }
 
+    #[must_use]
     pub fn on_grid(value: f64) -> bool {
         (value / BASE).fract() == 0.0
     }
 
+    #[must_use]
     pub fn page_inset() -> (f64, f64) {
         (PAGE_PADDING, PAGE_PADDING)
     }
 
+    #[must_use]
     pub fn symmetric(left: f64, right: f64) -> bool {
         left == right
     }
 
+    #[must_use]
     pub fn stack_gap() -> f64 {
         SECTION_GAP
     }

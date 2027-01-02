@@ -257,6 +257,7 @@ pub fn lambda_alias_parent<'a>(
     .then_some(function_arn)
 }
 
+#[must_use]
 pub fn lambda_function_arn<'a>(arn: &'a str, account: &str, region: &str) -> Option<&'a str> {
     let mut parts = arn.split(':');
     let valid_name = |value: &str| {
@@ -279,6 +280,7 @@ pub fn lambda_function_arn<'a>(arn: &'a str, account: &str, region: &str) -> Opt
     (parts.next().is_none() && function.len() <= 64 && valid_name(function)).then_some(arn)
 }
 
+#[must_use]
 pub fn lambda_function_of<'a>(id: &'a str, account: &str, region: &str) -> Option<&'a str> {
     let (function_arn, qualifier) = id.rsplit_once(':')?;
     if qualifier.is_empty() {
