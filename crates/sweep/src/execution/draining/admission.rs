@@ -81,6 +81,20 @@ struct PageActions<'a, StageFn, CommitFn, RenewFn> {
     renew: &'a mut RenewFn,
 }
 
+struct SettleContext<'a, 'b, StageFn, CommitFn, RenewFn, KeepFn> {
+    id: u64,
+    state: PageState,
+    may_keep: &'a KeepFn,
+    actions: &'a mut PageActions<'b, StageFn, CommitFn, RenewFn>,
+}
+
+struct PageAdvance<'a, 'b, StageFn, CommitFn, RenewFn> {
+    id: u64,
+    state: PageState,
+    next: NextPage,
+    actions: &'a mut PageActions<'b, StageFn, CommitFn, RenewFn>,
+}
+
 #[derive(Default)]
 struct Ledger {
     next: u64,
@@ -164,18 +178,21 @@ impl Owned {
                 stage,
                 permit,
             };
-            self.settle_pages(id, state, &may_keep, &mut actions).await
+            self.settle_pages(SettleContext {
+                id,
+                state,
+                may_keep: &may_keep,
+                actions: &mut actions,
+            })
+            .await
         };
         result?;
         Ok(total)
     }
 
-    async fn settle_pages<StageFn, StageFut, CommitFn, CommitFut, RenewFn, RenewFut>(
+    async fn settle_pages<StageFn, StageFut, CommitFn, CommitFut, RenewFn, RenewFut, KeepFn>(
         &self,
-        id: u64,
-        mut state: PageState,
-        may_keep: &impl Fn() -> bool,
-        actions: &mut PageActions<'_, StageFn, CommitFn, RenewFn>,
+        mut context: SettleContext<'_, '_, StageFn, CommitFn, RenewFn, KeepFn>,
     ) -> Result<(), SweepError>
     where
         StageFn: FnMut(WorkLease, bool) -> StageFut,
@@ -184,23 +201,34 @@ impl Owned {
         CommitFut: Future<Output = Result<crate::execution::page::Paged, SweepError>>,
         RenewFn: FnMut(WorkLease) -> RenewFut,
         RenewFut: Future<Output = Result<(), SweepError>>,
+        KeepFn: Fn() -> bool,
     {
+        let mut state = context.state;
         let start = 1;
         for fetched in start..=MAX_PAGES_PER_CLAIM {
             let Some(provisional) = state.stage.provisional_next(&state.lease) else {
-                let paged = (actions.commit_page)(state.stage, state.lease.clone()).await?;
-                self.collect(id, actions.total, &paged)?;
+                let paged = (context.actions.commit_page)(state.stage, state.lease.clone()).await?;
+                self.collect(context.id, context.actions.total, &paged)?;
                 return Ok(());
             };
-            let next_keep = fetched < MAX_PAGES_PER_CLAIM.saturating_sub(1) && may_keep();
+            let next_keep = fetched < MAX_PAGES_PER_CLAIM.saturating_sub(1) && (context.may_keep)();
             let successor = NextPage {
                 lease: provisional,
                 keep: next_keep,
-                permit: actions
+                permit: context
+                    .actions
                     .page_slots
                     .and_then(PagePermitPools::try_acquire_successor),
             };
-            let Some(next) = self.advance_page(id, state, successor, actions).await? else {
+            let Some(next) = self
+                .advance_page(PageAdvance {
+                    id: context.id,
+                    state,
+                    next: successor,
+                    actions: &mut *context.actions,
+                })
+                .await?
+            else {
                 return Ok(());
             };
             state = next;
@@ -210,10 +238,7 @@ impl Owned {
 
     async fn advance_page<StageFn, StageFut, CommitFn, CommitFut, RenewFn, RenewFut>(
         &self,
-        id: u64,
-        state: PageState,
-        next: NextPage,
-        actions: &mut PageActions<'_, StageFn, CommitFn, RenewFn>,
+        advance: PageAdvance<'_, '_, StageFn, CommitFn, RenewFn>,
     ) -> Result<Option<PageState>, SweepError>
     where
         StageFn: FnMut(WorkLease, bool) -> StageFut,
@@ -223,18 +248,20 @@ impl Owned {
         RenewFn: FnMut(WorkLease) -> RenewFut,
         RenewFut: Future<Output = Result<(), SweepError>>,
     {
-        if actions.page_slots.is_some() && next.permit.is_none() {
-            return self.advance_sequential(id, state, next.keep, actions).await;
+        if advance.actions.page_slots.is_some() && advance.next.permit.is_none() {
+            return self.advance_sequential(advance).await;
         }
-        self.advance_parallel(id, state, next, actions).await
+        self.advance_parallel(advance).await
     }
 
     async fn advance_sequential<StageFn, StageFut, CommitFn, CommitFut, RenewFn, RenewFut>(
         &self,
-        id: u64,
-        state: PageState,
-        next_keep: bool,
-        actions: &mut PageActions<'_, StageFn, CommitFn, RenewFn>,
+        PageAdvance {
+            id,
+            state,
+            next,
+            actions,
+        }: PageAdvance<'_, '_, StageFn, CommitFn, RenewFn>,
     ) -> Result<Option<PageState>, SweepError>
     where
         StageFn: FnMut(WorkLease, bool) -> StageFut,
@@ -250,7 +277,7 @@ impl Owned {
             return Ok(None);
         };
         let stage = stage_with_heartbeat(
-            (actions.stage_page)(lease.clone(), next_keep),
+            (actions.stage_page)(lease.clone(), next.keep),
             &lease,
             actions.heartbeat,
             actions.renew,
@@ -265,10 +292,12 @@ impl Owned {
 
     async fn advance_parallel<StageFn, StageFut, CommitFn, CommitFut, RenewFn, RenewFut>(
         &self,
-        id: u64,
-        state: PageState,
-        next: NextPage,
-        actions: &mut PageActions<'_, StageFn, CommitFn, RenewFn>,
+        PageAdvance {
+            id,
+            state,
+            next,
+            actions,
+        }: PageAdvance<'_, '_, StageFn, CommitFn, RenewFn>,
     ) -> Result<Option<PageState>, SweepError>
     where
         StageFn: FnMut(WorkLease, bool) -> StageFut,

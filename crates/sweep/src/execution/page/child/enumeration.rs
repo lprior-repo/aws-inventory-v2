@@ -36,7 +36,13 @@ pub(super) fn expected_scope_for_row(
             .map(|item_branch| item_branch.discriminator.as_str()),
     )?;
     if !matches!(
-        fields(&bindings, child, &binding_row, row.branch, &request_region)?,
+        fields(&FieldInputs {
+            bindings: &bindings,
+            child,
+            row: &binding_row,
+            branch: row.branch,
+            request_region: &request_region,
+        })?,
         FieldResolution::Ready(_)
     ) {
         return Ok(None);
@@ -68,7 +74,13 @@ pub(super) fn child_for_row(
         row.branch
             .map(|item_branch| item_branch.discriminator.as_str()),
     )?;
-    let resolution = fields(&bindings, child, &binding_row, row.branch, &request_region)?;
+    let resolution = fields(&FieldInputs {
+        bindings: &bindings,
+        child,
+        row: &binding_row,
+        branch: row.branch,
+        request_region: &request_region,
+    })?;
     let fields = match resolution {
         FieldResolution::Absent => return Ok(None),
         FieldResolution::Empty => {
@@ -102,16 +114,18 @@ pub(crate) enum FieldResolution {
     Empty,
 }
 
-pub(crate) fn fields(
-    context: &BindingContext<'_, '_>,
-    child: &CallablePlan<'_>,
-    row: &BindingRow<'_>,
-    branch: Option<&ExecutionBranch>,
-    request_region: &RegionId,
-) -> Result<FieldResolution, SweepError> {
+pub(crate) struct FieldInputs<'a, 'catalog> {
+    pub bindings: &'a BindingContext<'a, 'catalog>,
+    pub child: &'a CallablePlan<'catalog>,
+    pub row: &'a BindingRow<'a>,
+    pub branch: Option<&'a ExecutionBranch>,
+    pub request_region: &'a RegionId,
+}
+
+pub(crate) fn fields(inputs: &FieldInputs<'_, '_>) -> Result<FieldResolution, SweepError> {
     let mut fields = Vec::new();
-    for binding in child.effective_bindings(branch) {
-        let (_, value) = binding::resolve(context, request_region, row, &binding.source)?;
+    for binding in inputs.child.effective_bindings(inputs.branch) {
+        let (_, value) = binding::resolve(inputs.bindings, inputs.request_region, inputs.row, &binding.source)?;
         match value {
             None => return Ok(FieldResolution::Absent),
             Some(Value::Text(text)) if text.is_empty() => return Ok(FieldResolution::Empty),
