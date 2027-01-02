@@ -89,3 +89,39 @@ space.
 The model does not establish liveness of the real scheduler: `AllRequestsDone`,
 `WaitersAdmitted` and `ThrottleChainProgress` are stated as theorems under the
 fairness assumption but are not checked by any configuration.
+
+## What a server Retry-After hint does today: clamp and cap, never reject
+
+The limiter never rejects a server Retry-After hint. Every hint is turned into a
+bucket-wide cooldown, capped at `MAX_RETRY_AFTER_MS` = 300,000 ms (300 s)
+(`crates/engine/src/limiter.rs:17`). The only place a hint is applied is
+`PacingState::apply_hint` (`crates/engine/src/limiter/pacing.rs:25`), called from
+`Bucket::feedback` (`crates/engine/src/limiter/bucket.rs:136`), which always
+returns `Ok(())` for hints (`crates/engine/src/limiter/bucket.rs:154`).
+
+- A `RetryAfter::Delay(d)` hint becomes a cooldown of `min(d, 300 s)`
+  (`crates/engine/src/limiter/pacing.rs:27`): a short delay is used as-is, a
+  delay over 300 s is cut down to exactly 300 s, and there is no lower bound.
+- A `RetryAfter::Excessive` hint becomes a cooldown of exactly 300 s
+  (`crates/engine/src/limiter/pacing.rs:28`).
+- A `RetryAfter::Invalid` hint does nothing at all: `apply_hint` returns early
+  and leaves the existing cooldown untouched
+  (`crates/engine/src/limiter/pacing.rs:29`).
+- If `now + delay` overflows, the hint is also silently dropped
+  (`crates/engine/src/limiter/pacing.rs:31`).
+- Otherwise the cooldown deadline is set to the later of the old deadline and
+  the new one (`crates/engine/src/limiter/pacing.rs:34`), so a hint can only
+  lengthen a cooldown, never shorten it.
+
+What the user sees:
+
+- The next admission waits until the cooldown deadline passes
+  (`crates/engine/src/limiter/admission.rs:130`, `crates/engine/src/limiter/bucket.rs:108`).
+- The attempt that produced the hint is not woken up or cancelled; it retries
+  through the normal backoff loop (`crates/engine/src/limiter/retry.rs:246`).
+- The only visible trace is the `server_delays` counter, incremented once per
+  accepted hint (`crates/engine/src/limiter/retry.rs:240`).
+
+So an invalid or excessive hint from the server silently turns into a
+five-minute bucket cooldown, and a bad hint from one caller stalls every
+caller sharing the bucket.
