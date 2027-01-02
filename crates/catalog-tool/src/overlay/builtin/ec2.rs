@@ -437,13 +437,16 @@ fn required_next_token() -> Result<Paginator, NameError> {
 }
 
 fn regional_list(items: &str, key: &str) -> Result<OperationOverlay, NameError> {
-    lowering::operation(
-        OverlayClass::Enumerate,
-        Scope::Region,
-        items,
-        lowering::keys(&[key])?,
-        required_next_token()?,
-    )
+    Ok(OperationOverlay {
+        page_size: Some(1000),
+        ..lowering::operation(
+            OverlayClass::Enumerate,
+            Scope::Region,
+            items,
+            lowering::keys(&[key])?,
+            required_next_token()?,
+        )?
+    })
 }
 
 fn tagged_list(items: &str, key: &str) -> Result<OperationOverlay, NameError> {

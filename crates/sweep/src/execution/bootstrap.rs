@@ -89,16 +89,23 @@ pub(super) async fn standalone_discovery(
     )
 }
 
+static REGION_CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Vec<Region>>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 async fn regions_for_plan(
     context: &BootstrapContext<'_, '_, impl CredentialSource>,
     plan: &CallablePlan<'_>,
     account: Option<&AccountId>,
 ) -> Result<Vec<Region>, SweepError> {
     let requested = context.config.requested_region()?;
+    let key = account.map(|a| a.as_str().to_owned()).unwrap_or_else(|| "bootstrap".to_owned());
+    if let Ok(mut guard) = REGION_CACHE.lock() {
+        if let Some(regions) = guard.get(&key) { return narrow_regions(regions.clone(), requested.clone()); }
+    }
     let (regions_path, region_name_path) = region_paths(plan)?;
     let response = execute(context, plan, account).await?;
     let rows = record::item_records(&response.record, &ItemPlan::Path(regions_path.into()))?;
-    narrow_regions(parse_regions(&rows, region_name_path)?, requested)
+    let regions = narrow_regions(parse_regions(&rows, region_name_path)?, requested)?;
+    if let Ok(mut guard) = REGION_CACHE.lock() { guard.insert(key, regions.clone()); }
+    Ok(regions)
 }
 
 fn region_paths<'a>(
