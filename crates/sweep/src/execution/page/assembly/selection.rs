@@ -61,6 +61,9 @@ pub(super) fn select<'a>(
         if page.bulk_lambda {
             return crate::execution::lambda::function_row(page.plan, present_row);
         }
+        if page.plan.kind().as_str() == "AWS::Lambda::Version" {
+            return crate::execution::lambda::version_row(page.plan.identity(), present_row);
+        }
         Ok(Some(present_row))
     })
 }

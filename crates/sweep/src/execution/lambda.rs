@@ -114,28 +114,58 @@ pub(super) fn is_bulk(plan: &CallablePlan<'_>, request: &Record) -> Result<bool,
     Ok(all)
 }
 
-pub(super) fn function_row<'a>(
-    plan: &CallablePlan<'_>,
-    row: RecordView<'a>,
-) -> Result<Option<RecordView<'a>>, SweepError> {
-    let IdentityPlan::Arn(path) = plan.identity() else {
+fn split_version_arn(arn: &str) -> Result<(&str, &str), SweepError> {
+    crate::record::trusted_arn::validate_arn(arn, None)?;
+    let (base, qualifier) = arn.rsplit_once(':').ok_or(SweepError::Operation(
+        "Lambda version listing returned an unqualified function ARN",
+    ))?;
+    let mut parts = base.splitn(6, ':');
+    let resource = match (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) {
+        (Some("arn"), Some(_), Some("lambda"), Some(_), Some(_), Some(resource)) => resource,
+        _ => {
+            return Err(SweepError::Operation(
+                "Lambda version listing returned a non-function ARN",
+            ));
+        }
+    };
+    resource
+        .strip_prefix("function:")
+        .filter(|name| !name.is_empty() && !name.contains(':'))
+        .ok_or(SweepError::Operation(
+            "Lambda version listing returned a malformed function ARN",
+        ))?;
+    Ok((base, qualifier))
+}
+
+fn arn_field(identity: &IdentityPlan, row: &dyn RecordRead) -> Result<FieldId, SweepError> {
+    let IdentityPlan::Arn(path) = identity else {
         return Err(CATALOG_ERROR);
     };
     let [field] = path.as_ref() else {
         return Err(CATALOG_ERROR);
     };
-    let Some(ValueRef::Text(arn)) = row.root().get_field(*field)? else {
+    match row.root().get_field(*field)? {
+        Some(ValueRef::Text(_)) => Ok(*field),
+        _ => Err(SweepError::Operation("Lambda version has no function ARN")),
+    }
+}
+
+pub(super) fn function_row<'a>(
+    plan: &CallablePlan<'_>,
+    row: RecordView<'a>,
+) -> Result<Option<RecordView<'a>>, SweepError> {
+    let field = arn_field(plan.identity(), &row)?;
+    let Some(ValueRef::Text(arn)) = row.root().get_field(field)? else {
         return Err(SweepError::Operation("Lambda version has no function ARN"));
     };
-    let (base, qualifier) = arn
-        .rsplit_once(':')
-        .filter(|(base, _)| {
-            base.split_once(":function:")
-                .is_some_and(|(_, name)| !name.is_empty() && !name.contains(':'))
-        })
-        .ok_or(SweepError::Operation(
-            "Lambda bulk listing returned an unqualified ARN",
-        ))?;
+    let (base, qualifier) = split_version_arn(arn)?;
     if qualifier != "$LATEST" {
         return if qualifier == "$LATEST.PUBLISHED"
             || (!qualifier.is_empty() && qualifier.bytes().all(|byte| byte.is_ascii_digit()))
@@ -145,5 +175,34 @@ pub(super) fn function_row<'a>(
             Err(SweepError::Operation("unexpected Lambda version qualifier"))
         };
     }
-    Ok(Some(row.root().replace_text_field(*field, base)?.into()))
+    Ok(Some(row.root().replace_text_field(field, base)?.into()))
+}
+
+pub(super) fn version_row<'a>(
+    identity: &IdentityPlan,
+    row: RecordView<'a>,
+) -> Result<Option<RecordView<'a>>, SweepError> {
+    let field = arn_field(identity, &row)?;
+    let Some(ValueRef::Text(arn)) = row.root().get_field(field)? else {
+        return Err(SweepError::Operation("Lambda version has no function ARN"));
+    };
+    let (_, qualifier) = split_version_arn(arn)?;
+    match qualifier {
+        "$LATEST" | "$LATEST.PUBLISHED" => Ok(None),
+        value if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) => {
+            Ok(Some(row))
+        }
+        _ => Err(SweepError::Operation("unexpected Lambda version qualifier")),
+    }
+}
+
+pub(super) fn published_function(arn: &str) -> Option<&str> {
+    let (base, qualifier) = split_version_arn(arn).ok()?;
+    (!qualifier.is_empty() && qualifier.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(base)
+}
+
+pub(super) fn latest_function_base(arn: &str) -> Option<&str> {
+    let (base, qualifier) = split_version_arn(arn).ok()?;
+    matches!(qualifier, "$LATEST" | "$LATEST.PUBLISHED").then_some(base)
 }
