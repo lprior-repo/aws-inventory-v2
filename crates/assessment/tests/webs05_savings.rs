@@ -840,6 +840,70 @@ fn assessment_cannot_publish_against_another_volume_finding() -> Result<(), Box<
 }
 
 #[test]
+fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged() -> Result<(), Box<dyn Error>> {
+    let key = volume_key()?;
+    let outcome = classify(STOPPED, valid_stopped_evidence(31)?)?;
+    let finding = finding_for(b"cur://webs05-usd-monthly", MONTHLY_MICROS_U64)?;
+    let view = view_for(
+        &finding,
+        &key,
+        b"cur://webs05-usd-monthly",
+        SectionStatus::Complete,
+    )?;
+    let view_finding = view.findings().next().ok_or("no finding")?;
+    let assessment = relation_assessment(view_finding, outcome)?;
+    let safe = safe_report(&view)?;
+    let csv = savings::project_assessment_csv(
+        &assessment,
+        &view,
+        &safe,
+        projection_context("USD", BillingPeriod::Monthly),
+    )?;
+    ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_CSV_ROW}"));
+    ensure!(matches!(
+        savings::project_assessment_csv(
+            &assessment,
+            &view,
+            &safe,
+            projection_context("EUR", BillingPeriod::Monthly),
+        ),
+        Err(savings::AssessmentProjectionError::Projection(ProjectionError::CurrencyMismatch)),
+    ));
+    ensure!(matches!(
+        savings::project_assessment_csv(
+            &assessment,
+            &view,
+            &safe,
+            projection_context("USD", BillingPeriod::Annual),
+        ),
+        Err(savings::AssessmentProjectionError::Projection(ProjectionError::BillingPeriodMismatch)),
+    ));
+    let mut unpriced_evidence = valid_stopped_evidence(40)?;
+    unpriced_evidence.monthly_rate = None;
+    let unpriced_outcome = classify(STOPPED, unpriced_evidence)?;
+    let unpriced_finding = finding_for(b"cur://webs05-unpriced", 0)?;
+    let unpriced_view = view_for(
+        &unpriced_finding,
+        &key,
+        b"cur://webs05-unpriced",
+        SectionStatus::Partial,
+    )?;
+    let unpriced_assessment = relation_assessment(
+        unpriced_view.findings().next().ok_or("no finding")?,
+        unpriced_outcome,
+    )?;
+    let unpriced_safe = safe_report(&unpriced_view)?;
+    let unpriced_csv = savings::project_assessment_csv(
+        &unpriced_assessment,
+        &unpriced_view,
+        &unpriced_safe,
+        projection_context("USD", BillingPeriod::Monthly),
+    )?;
+    ensure_eq!(unpriced_csv, format!("{SAVINGS_CSV_HEADER}"));
+    Ok(())
+}
+
+#[test]
 fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
     let outcome = classify(STOPPED, valid_stopped_evidence(31)?)?;
