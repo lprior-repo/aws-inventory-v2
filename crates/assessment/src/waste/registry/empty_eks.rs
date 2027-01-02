@@ -16,8 +16,7 @@ pub(super) struct Inventory<'a> {
     cluster_name: FieldId,
     nodegroup_cluster: FieldId,
     fargate_cluster: FieldId,
-    compute: BTreeSet<(&'a str, &'a str)>,
-    complete: BTreeSet<(&'a str, &'a str)>,
+    compute: BTreeSet<(&'a str, &'a str, &'a str)>,
 }
 
 impl<'a> Inventory<'a> {
@@ -39,41 +38,33 @@ impl<'a> Inventory<'a> {
             nodegroup_cluster,
             fargate_cluster,
             compute: BTreeSet::new(),
-            complete: BTreeSet::new(),
         })
     }
 
     pub(super) fn build(
         catalog: &'a RuntimeCatalog<'_>,
         records: &'a [(ResourceKey, Record)],
-        complete: impl Fn(&ResourceKey, &str) -> bool,
     ) -> Option<Self> {
         let mut inventory = Self::load(catalog)?;
         for (resource, record) in records {
             let root = record.root();
             match resource.kind.as_str() {
-                kinds::EKS_CLUSTER => {
-                    let name = match field(root, inventory.cluster_name) {
-                        Some(ValueRef::Text(name)) => name,
-                        _ => continue,
-                    };
-                    if complete(resource, "DescribeCluster")
-                        && complete(resource, "ListNodegroups")
-                        && complete(resource, "ListFargateProfiles")
-                        && complete(resource, "ListClusters")
-                    {
-                        inventory.complete.insert((resource.account.as_str(), resource.region.as_str()));
-                    }
-                    let _ = name;
-                }
                 NODEGROUP_KIND => {
                     if let Some(ValueRef::Text(name)) = field(root, inventory.nodegroup_cluster) {
-                        inventory.compute.insert((resource.account.as_str(), name));
+                        inventory.compute.insert((
+                            resource.account.as_str(),
+                            resource.region.as_str(),
+                            name,
+                        ));
                     }
                 }
                 FARGATE_KIND => {
                     if let Some(ValueRef::Text(name)) = field(root, inventory.fargate_cluster) {
-                        inventory.compute.insert((resource.account.as_str(), name));
+                        inventory.compute.insert((
+                            resource.account.as_str(),
+                            resource.region.as_str(),
+                            name,
+                        ));
                     }
                 }
                 _ => (),
@@ -118,16 +109,79 @@ pub(super) fn empty_cluster(
     let Some(name) = inventory.cluster_name(root) else {
         return Disposition::NotAssessed("cluster name matching the inventory resource ID");
     };
-    let complete = inventory.complete.contains(&(resource.account.as_str(), resource.region.as_str()));
+    let complete = ["ListClusters", "DescribeCluster", "ListNodegroups", "ListFargateProfiles"]
+        .iter()
+        .all(|operation| context.scope_complete(resource, "eks", operation));
     decide(
         complete,
-        inventory.compute.contains(&(resource.account.as_str(), name)),
+        inventory.compute.contains(&(
+            resource.account.as_str(),
+            resource.region.as_str(),
+            name,
+        )),
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inventory_core::{
+        inventory::{AccountId, Kind, Region, ResourceId},
+        record::{Key, Value},
+    };
+    use std::collections::BTreeMap;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn stored(
+        kind: &str,
+        region: &str,
+        field: FieldId,
+        cluster: &str,
+    ) -> Result<(ResourceKey, Record), Box<dyn std::error::Error>> {
+        Ok((
+            ResourceKey {
+                account: AccountId::parse("123456789012")?,
+                region: Region::parse(region)?,
+                kind: Kind::parse(kind)?,
+                id: ResourceId::parse(cluster)?,
+            },
+            Record::encode(&Value::Map(BTreeMap::from([(
+                Key::Field(field),
+                Value::Text(cluster.into()),
+            )])))?,
+        ))
+    }
+
+    #[test]
+    fn same_named_cluster_in_another_region_does_not_hide_an_empty_cluster() -> TestResult {
+        let catalog =
+            RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog"))?;
+        let fields = Inventory::load(&catalog).ok_or("eks fields")?;
+        let records = [
+            stored(kinds::EKS_CLUSTER, "us-east-1", fields.cluster_name, "prod")?,
+            stored(kinds::EKS_CLUSTER, "us-west-2", fields.cluster_name, "prod")?,
+            stored(NODEGROUP_KIND, "us-west-2", fields.nodegroup_cluster, "prod")?,
+        ];
+        let context = Context::new(&catalog, &records, 0, |_, _, _| true);
+        let [empty, used, _] = &records;
+        assert!(matches!(
+            empty_cluster(&context, &empty.0, &empty.1),
+            Disposition::Finding { .. }
+        ));
+        assert_eq!(
+            empty_cluster(&context, &used.0, &used.1),
+            Disposition::NoFinding
+        );
+        let partial = Context::new(&catalog, &records, 0, |_, _, operation| {
+            operation != "ListFargateProfiles"
+        });
+        assert!(matches!(
+            empty_cluster(&partial, &empty.0, &empty.1),
+            Disposition::NotAssessed(_)
+        ));
+        Ok(())
+    }
 
     #[test]
     fn finding_when_complete_and_no_compute() {

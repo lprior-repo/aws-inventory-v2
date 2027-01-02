@@ -84,9 +84,7 @@ impl<'a> Context<'a> {
             ebs: ebs::Inventory::build(catalog, records, |resource, operation| {
                 scope_complete(resource, "ec2", operation)
             }),
-            empty_eks: empty_eks::Inventory::build(catalog, records, |resource, operation| {
-                scope_complete(resource, "eks", operation)
-            }),
+            empty_eks: empty_eks::Inventory::build(catalog, records),
             network: network::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),

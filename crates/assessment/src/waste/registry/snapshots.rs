@@ -60,7 +60,14 @@ pub(super) fn item_shape<'a>(
     let Target::Shape(shape_list) = list else {
         return None;
     };
-    service.shape(shape_list).ok()??.element().ok()?
+    Some(
+        service
+            .shape(shape_list)
+            .ok()??
+            .element()
+            .ok()?
+            .unwrap_or(list),
+    )
 }
 
 impl<'a> Fields<'a> {
