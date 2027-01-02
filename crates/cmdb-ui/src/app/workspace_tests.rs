@@ -270,6 +270,42 @@ fn deployed_status_counts_each_directed_relationship_sharing_one_line() -> TestR
 }
 
 #[test]
+fn given_a_large_estate_when_the_map_opens_then_it_appears_once_its_layout_is_ready() -> TestResult
+{
+    let (mut cx, mut app) = app()?;
+    let nodes = (0..2_001)
+        .map(|index| row(&format!("node-{index}")))
+        .collect::<Vec<_>>();
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: nodes.into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    let deadline = std::time::Instant::now()
+        .checked_add(std::time::Duration::from_secs(30))
+        .ok_or("deadline overflow")?;
+    while label(&app, &mut cx, ids!(estate_status)) == "Laying out the map…"
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        app.handle_event(&mut cx, &Event::Signal);
+    }
+    assert!(label(&app, &mut cx, ids!(estate_status)).starts_with("2,001 resources"));
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(map.model().layout().node_count(), 2_001);
+    assert!(map.message().is_empty());
+    Ok(())
+}
+
+#[test]
 fn given_a_failed_connections_read_with_no_resources_then_it_shows_the_failure() -> TestResult {
     let (mut cx, mut app) = app()?;
     load_estate(

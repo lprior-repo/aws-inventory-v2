@@ -719,6 +719,17 @@ impl App {
         }
     }
 
+    pub(super) fn show_finished_map(&mut self, cx: &mut Cx) {
+        let finished = self
+            .ui
+            .widget(cx, ids!(estate_canvas))
+            .borrow_mut::<EstateMap>()
+            .is_some_and(|mut map| map.layout_finished());
+        if finished {
+            self.sync_estate_map(cx);
+        }
+    }
+
     pub(super) fn sync_estate_map(&mut self, cx: &mut Cx) {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
         let table = self.table(cx);
@@ -873,6 +884,9 @@ impl App {
                 status.push_str(" · incomplete");
             }
             append_unverified_records(&mut status, present_table.estate());
+        }
+        if map.layout_waiting() {
+            "Laying out the map…".clone_into(&mut status);
         }
         if ready && inventory_error.is_some() {
             status.push_str(" · refresh failed; showing last loaded map");

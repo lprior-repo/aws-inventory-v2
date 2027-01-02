@@ -382,7 +382,6 @@ impl EstateMap {
     }
 
     fn paint_halos(&mut self, cx: &mut Cx2d) {
-        let scale = f64::from(self.view.scale);
         let selected = self.selected.map(|node| (node, HALO_SELECTED));
         let hover = self
             .hover

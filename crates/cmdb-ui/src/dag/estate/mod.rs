@@ -1,6 +1,7 @@
 pub mod chip_window;
 mod input;
 pub mod layout;
+mod layout_worker;
 pub mod model;
 mod paint;
 pub mod scope;
@@ -133,6 +134,10 @@ pub struct EstateMap {
     model: EstateModel,
     #[rust]
     alternate_layout: Option<EstateModel>,
+    #[rust]
+    layout_worker: layout_worker::LayoutWorker,
+    #[rust]
+    layout_waiting: bool,
     #[rust]
     message: String,
     #[rust]
@@ -294,24 +299,38 @@ impl EstateMap {
         let converted_fingerprint = options.fingerprint
             ^ (u64::from(options.sample) << 63)
             ^ (u64::from(options.all) << 62);
+        self.layout_waiting = false;
         if converted_fingerprint == self.model.fingerprint() {
             self.model.refresh_recent(crate::age::now_ms());
             self.redraw(cx);
             return false;
         }
+        let ready = self
+            .alternate_layout
+            .take_if(|cached| cached.fingerprint() == converted_fingerprint)
+            .or_else(|| self.layout_worker.take(converted_fingerprint));
+        let replacement = if let Some(mut built) = ready {
+            built.refresh_recent(crate::age::now_ms());
+            built
+        } else if estate.nodes.len() > layout_worker::INLINE_LAYOUT_NODES
+            && self
+                .layout_worker
+                .submit(estate, options, converted_fingerprint)
+        {
+            self.layout_waiting = true;
+            if self.message.is_empty() && self.model.layout().node_count() == 0 {
+                "Laying out the map…".clone_into(&mut self.message);
+            }
+            self.redraw(cx);
+            return false;
+        } else {
+            build_display_model(estate, options, converted_fingerprint)
+        };
+        self.alternate_layout = None;
         let selected = self
             .selected
             .and_then(|node| self.model.key(node))
             .map(str::to_owned);
-        let other = self.alternate_layout.take();
-        let replacement = if let Some(mut cached) =
-            other.filter(|cached| cached.fingerprint() == converted_fingerprint)
-        {
-            cached.refresh_recent(crate::age::now_ms());
-            cached
-        } else {
-            build_display_model(estate, options, converted_fingerprint)
-        };
         let old = std::mem::replace(&mut self.model, replacement);
         if (options.all && old.fingerprint() == (converted_fingerprint ^ (1_u64 << 63)))
             || (crate::data::deployed_only() && !old.layout().edges().is_empty())
@@ -347,6 +366,15 @@ impl EstateMap {
         self.tip_changed(cx);
         self.redraw(cx);
         true
+    }
+
+    pub fn layout_finished(&mut self) -> bool {
+        self.layout_worker.collect() && self.layout_waiting
+    }
+
+    #[must_use]
+    pub const fn layout_waiting(&self) -> bool {
+        self.layout_waiting
     }
 
     #[must_use]
@@ -392,8 +420,11 @@ impl EstateMap {
 
     pub fn set_scope(&mut self, cx: &mut Cx, name: Option<&str>) {
         let scope = name
-            .filter(|item_name| scope::is_service(self.model.services(), item_name))
+            .filter(|item_name| {
+                self.layout_waiting || scope::is_service(self.model.services(), item_name)
+            })
             .map(str::to_owned);
+        self.home_scope_seeded |= self.layout_waiting;
         if scope == self.scope {
             return;
         }

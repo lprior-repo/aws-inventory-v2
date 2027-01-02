@@ -856,6 +856,7 @@ impl App {
         if matches!(event, Event::Signal) {
             self.drain_worker(cx);
             self.poll_workspace(cx);
+            self.show_finished_map(cx);
         }
         if matches!(event, Event::Draw(_)) {
             self.record_frame(cx);
