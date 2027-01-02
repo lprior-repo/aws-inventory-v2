@@ -325,3 +325,11 @@ fn sfn_bare_id_keeps_colon() {
     let lambda = super::canonical_parent("AWS::Lambda::Function", "fn-1:prod", Some("123456789012"), Some("us-east-1"));
     assert_eq!(lambda.unwrap().name, "fn-1");
 }
+
+#[test]
+fn stored_bare_parent_matches_arn_function_name_event() {
+    let identity = super::ParentIdentity::from_resource_key(&resource("AWS::Lambda::Function", "fn-1"));
+    let event = |id: &str| super::super::super::change_history::ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: id.to_owned() };
+    assert!(identity.matches(super::ChildFamily::Lambda, &event("arn:aws:lambda:us-east-1:123456789012:function:fn-1")));
+    assert!(!identity.matches(super::ChildFamily::Lambda, &event("arn:aws:lambda:us-east-1:123456789012:function:fn-2")));
+}

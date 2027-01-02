@@ -308,8 +308,13 @@ fn append_page(
             fields.resource_name,
             parent_kind,
         )?;
+        if unresolvable && !parents.is_empty() {
+            return Err(HistoryError::UnresolvableParent);
+        }
         if parents.is_empty() {
-            if let Some(parent) = cloudtrail_event_parent(event, fields.cloudtrail_event, parent_kind)? {
+            if let Some(parent) =
+                cloudtrail_event_parent(event, fields.cloudtrail_event, parent_kind)?
+            {
                 parents.push(parent);
             } else if unresolvable {
                 return Err(HistoryError::UnresolvableParent);
@@ -468,6 +473,23 @@ mod tests {
             },
             token_field,
         )
+    }
+
+    pub(super) fn event_record_two_resources(service: &ServiceIr, name: &str, source: &str, kind: &str, first: &str, second: &str) -> Record {
+        let (fields, _) = fields_for(service);
+        let resource = |resource_name: &str| Value::Map(BTreeMap::from([
+            (Key::Field(fields.resource_type), Value::Text(String::from(kind))),
+            (Key::Field(fields.resource_name), Value::Text(String::from(resource_name))),
+        ]));
+        let event = Value::Map(BTreeMap::from([
+            (Key::Field(fields.name), Value::Text(String::from(name))),
+            (Key::Field(fields.source), Value::Text(String::from(source))),
+            (Key::Field(fields.read_only), Value::Bool(false)),
+            (Key::Field(fields.time), Value::Time(Time::new(1_700_000_000, 0).expect("time"))),
+            (Key::Field(fields.resources), Value::List(vec![resource(first), resource(second)])),
+        ]));
+        let root = BTreeMap::from([(Key::Field(fields.events), Value::List(vec![event]))]);
+        Record::encode(&Value::Map(root)).expect("record")
     }
 
     pub(super) fn event_record(service: &ServiceIr, name: &str, source: &str, kind: &str, resource_name: &str, next: Option<&str>) -> Record {
@@ -685,6 +707,25 @@ mod cloudtrail_json_tests {
         assert!(matches!(
             append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["CreateFunction"]) }, &mut events),
             Err(HistoryError::Unreadable)
+        ));
+    }
+}
+
+#[cfg(test)]
+mod mixed_resource_tests {
+    use super::*;
+    use super::tests::{cloudtrail_services, event_record_two_resources, fields_for};
+
+    #[test]
+    fn good_and_unreadable_resource_forces_full_read() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let record = event_record_two_resources(&service, "CreateFunction", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", "");
+        let (fields, _) = fields_for(&service);
+        let mut events = Vec::new();
+        assert!(matches!(
+            append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["CreateFunction"]) }, &mut events),
+            Err(HistoryError::UnresolvableParent)
         ));
     }
 }
