@@ -23,6 +23,7 @@ pub(super) struct Cache {
     group_graph: Estate,
     group_source_fingerprint: u64,
     group_fingerprint: u64,
+    counts_source: std::sync::Weak<Vec<Row>>,
     counts_key: String,
     counts_fingerprint: u64,
     counts_untagged: usize,
@@ -262,11 +263,21 @@ impl Cache {
         (self.shown_counts_untagged, self.shown_counts_unknown)
     }
 
-    pub(super) fn counts_for(&mut self, estate: &Estate, key: &str) -> (usize, usize, Option<String>) {
-        if self.counts_key != key || self.counts_fingerprint != crate::dag::estate::model::fingerprint(estate) {
+    pub(super) fn counts_for(
+        &mut self,
+        estate: &Estate,
+        key: &str,
+    ) -> (usize, usize, Option<String>) {
+        let source = std::sync::Arc::downgrade(&estate.nodes);
+        let fingerprint = crate::dag::estate::model::fingerprint(estate);
+        if !self.counts_source.ptr_eq(&source)
+            || self.counts_key != key
+            || self.counts_fingerprint != fingerprint
+        {
+            self.counts_source = source;
             self.counts_key.clear();
             self.counts_key.push_str(key);
-            self.counts_fingerprint = crate::dag::estate::model::fingerprint(estate);
+            self.counts_fingerprint = fingerprint;
             self.counts_untagged = untagged_count(estate, key);
             self.counts_unknown = unknown_count(estate, key);
             self.counts_grouping_key = pick_grouping_key(estate);
@@ -570,6 +581,59 @@ mod tests {
         assert_eq!(tag_scope_label("app", 12, 0, 7), "Showing 12. 7 have unknown tags.");
         assert_eq!(tag_scope_label("app", 12, 3, 0), "Showing 12. 3 have no \"app\" tag.");
         assert_eq!(tag_scope_label("app", 12, 0, 0), "Showing 12.");
+    }
+
+    fn complete_row(id: &str, tags: &[(&str, &str)]) -> Row {
+        let mut resource = row(id, tags);
+        resource.tag_observation = Some(inventory_read::model::StoredTagObservation {
+            coverage: inventory_core::inventory::TagCoverage::Complete,
+            observed_at_ms: 1,
+            last_complete_at_ms: Some(1),
+            sweep_id: "s1".into(),
+            scope_key: None,
+        });
+        resource
+    }
+
+    #[test]
+    fn counts_cache_updates_on_tag_only_change() {
+        let original = Estate {
+            nodes: vec![complete_row("a", &[])].into(),
+            ..Estate::default()
+        };
+        let changed = Estate {
+            nodes: vec![complete_row("a", &[("env", "prod")])].into(),
+            ..Estate::default()
+        };
+        assert_eq!(
+            crate::dag::estate::model::fingerprint(&original),
+            crate::dag::estate::model::fingerprint(&changed)
+        );
+        let mut cache = Cache::default();
+        assert_eq!(cache.counts_for(&original, "env"), (1, 0, None));
+        let expected = (0, 0, Some("env".to_string()));
+        assert_eq!(cache.counts_for(&changed, "env"), expected);
+        assert_eq!(cache.counts_for(&changed, "env"), expected);
+    }
+
+    #[test]
+    fn counts_cache_updates_on_coverage_only_change() {
+        let original = Estate {
+            nodes: vec![complete_row("a", &[])].into(),
+            ..Estate::default()
+        };
+        let changed = Estate {
+            nodes: vec![row("a", &[])].into(),
+            ..Estate::default()
+        };
+        assert_eq!(
+            crate::dag::estate::model::fingerprint(&original),
+            crate::dag::estate::model::fingerprint(&changed)
+        );
+        let mut cache = Cache::default();
+        assert_eq!(cache.counts_for(&original, "env"), (1, 0, None));
+        assert_eq!(cache.counts_for(&changed, "env"), (0, 1, None));
+        assert_eq!(cache.counts_for(&original, "env"), (1, 0, None));
     }
 
     #[test]
