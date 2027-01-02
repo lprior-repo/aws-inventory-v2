@@ -747,6 +747,65 @@ fn assert_priced(publication: &Publication, policy: PolicyId) {
     assert_eq!(publication.remediation, Remediation::ReviewCleanup);
 }
 
+fn report_request_with_currency(
+    policy: PolicyId,
+    resource: ResourceKey,
+    currency: [u8; 3],
+) -> ReportRequest {
+    let (observation, rate) = report_evidence(policy, &resource);
+    let inner_rate = ProvenRate::new(
+        rate.amount_scaled(),
+        currency,
+        rate.unit(),
+        rate.rate_year(),
+        rate.rate_month(),
+        rate.rate_day(),
+        rate.source(),
+        rate.provenance(),
+        rate.scope(),
+    );
+    ReportRequest::new(Request::new(observation, Some(inner_rate)), resource).unwrap()
+}
+
+#[test]
+fn savings_csv_priced_usd_row_is_monthly() -> Result<(), ReportError> {
+    let policy = PolicyId::EmptyTransitGateway;
+    let mut consumer = ReportConsumer::new();
+    apply_one(&mut consumer, report_request(policy, resource_for(policy, "tgw-usd")));
+    let csv = consumer.savings_csv(&priced_policy())?;
+    assert_eq!(amounts(&csv), ["50"]);
+    assert_eq!(currencies(&csv), ["USD"]);
+    assert_eq!(periods(&csv), ["monthly"]);
+    Ok(())
+}
+
+#[test]
+fn savings_csv_eur_rate_keeps_the_finding_without_an_amount() -> Result<(), ReportError> {
+    let policy = PolicyId::EmptyTransitGateway;
+    let mut consumer = ReportConsumer::new();
+    apply_one(
+        &mut consumer,
+        report_request_with_currency(policy, resource_for(policy, "tgw-eur"), *b"EUR"),
+    );
+    let csv = consumer.savings_csv(&priced_policy())?;
+    assert_eq!(amounts(&csv), [""]);
+    Ok(())
+}
+
+#[test]
+fn savings_csv_zero_rate_keeps_both_findings() -> Result<(), ReportError> {
+    let policy = PolicyId::EmptyTransitGateway;
+    let mut consumer = ReportConsumer::new();
+    let zero = report_request_with_rate(policy, resource_for(policy, "tgw-zero"), 0);
+    let priced = report_request(policy, resource_for(policy, "tgw-priced"));
+    consumer.apply(&[zero, priced])?;
+    let csv = consumer.savings_csv(&priced_policy())?;
+    let mut actual = amounts(&csv);
+    actual.sort_unstable();
+    assert_eq!(actual, ["0", "50"]);
+    Ok(())
+}
+
 fn assert_blank_savings(consumer: &ReportConsumer, policy: PolicyId) -> Result<(), ReportError> {
     assert_eq!(consumer.findings().count(), 1);
     let ids = consumer.finding_ids()?;

@@ -237,9 +237,7 @@ impl ApiExecutor {
             }
         }
         let outcome = bucket.feedback(result, &self.counters, policy, epoch);
-        if matches!(outcome, Err(ApiError::RetryAfterRejected(_))) {
-            increment(&self.counters.rejected_retry_hints);
-        } else if matches!(result, Err(ApiError::RetryAfter { .. })) && outcome.is_ok() {
+        if matches!(result, Err(ApiError::RetryAfter { .. })) && outcome.is_ok() {
             increment(&self.counters.server_delays);
         }
         outcome
@@ -839,8 +837,7 @@ pub(super) fn retry_kind(error: &ApiError) -> Option<RetryKind> {
         | ApiError::Exhausted(_)
         | ApiError::RetryExhausted { .. }
         | ApiError::Prerequisite(_)
-        | ApiError::InvalidConfig(_)
-        | ApiError::RetryAfterRejected(_) => None,
+        | ApiError::InvalidConfig(_) => None,
     }
 }
 
@@ -875,8 +872,7 @@ pub(super) fn exhausted(error: ApiError) -> ApiError {
         | ApiError::Exhausted(_)
         | ApiError::RetryExhausted { .. }
         | ApiError::Prerequisite(_)
-        | ApiError::InvalidConfig(_)
-        | ApiError::RetryAfterRejected(_) => return error,
+        | ApiError::InvalidConfig(_) => return error,
     };
     ApiError::RetryExhausted { kind, message }
 }

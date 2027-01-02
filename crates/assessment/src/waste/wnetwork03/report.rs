@@ -171,7 +171,8 @@ impl ReportConsumer {
                 inner_source,
             ));
             source_links.push((resource, inner_source));
-            let price = priced_micros(publication)?;
+            let price =
+                priced_micros(publication)?.filter(|(_, currency)| currency == b"USD");
             all_priced &= price.is_some();
             amounts.push(price.map(|(amount, _)| micros(i128::from(amount), Style::Compact)));
             currencies.push(price.map_or(*b"USD", |(_, currency)| currency));

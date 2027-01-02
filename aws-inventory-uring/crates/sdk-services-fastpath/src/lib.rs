@@ -86,7 +86,6 @@ pub enum SdkErrorKind {
     RetryExhausted(RetryKind),
     Prerequisite,
     InvalidConfig,
-    RetryAfterRejected,
 }
 
 impl From<WireErrorKind> for SdkErrorKind {

@@ -1898,6 +1898,66 @@ fn fractional_cloudwatch_quote_preserves_priced_precision() -> Result<(), Box<dy
 }
 
 #[test]
+fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged() -> Result<(), Box<dyn Error>> {
+    let resource = key()?;
+    let source = b"logs://fractional-quote";
+    let subject = resource.id.as_str().as_bytes();
+    let finding = finding(source, subject, 53)?;
+    let view = view(&finding, &resource, source)?;
+    let safe = safe_report(&view)?;
+    let bound = view.findings().next().ok_or("fixture finding")?;
+    let index = price_index(2_500_000_000, "USD", "GB-Mo")?;
+    let region = Region::parse(CW_REGION)?;
+    let rate_candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
+    let candidate = SavingsCandidate::new(
+        bound,
+        CheckId::OldDebugRetention,
+        bind_evidence_to_supplier(debug_evidence(), bound.resource(), source),
+        &index,
+        quote_query(&region, &rate_candidates, Currency::USD)?,
+        CleanupSafety::Clear,
+    );
+    ensure_eq!(
+        project(&view, &safe, std::slice::from_ref(&candidate))?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,0.5,USD,monthly,known\r\n"),
+    );
+    ensure!(matches!(
+        encode_savings_candidates(
+            &view,
+            &safe,
+            std::slice::from_ref(&candidate),
+            "EUR",
+            BillingPeriod::Monthly,
+        ),
+        Err(CloudWatchSavingsError::CurrencyMismatch),
+    ));
+    ensure!(matches!(
+        encode_savings_candidates(
+            &view,
+            &safe,
+            std::slice::from_ref(&candidate),
+            "USD",
+            BillingPeriod::Annual,
+        ),
+        Err(CloudWatchSavingsError::BillingPeriodMismatch),
+    ));
+    let unpriced = unpriced_candidate(
+        &view,
+        CheckId::OldDebugRetention,
+        debug_evidence(),
+        CleanupSafety::Clear,
+    )?;
+    ensure_eq!(
+        project(&view, &safe, std::slice::from_ref(&unpriced))?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
+    );
+    Ok(())
+}
+
+#[test]
 fn failed_typed_quote_projects_unknown_instead_of_savings() -> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://currency-mismatch";

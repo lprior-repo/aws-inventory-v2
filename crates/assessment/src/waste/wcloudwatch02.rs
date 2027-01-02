@@ -1596,6 +1596,8 @@ pub enum CloudWatchSavingsError {
     AmountMismatch,
     #[error("candidate quote currency does not match savings output currency")]
     CurrencyMismatch,
+    #[error("priced savings must use a monthly billing period")]
+    BillingPeriodMismatch,
     #[error("unable to allocate bounded savings candidates")]
     Allocation,
     #[error("CloudWatch evidence does not bind to exactly one current finding")]
@@ -1722,6 +1724,9 @@ fn savings_input<'a>(
         | Classification::NotEligible
         | Classification::NotAssessed(_) => return Ok(None),
     };
+    if amount.is_some() {
+        validate_priced_metadata(currency, period)?;
+    }
     Ok(Some(SavingsRecommendationInput::new(
         candidate.finding,
         amount,
@@ -1768,6 +1773,17 @@ where
         }
     }
     Ok(encode_savings_csv(view, safe_report, &inputs)?)
+}
+
+#[cfg(not(inventory_verus))]
+fn validate_priced_metadata(currency: &str, period: BillingPeriod) -> Result<(), CloudWatchSavingsError> {
+    if currency != "USD" {
+        return Err(CloudWatchSavingsError::CurrencyMismatch);
+    }
+    if period != BillingPeriod::Monthly {
+        return Err(CloudWatchSavingsError::BillingPeriodMismatch);
+    }
+    Ok(())
 }
 
 fn quote_binding_classification(

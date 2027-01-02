@@ -1012,3 +1012,50 @@ async fn throttled_bucket_is_not_hedged() -> TestResult {
     assert_eq!(stats.throttles, 1);
     Ok(())
 }
+#[tokio::test(start_paused = true)]
+async fn retry_after_hint_above_maximum_waits_exactly_maximum_then_retries() -> TestResult {
+    let executor = ApiExecutor::with_seed(config(2), 17)?;
+    let start = Instant::now();
+    let second = Cell::new(None);
+    let result = executor
+        .execute("capped-hint", || async {
+            if second.replace(Some(Instant::now())) == None {
+                Err::<(), _>(ApiError::RetryAfter {
+                    kind: RetryKind::Transient,
+                    message: "huge".into(),
+                    retry_after: RetryAfter::Delay(Duration::from_secs(400)),
+                })
+            } else {
+                Ok(())
+            }
+        })
+        .await;
+    assert!(result.is_ok());
+    let second_at = second.get().ok_or("second attempt missing")?;
+    assert_eq!(second_at, start + Duration::from_millis(300_000));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn retry_after_invalid_hint_uses_ordinary_backoff_then_retries() -> TestResult {
+    let executor = ApiExecutor::with_seed(config(2), 17)?;
+    let start = Instant::now();
+    let second = Cell::new(None);
+    let result = executor
+        .execute("invalid-hint", || async {
+            if second.replace(Some(Instant::now())) == None {
+                Err::<(), _>(ApiError::RetryAfter {
+                    kind: RetryKind::Transient,
+                    message: "invalid".into(),
+                    retry_after: RetryAfter::Invalid,
+                })
+            } else {
+                Ok(())
+            }
+        })
+        .await;
+    assert!(result.is_ok());
+    let second_at = second.get().ok_or("second attempt missing")?;
+    assert!(second_at.duration_since(start) <= Duration::from_millis(1));
+    Ok(())
+}

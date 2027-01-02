@@ -2049,6 +2049,64 @@ fn rejected_case_after_valid_case_has_no_stale_success() -> Result<(), Box<dyn E
 }
 
 #[test]
+fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged() -> Result<(), Box<dyn Error>> {
+    let region = stage(Region::parse("us-east-1"), "parse region")?;
+    let index = index_for(
+        &region,
+        [
+            (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
+            (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
+        ],
+    )?;
+    let key = resource_key()?;
+    let case = Case {
+        index: &index,
+        region: &region,
+    };
+    let valid = full_legacy(&case, &key)?;
+    let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
+    let finding = finding(source, b"i-0abc1234", 17)?;
+    let (view, bound) = view_of(&finding, &key, source)?;
+    let safe = safe_report_of(&view)?;
+    let accepted = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &valid);
+    ensure_eq!(accepted.savings_scaled(), Some(185_000_000_000));
+    let accepted_projection =
+        wec203::recommendation_projection(&accepted, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    ensure_eq!(accepted_projection.amount.as_deref(), Some("18.5000000000"));
+    let accepted_csv = wec203::encode_savings_projection(&view, &safe, &accepted_projection)?;
+    ensure!(accepted_csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"));
+    ensure!(matches!(
+        wec203::recommendation_projection(&accepted, bound, "EUR", Wec203BillingPeriod::Monthly),
+        Err(wec203::ProjectionError::CurrencyMismatch),
+    ));
+    ensure!(matches!(
+        wec203::recommendation_projection(&accepted, bound, "USD", Wec203BillingPeriod::Annual),
+        Err(wec203::ProjectionError::BillingPeriodMismatch),
+    ));
+    let rejected = case.evidence(
+        EvidenceSubject {
+            resource: &key,
+            deployed: LEGACY_TYPE,
+        },
+        Some(CURRENT_TYPE),
+        None,
+        Some(hours(500)?),
+        None,
+        None,
+    )?;
+    let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &rejected);
+    let rejected_projection =
+        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
+    ensure!(rejected_projection.amount.is_none());
+    let rejected_csv = wec203::encode_savings_projection(&view, &safe, &rejected_projection)?;
+    ensure!(
+        rejected_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"),
+        "unpriced result must keep the unknown row: {rejected_csv}"
+    );
+    Ok(())
+}
+
+#[test]
 fn burstable_consumer_preserves_provenance_without_unverified_savings() -> Result<(), Box<dyn Error>>
 {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
