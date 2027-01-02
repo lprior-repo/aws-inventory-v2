@@ -131,9 +131,18 @@ impl InventoryStore for WriterHandle {
     async fn previous_complete_observations(
         &self,
         account: &AccountId,
-    ) -> Result<Vec<(inventory_core::inventory::ScopeKey, i64)>, StoreError> {
+    ) -> Result<Option<inventory_engine::inventory::CompletedSweep>, StoreError> {
         self.flush().await?;
         self.store.previous_complete_observations(account).await
+    }
+    async fn carry_forward_scope(
+        &self,
+        lease: WorkLease,
+        previous_sweep: &SweepId,
+        observed_at_ms: i64,
+        detail: Option<&str>,
+    ) -> Result<ChangeStats, StoreError> {
+        WriterHandle::carry_forward_scope(self, lease, previous_sweep, observed_at_ms, detail).await
     }
     fn registry(&self) -> &SchemaRegistry {
         self.store.registry()

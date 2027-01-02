@@ -1,5 +1,6 @@
 mod arrays;
 mod batching;
+mod carry;
 mod facet_write;
 pub(super) mod facets;
 mod grants;
@@ -130,6 +131,32 @@ impl PgStore {
             outcome,
             observed_at_ms,
             detail: detail.map(str::to_owned),
+            carry_forward: None,
+        };
+        let prepared = batching::Prepared::prepare(
+            &self.registry,
+            std::iter::once(batching::Item::Finish(&item)),
+        )?;
+        Ok(self
+            .execute_prepared::<batching::Single>(&prepared)
+            .await?
+            .stats)
+    }
+
+    pub async fn carry_forward_scope(
+        &self,
+        lease: WorkLease,
+        previous_sweep: &SweepId,
+        observed_at_ms: i64,
+        detail: Option<&str>,
+    ) -> Result<ChangeStats, StoreError> {
+        crate::inventory::validation::validate_detail(detail)?;
+        let item = ScopeFinish {
+            lease,
+            outcome: ScopeOutcome::Complete,
+            observed_at_ms,
+            detail: detail.map(str::to_owned),
+            carry_forward: Some(previous_sweep.clone()),
         };
         let prepared = batching::Prepared::prepare(
             &self.registry,
@@ -489,6 +516,9 @@ async fn persist_one(
             }
         }
         batching::Item::Finish(item) => {
+            if let Some(previous_sweep) = &item.carry_forward {
+                carry::persist(tx, item, previous_sweep).await?;
+            }
             if let Some((owner, coverage)) = input.tag_finish {
                 tags::finish(tx, owner, coverage, item).await?;
             }

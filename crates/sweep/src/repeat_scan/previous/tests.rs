@@ -1,5 +1,8 @@
 use super::{ChildFamily, ParentIdentity, PreviousComplete};
-use inventory_core::inventory::{AccountId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId, OperationId, Kind};
+use inventory_core::inventory::{
+    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId,
+};
+use inventory_engine::inventory::{CompletedSweep, SweepId};
 
 fn scope(service: &str, operation: &str, parent: Option<ResourceKey>) -> ScopeKey {
     ScopeKey::new(
@@ -19,6 +22,15 @@ fn resource(kind: &str, id: &str) -> ResourceKey {
         kind: Kind::parse(kind).unwrap(),
         id: ResourceId::parse(id).unwrap(),
     }
+}
+
+fn previous(scopes: Vec<(ScopeKey, i64)>) -> PreviousComplete {
+    PreviousComplete::from_snapshot(CompletedSweep {
+        sweep_id: SweepId::new("previous-complete".to_owned()).unwrap(),
+        started_at_ms: 1_000,
+        authority_fingerprint: [7; 32],
+        observations: scopes,
+    })
 }
 
 #[test]
@@ -63,7 +75,7 @@ fn non_child_operations_are_not_recognized() {
 
 #[test]
 fn child_scope_requires_parent() {
-    let parent = resource("function", "fn-1");
+    let parent = resource("AWS::Lambda::Function", "fn-1");
     let with_parent = scope("lambda", "ListAliases", Some(parent.clone()));
     let without_parent = scope("lambda", "ListAliases", None);
     assert!(ChildFamily::is_child_scope(&with_parent));
@@ -71,45 +83,55 @@ fn child_scope_requires_parent() {
 }
 
 #[test]
-fn parent_identity_from_resource_key() {
-    let key = resource("function", "my-function");
+fn parent_identity_uses_canonical_kind() {
+    let key = resource("AWS::Lambda::Function", "my-function");
     let identity = ParentIdentity::from_resource_key(&key);
-    assert_eq!(identity.kind, "function");
+    assert_eq!(identity.kind, "AWS::Lambda::Function");
     assert_eq!(identity.id, "my-function");
+    assert_eq!(identity.as_parent_ref().kind, "AWS::Lambda::Function");
 }
 
 #[test]
-fn previous_complete_tracks_watermark() {
-    let s1 = scope("lambda", "ListAliases", Some(resource("function", "fn-1")));
-    let s2 = scope("lambda", "ListAliases", Some(resource("function", "fn-2")));
-    let previous =
-        PreviousComplete::from_rows(vec![(s1.clone(), 1000), (s2.clone(), 2000)]);
-    assert_eq!(previous.watermark_ms, 2000);
-    assert!(!previous.is_empty());
+fn parent_identity_matches_name_and_arn() {
+    let named = ParentIdentity::from_resource_key(&resource(
+        "AWS::Lambda::Function",
+        "my-function",
+    ));
+    let arn = ParentIdentity::from_resource_key(&resource(
+        "AWS::Lambda::Function",
+        "arn:aws:lambda:us-east-1:123456789012:function:my-function",
+    ));
+    let other = resource("AWS::Lambda::Function", "other-function");
+    let event = |id: &str| super::super::super::change_history::ParentRef {
+        kind: "AWS::Lambda::Function".to_owned(),
+        id: id.to_owned(),
+    };
+    assert!(named.matches(ChildFamily::Lambda, &event("my-function")));
+    assert!(arn.matches(ChildFamily::Lambda, &event("my-function")));
+    assert!(!named.matches(ChildFamily::Lambda, &event("other-function")));
+    let _ = other;
+}
+
+#[test]
+fn previous_complete_tracks_watermark_and_fingerprint() {
+    let s1 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-1")));
+    let s2 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-2")));
+    let previous = previous(vec![(s1.clone(), 1000), (s2.clone(), 2000)]);
+    assert_eq!(previous.watermark_ms, 1000);
+    assert!(previous.compatible(Some([7; 32])));
+    assert!(!previous.compatible(Some([8; 32])));
     assert_eq!(previous.previous_observed_at(&s1), Some(1000));
     assert_eq!(previous.previous_observed_at(&s2), Some(2000));
 }
 
 #[test]
-fn previous_complete_empty_when_no_rows() {
-    let previous = PreviousComplete::from_rows(vec![]);
-    assert!(previous.is_empty());
-    assert_eq!(previous.watermark_ms, 0);
+fn previous_complete_without_observations_is_not_compatible() {
+    let previous = previous(vec![]);
+    assert!(!previous.compatible(Some([7; 32])));
 }
 
 #[test]
-fn parent_identity_converts_to_parent_ref() {
-    let key = resource("function", "my-function");
-    let identity = ParentIdentity::from_resource_key(&key);
-    let parent_ref = identity.as_parent_ref();
-    assert_eq!(parent_ref.kind, "function");
-    assert_eq!(parent_ref.id, "my-function");
-}
-
-#[test]
-fn child_family_known_event_names_are_nonempty() {
-    assert!(!ChildFamily::Lambda.known_event_names().is_empty());
-    assert!(!ChildFamily::Sfn.known_event_names().is_empty());
+fn child_family_known_event_names_include_configuration_changes() {
     assert!(ChildFamily::Lambda
         .known_event_names()
         .contains("UpdateFunctionConfiguration"));
@@ -120,9 +142,17 @@ fn child_family_known_event_names_are_nonempty() {
 
 #[test]
 fn is_new_detects_unknown_scopes() {
-    let known = scope("lambda", "ListAliases", Some(resource("function", "fn-1")));
-    let unknown = scope("lambda", "ListAliases", Some(resource("function", "fn-2")));
-    let previous = PreviousComplete::from_rows(vec![(known.clone(), 1000)]);
+    let known = scope(
+        "lambda",
+        "ListAliases",
+        Some(resource("AWS::Lambda::Function", "fn-1")),
+    );
+    let unknown = scope(
+        "lambda",
+        "ListAliases",
+        Some(resource("AWS::Lambda::Function", "fn-2")),
+    );
+    let previous = previous(vec![(known.clone(), 1000)]);
     assert!(!previous.is_new(&known));
     assert!(previous.is_new(&unknown));
 }

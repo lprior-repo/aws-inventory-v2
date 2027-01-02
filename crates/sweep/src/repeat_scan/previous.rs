@@ -1,8 +1,9 @@
 use crate::change_history::ParentRef;
 use inventory_core::inventory::{ResourceKey, ScopeKey};
+use inventory_engine::inventory::{CompletedSweep, SweepId};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ChildFamily {
     Lambda,
     Sfn,
@@ -55,17 +56,38 @@ impl ChildFamily {
                 "UpdateFunctionEventInvokeConfig",
                 "PutProvisionedConcurrencyConfig",
                 "DeleteProvisionedConcurrencyConfig",
+                "TagResource",
+                "UntagResource",
             ]),
             Self::Sfn => BTreeSet::from([
                 "CreateStateMachine",
                 "UpdateStateMachine",
                 "DeleteStateMachine",
                 "PublishStateMachineVersion",
+                "PublishVersion",
                 "CreateStateMachineVersion",
                 "CreateStateMachineAlias",
                 "UpdateStateMachineAlias",
                 "DeleteStateMachineAlias",
+                "TagResource",
+                "UntagResource",
             ]),
+        }
+    }
+
+    #[must_use]
+    pub fn event_source(self) -> &'static str {
+        match self {
+            Self::Lambda => "lambda.amazonaws.com",
+            Self::Sfn => "states.amazonaws.com",
+        }
+    }
+
+    #[must_use]
+    pub fn parent_kind(self) -> &'static str {
+        match self {
+            Self::Lambda => "AWS::Lambda::Function",
+            Self::Sfn => "AWS::StepFunctions::StateMachine",
         }
     }
 }
@@ -74,6 +96,8 @@ impl ChildFamily {
 pub struct ParentIdentity {
     pub kind: String,
     pub id: String,
+    account: String,
+    region: String,
 }
 
 impl ParentIdentity {
@@ -82,6 +106,8 @@ impl ParentIdentity {
         Self {
             kind: key.kind.as_str().to_owned(),
             id: key.id.as_str().to_owned(),
+            account: key.account.as_str().to_owned(),
+            region: key.region.as_str().to_owned(),
         }
     }
 
@@ -92,32 +118,57 @@ impl ParentIdentity {
             id: self.id.clone(),
         }
     }
+
+    #[must_use]
+    pub fn matches(&self, family: ChildFamily, event: &ParentRef) -> bool {
+        let expected_kind = family.parent_kind();
+        if self.kind != expected_kind || event.kind != expected_kind {
+            return false;
+        }
+        if self.id == event.id {
+            return true;
+        }
+        let (service, resource) = match family {
+            ChildFamily::Lambda => ("lambda", "function"),
+            ChildFamily::Sfn => ("states", "stateMachine"),
+        };
+        let partition = self
+            .id
+            .strip_prefix("arn:")
+            .and_then(|arn| arn.split(':').next())
+            .unwrap_or("aws");
+        let expected = format!(
+            "arn:{partition}:{service}:{}:{}:{resource}:{}",
+            self.region, self.account, event.id
+        );
+        self.id == expected
+    }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct PreviousComplete {
+    pub sweep_id: SweepId,
     pub watermark_ms: i64,
+    pub authority_fingerprint: [u8; 32],
     pub observations: BTreeMap<ScopeKey, i64>,
 }
 
 impl PreviousComplete {
     #[must_use]
-    pub fn from_rows(rows: Vec<(ScopeKey, i64)>) -> Self {
-        let mut observations = BTreeMap::new();
-        let mut watermark_ms = 0_i64;
-        for (scope, observed_at_ms) in rows {
-            watermark_ms = watermark_ms.max(observed_at_ms);
-            observations.insert(scope, observed_at_ms);
-        }
+    pub fn from_snapshot(snapshot: CompletedSweep) -> Self {
         Self {
-            watermark_ms,
-            observations,
+            sweep_id: snapshot.sweep_id,
+            watermark_ms: snapshot.started_at_ms,
+            authority_fingerprint: snapshot.authority_fingerprint,
+            observations: snapshot.observations.into_iter().collect(),
         }
     }
 
     #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.watermark_ms <= 0 && self.observations.is_empty()
+    pub fn compatible(&self, fingerprint: Option<[u8; 32]>) -> bool {
+        self.watermark_ms > 0
+            && !self.observations.is_empty()
+            && fingerprint == Some(self.authority_fingerprint)
     }
 
     #[must_use]

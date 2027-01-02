@@ -505,6 +505,11 @@ pub(crate) enum PageStage {
         detail: Option<&'static str>,
         observed_at_ms: i64,
     },
+    CarryForward {
+        previous_sweep: inventory_engine::inventory::SweepId,
+        observed_at_ms: i64,
+        detail: Option<&'static str>,
+    },
     Failure {
         error: SweepError,
         output_shape: Option<String>,
@@ -523,6 +528,7 @@ impl PageStage {
             Self::Commit { .. }
             | Self::Finalize { .. }
             | Self::FinalizeAt { .. }
+            | Self::CarryForward { .. }
             | Self::Failure { .. } => None,
         }
     }
@@ -704,6 +710,26 @@ pub(super) async fn commit_stage(
             context.bootstrap.metrics,
             finalize_at(context.store, lease, outcome, detail, observed_at_ms).await,
         ),
+        PageStage::CarryForward {
+            previous_sweep,
+            observed_at_ms,
+            detail,
+        } => {
+            let result = settlement::carry_forward(
+                context.store,
+                lease.clone(),
+                &previous_sweep,
+                observed_at_ms,
+                detail,
+            )
+            .await;
+            if result.is_err() {
+                context.repeat_scan.bypass_scope(lease.scope());
+                let stage = Box::pin(stage_lease(context, lease.clone(), false)).await;
+                return Box::pin(commit_stage(context, stage, lease)).await;
+            }
+            settled(context.bootstrap.metrics, result)
+        }
         PageStage::Failure {
             error: SweepError::Api(inventory_engine::limiter::ApiError::BucketSaturated),
             ..

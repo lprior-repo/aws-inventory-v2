@@ -89,5 +89,6 @@ pub(super) fn finish(finish: &ScopeFinish) -> Result<usize, StoreError> {
     let mut size = Size::default();
     size.lease(&finish.lease)?;
     size.add_bytes(finish.detail.as_ref().map_or(0, String::len))?;
+    size.add_bytes(finish.carry_forward.as_ref().map_or(0, |sweep| sweep.as_str().len()))?;
     Ok(size.0)
 }

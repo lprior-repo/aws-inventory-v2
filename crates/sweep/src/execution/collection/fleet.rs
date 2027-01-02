@@ -61,6 +61,9 @@ pub(in crate::execution) async fn collect_shared(
             selected_regions.clone(),
         )? {
             Some(plan) => {
+                context
+                    .repeat_scan
+                    .store_plan_fingerprint(plan.authority_fingerprint());
                 store
                     .create_sweep_manifest_with_plan(&sweep, &account, &plan)
                     .await?

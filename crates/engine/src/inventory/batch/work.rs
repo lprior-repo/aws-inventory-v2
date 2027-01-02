@@ -1,5 +1,5 @@
 use super::{BatchCommit, bytes};
-use crate::inventory::{ChangeStats, CommitResult, StoreError, WorkLease};
+use crate::inventory::{ChangeStats, CommitResult, StoreError, SweepId, WorkLease};
 use inventory_core::inventory::ScopeOutcome;
 
 pub struct ScopeFinish {
@@ -7,6 +7,7 @@ pub struct ScopeFinish {
     pub outcome: ScopeOutcome,
     pub observed_at_ms: i64,
     pub detail: Option<String>,
+    pub carry_forward: Option<SweepId>,
 }
 
 impl ScopeFinish {
@@ -18,6 +19,12 @@ impl ScopeFinish {
         crate::inventory::validation::validate_detail(self.detail.as_deref())?;
         if self.observed_at_ms < 0 {
             return Err(StoreError::Invalid("negative observation timestamp"));
+        }
+        if self.carry_forward.is_some()
+            && (self.outcome != ScopeOutcome::Complete
+                || self.carry_forward.as_ref() == Some(self.lease.sweep()))
+        {
+            return Err(StoreError::Invalid("invalid scope carry-forward completion"));
         }
         Ok(())
     }

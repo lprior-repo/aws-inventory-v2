@@ -1,13 +1,14 @@
 use super::previous::{ChildFamily, ParentIdentity, PreviousComplete};
 use crate::change_history::{
-    ChangeWindow, HistoryOutcome, HistoryReader, LookupEventsReader, decide, evaluate_history,
+    ChangeWindow, HistoryOutcome, HistoryReader, LookupEventsReader, evaluate_history,
 };
 use crate::execution::RuntimeContext;
 use crate::execution::page::PageStage;
 use crate::CredentialSource;
 use inventory_core::catalog::runtime::CallablePlan;
-use inventory_core::inventory::ScopeOutcome as StoredOutcome;
-use inventory_engine::inventory::{InventoryStore, WorkLease};
+use inventory_core::inventory::ScopeKey;
+use inventory_engine::inventory::InventoryStore;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 pub const REPEAT_SCAN_UNCHANGED_DETAIL: &str =
@@ -15,31 +16,53 @@ pub const REPEAT_SCAN_UNCHANGED_DETAIL: &str =
 
 #[derive(Default)]
 pub struct State {
-    previous: Mutex<Option<PreviousComplete>>,
-    history: Mutex<Option<HistoryOutcome>>,
+    previous: Mutex<Option<Option<PreviousComplete>>>,
+    history: Mutex<BTreeMap<ChildFamily, HistoryOutcome>>,
+    plan_fingerprint: Mutex<Option<[u8; 32]>>,
+    bypass: Mutex<BTreeSet<ScopeKey>>,
 }
 
 impl State {
-    #[must_use]
-    pub fn previous_clone(&self) -> Option<PreviousComplete> {
+    fn previous_clone(&self) -> Option<Option<PreviousComplete>> {
         self.previous.lock().ok()?.clone()
     }
 
-    pub fn store_previous(&self, previous: PreviousComplete) {
+    fn store_previous(&self, previous: Option<PreviousComplete>) {
         if let Ok(mut guard) = self.previous.lock() {
             *guard = Some(previous);
         }
     }
 
-    #[must_use]
-    pub fn history_clone(&self) -> Option<HistoryOutcome> {
-        self.history.lock().ok()?.clone()
+    fn history_clone(&self, family: ChildFamily) -> Option<HistoryOutcome> {
+        self.history.lock().ok()?.get(&family).cloned()
     }
 
-    pub fn store_history(&self, history: HistoryOutcome) {
+    fn store_history(&self, family: ChildFamily, history: HistoryOutcome) {
         if let Ok(mut guard) = self.history.lock() {
-            *guard = Some(history);
+            guard.insert(family, history);
         }
+    }
+
+    pub fn store_plan_fingerprint(&self, fingerprint: [u8; 32]) {
+        if let Ok(mut guard) = self.plan_fingerprint.lock() {
+            *guard = Some(fingerprint);
+        }
+    }
+
+    fn plan_fingerprint(&self) -> Option<[u8; 32]> {
+        *self.plan_fingerprint.lock().ok()?
+    }
+
+    pub fn bypass_scope(&self, scope: &ScopeKey) {
+        if let Ok(mut guard) = self.bypass.lock() {
+            guard.insert(scope.clone());
+        }
+    }
+
+    fn is_bypassed(&self, scope: &ScopeKey) -> bool {
+        self.bypass
+            .lock()
+            .is_ok_and(|guard| guard.contains(scope))
     }
 }
 
@@ -52,7 +75,7 @@ fn now_ms() -> i64 {
 
 async fn ensure_previous<S: InventoryStore>(
     context: &RuntimeContext<'_, '_, impl CredentialSource, S>,
-) -> PreviousComplete {
+) -> Option<PreviousComplete> {
     if let Some(previous) = context.repeat_scan.previous_clone() {
         return previous;
     }
@@ -61,8 +84,11 @@ async fn ensure_previous<S: InventoryStore>(
         .previous_complete_observations(&context.account)
         .await
     {
-        Ok(rows) => PreviousComplete::from_rows(rows),
-        Err(_) => PreviousComplete::default(),
+        Ok(snapshot) => snapshot.map(PreviousComplete::from_snapshot),
+        Err(error) => {
+            tracing::warn!(%error, "previous complete sweep could not be read; using full collection");
+            None
+        }
     };
     context.repeat_scan.store_previous(previous.clone());
     previous
@@ -73,7 +99,7 @@ async fn ensure_history<S: InventoryStore>(
     previous: &PreviousComplete,
     family: ChildFamily,
 ) -> HistoryOutcome {
-    if let Some(history) = context.repeat_scan.history_clone() {
+    if let Some(history) = context.repeat_scan.history_clone(family) {
         return history;
     }
     let window = ChangeWindow {
@@ -86,41 +112,59 @@ async fn ensure_history<S: InventoryStore>(
         context.bootstrap.client,
         "cloudtrail",
     ) {
-        Ok(reader) => match reader.read(window).await {
+        Ok(reader) => match reader
+            .read_for(
+                window,
+                family.event_source(),
+                family.parent_kind(),
+                &family.known_event_names(),
+            )
+            .await
+        {
             Ok(events) => evaluate_history(window, events, &family.known_event_names()),
             Err(error) => HistoryOutcome::ForceFullRead(error),
         },
         Err(error) => HistoryOutcome::ForceFullRead(error),
     };
-    context.repeat_scan.store_history(history.clone());
+    context
+        .repeat_scan
+        .store_history(family, history.clone());
     history
 }
 
 pub async fn repeat_scan_stage<S: InventoryStore>(
     context: &RuntimeContext<'_, '_, impl CredentialSource, S>,
-    lease: &WorkLease,
+    lease: &inventory_engine::inventory::WorkLease,
     plan: &CallablePlan<'_>,
 ) -> Option<PageStage> {
     let family = ChildFamily::for_scope(plan.service_name(), plan.operation_name())?;
-    if !ChildFamily::is_child_scope(lease.scope()) {
+    if !ChildFamily::is_child_scope(lease.scope())
+        || context.repeat_scan.is_bypassed(lease.scope())
+    {
         return None;
     }
-    let previous = ensure_previous(context).await;
-    if previous.is_empty() {
+    let previous = ensure_previous(context).await?;
+    if !previous.compatible(context.repeat_scan.plan_fingerprint()) {
         return None;
     }
     let history = ensure_history(context, &previous, family).await;
     let parent_key = lease.scope().parent()?;
     let parent = ParentIdentity::from_resource_key(parent_key);
-    let parent_is_new = previous.is_new(lease.scope());
-    match decide(&history, &parent.as_parent_ref(), parent_is_new) {
-        crate::change_history::ReadDecision::Read => None,
-        crate::change_history::ReadDecision::Skip(_) => Some(PageStage::FinalizeAt {
-            outcome: StoredOutcome::Unobserved,
-            detail: Some(REPEAT_SCAN_UNCHANGED_DETAIL),
-            observed_at_ms: previous
-                .previous_observed_at(lease.scope())
-                .unwrap_or(previous.watermark_ms),
-        }),
+    let changed = match &history {
+        HistoryOutcome::ForceFullRead(_) => true,
+        HistoryOutcome::Complete(events) => {
+            previous.is_new(lease.scope())
+                || events
+                    .iter()
+                    .any(|event| parent.matches(family, event))
+        }
+    };
+    if changed {
+        return None;
     }
+    Some(PageStage::CarryForward {
+        previous_sweep: previous.sweep_id,
+        observed_at_ms: now_ms(),
+        detail: Some(REPEAT_SCAN_UNCHANGED_DETAIL),
+    })
 }

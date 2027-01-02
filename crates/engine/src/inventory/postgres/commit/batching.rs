@@ -36,7 +36,7 @@ impl Input<'_> {
                     && page.continuation_digest.is_none()
                     && page.next_token.is_none()
             }
-            Item::Finish(_) => self.tag_finish.is_none(),
+            Item::Finish(item) => self.tag_finish.is_none() && item.carry_forward.is_none(),
         }
     }
 

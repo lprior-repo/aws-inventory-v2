@@ -4,7 +4,7 @@ use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::record::{FieldId, Key, Record, Time, Value, ValueRef};
 use inventory_sdk_runtime::{Context, SdkErrorKind, SdkServiceError};
 use inventory_wire::{MemberIr, ServiceIr, Services, ShapeId, ShapeIr, ShapeKind, invoke_at};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_PAGES: usize = 64;
 const MAX_EVENTS: usize = 100_000;
@@ -16,12 +16,17 @@ struct EventFields {
     resources: FieldId,
     resource_type: FieldId,
     resource_name: FieldId,
+    source: FieldId,
+    read_only: FieldId,
 }
 
 pub trait HistoryReader {
-    fn read(
+    fn read_for(
         &self,
         window: ChangeWindow,
+        event_source: &str,
+        parent_kind: &str,
+        known_event_names: &BTreeSet<&str>,
     ) -> impl Future<Output = Result<Vec<ChangeEvent>, HistoryError>> + Send;
 }
 
@@ -50,7 +55,13 @@ impl<'a> LookupEventsReader<'a> {
 }
 
 impl HistoryReader for LookupEventsReader<'_> {
-    async fn read(&self, window: ChangeWindow) -> Result<Vec<ChangeEvent>, HistoryError> {
+    async fn read_for(
+        &self,
+        window: ChangeWindow,
+        event_source: &str,
+        parent_kind: &str,
+        known_event_names: &BTreeSet<&str>,
+    ) -> Result<Vec<ChangeEvent>, HistoryError> {
         let service = self
             .services
             .get("cloudtrail")
@@ -65,6 +76,8 @@ impl HistoryReader for LookupEventsReader<'_> {
         let token_field = shape_member(output, "NextToken")?.field;
         let event_shape = member_element_shape(service, events_member)?;
         let name_field = shape_member(event_shape, "EventName")?.field;
+        let source_field = shape_member(event_shape, "EventSource")?.field;
+        let read_only_field = shape_member(event_shape, "ReadOnly")?.field;
         let time_field = shape_member(event_shape, "EventTime")?.field;
         let resources_member = shape_member(event_shape, "Resources")?;
         let resources_field = resources_member.field;
@@ -81,6 +94,10 @@ impl HistoryReader for LookupEventsReader<'_> {
                 ),
                 ("EndTime", Value::Time(time_from_ms(window.until_ms)?)),
             ];
+            fields.push((
+                "LookupAttributes",
+                Value::List(vec![lookup_attribute(service, operation.input, parent_kind)?]),
+            ));
             if let Some(value) = token.take() {
                 fields.push(("NextToken", Value::Text(value)));
             }
@@ -104,7 +121,12 @@ impl HistoryReader for LookupEventsReader<'_> {
                     resources: resources_field,
                     resource_type: resource_type_field,
                     resource_name: resource_name_field,
+                    source: source_field,
+                    read_only: read_only_field,
                 },
+                event_source,
+                parent_kind,
+                known_event_names,
                 &mut events,
             )?;
             if events.len() > MAX_EVENTS {
@@ -159,6 +181,9 @@ fn member_element_shape<'a>(
 fn append_page(
     record: &Record,
     fields: EventFields,
+    event_source: &str,
+    parent_kind: &str,
+    known_event_names: &BTreeSet<&str>,
     events: &mut Vec<ChangeEvent>,
 ) -> Result<(), HistoryError> {
     let ValueRef::List(items) = record
@@ -179,6 +204,27 @@ fn append_page(
         else {
             return Err(HistoryError::Unreadable);
         };
+        let Some(ValueRef::Text(source)) = event
+            .get_field(fields.source)
+            .map_err(|_| HistoryError::Unreadable)?
+        else {
+            return Err(HistoryError::Unreadable);
+        };
+        if source != event_source {
+            continue;
+        }
+        let Some(ValueRef::Bool(read_only)) = event
+            .get_field(fields.read_only)
+            .map_err(|_| HistoryError::Unreadable)?
+        else {
+            return Err(HistoryError::Unreadable);
+        };
+        if read_only {
+            continue;
+        }
+        if !known_event_names.contains(name) {
+            return Err(HistoryError::UnknownEvent(String::from(name)));
+        }
         let Some(ValueRef::Time(time)) = event
             .get_field(fields.time)
             .map_err(|_| HistoryError::Unreadable)?
@@ -190,35 +236,40 @@ fn append_page(
             .checked_mul(1_000)
             .and_then(|value| value.checked_add(i64::from(time.nanoseconds() / 1_000_000)))
             .ok_or(HistoryError::Unreadable)?;
-        let Some(parent) = resource_parent(
+        let parents = resource_parents(
             event,
             fields.resources,
             fields.resource_type,
             fields.resource_name,
-        )?
-        else {
+            parent_kind,
+        )?;
+        if parents.is_empty() {
             return Err(HistoryError::UnknownEvent(String::from(name)));
-        };
-        events.push(ChangeEvent {
-            name: EventName(String::from(name)),
-            parent,
-            occurred_at_ms,
-        });
+        }
+        for parent in parents {
+            events.push(ChangeEvent {
+                name: EventName(String::from(name)),
+                parent,
+                occurred_at_ms,
+            });
+        }
     }
     Ok(())
 }
 
-fn resource_parent(
+fn resource_parents(
     event: inventory_core::record::MapRef<'_>,
     resources_field: FieldId,
     resource_type_field: FieldId,
     resource_name_field: FieldId,
-) -> Result<Option<ParentRef>, HistoryError> {
+    parent_kind: &str,
+) -> Result<Vec<ParentRef>, HistoryError> {
+    let mut parents = Vec::new();
     let Some(ValueRef::List(resources)) = event
         .get_field(resources_field)
         .map_err(|_| HistoryError::Unreadable)?
     else {
-        return Ok(None);
+        return Ok(parents);
     };
     for resource in resources.try_iter().map_err(|_| HistoryError::Unreadable)? {
         let ValueRef::Map(resource) = resource.map_err(|_| HistoryError::Unreadable)? else {
@@ -234,15 +285,15 @@ fn resource_parent(
         ) else {
             return Err(HistoryError::Unreadable);
         };
-        if name.is_empty() {
+        if name.is_empty() || kind != parent_kind {
             continue;
         }
-        return Ok(Some(ParentRef {
+        parents.push(ParentRef {
             kind: String::from(kind),
             id: String::from(name),
-        }));
+        });
     }
-    Ok(None)
+    Ok(parents)
 }
 
 fn next_token(record: &Record, token_field: FieldId) -> Result<Option<String>, HistoryError> {
@@ -254,6 +305,38 @@ fn next_token(record: &Record, token_field: FieldId) -> Result<Option<String>, H
         Some(ValueRef::Text(token)) if !token.is_empty() => Ok(Some(String::from(token))),
         _ => Ok(None),
     }
+}
+
+fn lookup_attribute(
+    service: &ServiceIr,
+    input_id: ShapeId,
+    parent_kind: &str,
+) -> Result<Value, HistoryError> {
+    let input = service
+        .shape(input_id)
+        .map_err(|_| HistoryError::Unreadable)?;
+    let attributes = shape_member(input, "LookupAttributes")?;
+    let list = service
+        .shape(attributes.target)
+        .map_err(|_| HistoryError::Unreadable)?;
+    let ShapeKind::List(list) = &list.kind else {
+        return Err(HistoryError::Unreadable);
+    };
+    let attribute = service
+        .shape(list.element.target)
+        .map_err(|_| HistoryError::Unreadable)?;
+    let key = shape_member(attribute, "AttributeKey")?;
+    let value = shape_member(attribute, "AttributeValue")?;
+    Ok(Value::Map(BTreeMap::from([
+        (
+            Key::Field(key.field),
+            Value::Text(String::from("ResourceType")),
+        ),
+        (
+            Key::Field(value.field),
+            Value::Text(String::from(parent_kind)),
+        ),
+    ])))
 }
 
 fn operation_input(

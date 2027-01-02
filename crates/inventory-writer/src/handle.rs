@@ -50,7 +50,56 @@ impl WriterHandle {
             outcome,
             observed_at_ms,
             detail: detail.map(str::to_owned),
+            carry_forward: None,
         })
+        .await?
+        .wait()
+        .await
+    }
+
+    pub async fn carry_forward_scope(
+        &self,
+        lease: WorkLease,
+        previous_sweep: &inventory_engine::inventory::SweepId,
+        observed_at_ms: i64,
+        detail: Option<&str>,
+    ) -> Result<ChangeStats, StoreError> {
+        if detail.is_some_and(|text| text.len() > MAX_OUTCOME_DETAIL_BYTES) {
+            return Err(StoreError::Invalid("scope outcome detail exceeds bounds"));
+        }
+        self.enqueue_finish(ScopeFinish {
+            lease,
+            outcome: ScopeOutcome::Complete,
+            observed_at_ms,
+            detail: detail.map(str::to_owned),
+            carry_forward: Some(previous_sweep.clone()),
+        })
+        .await?
+        .wait()
+        .await
+    }
+
+    pub(crate) async fn carry_forward_scope_tracked(
+        &self,
+        lease: WorkLease,
+        previous_sweep: &inventory_engine::inventory::SweepId,
+        observed_at_ms: i64,
+        detail: Option<&str>,
+        barrier: Arc<AccountBarrier>,
+    ) -> Result<ChangeStats, StoreError> {
+        if detail.is_some_and(|text| text.len() > MAX_OUTCOME_DETAIL_BYTES) {
+            return Err(StoreError::Invalid("scope outcome detail exceeds bounds"));
+        }
+        self.enqueue_finish_tracked(
+            ScopeFinish {
+                lease,
+                outcome: ScopeOutcome::Complete,
+                observed_at_ms,
+                detail: detail.map(str::to_owned),
+                carry_forward: Some(previous_sweep.clone()),
+            },
+            barrier,
+        )
         .await?
         .wait()
         .await
@@ -172,6 +221,7 @@ impl WriterHandle {
                 outcome,
                 observed_at_ms,
                 detail: detail.map(str::to_owned),
+                carry_forward: None,
             },
             barrier,
         )
