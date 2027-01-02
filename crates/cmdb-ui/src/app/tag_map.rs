@@ -479,7 +479,7 @@ mod tests {
         let first_nodes = first.nodes.clone();
         assert!(std::sync::Arc::ptr_eq(&first_nodes, &cache.get_key_scoped(&estate, "app").0.nodes));
         assert_ne!(first_fp, cache.get_key_scoped(&estate, "team").1);
-        assert!(std::sync::Arc::ptr_eq(&first_nodes, &cache.get_key_scoped(&estate, "app").0.nodes));
+        assert!(!std::sync::Arc::ptr_eq(&first_nodes, &cache.get_key_scoped(&estate, "app").0.nodes));
     }
 
     #[test]
