@@ -374,6 +374,12 @@ where
     else {
         return Ok(None);
     };
+    if currency != "USD" {
+        return Err(SavingsInputError::InvalidCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(SavingsInputError::InvalidAmount);
+    }
     live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
 }
 
