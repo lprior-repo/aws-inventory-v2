@@ -34,7 +34,7 @@ pub(super) async fn persist(
     {
         return Err(StoreError::Invalid("previous scope identity differs"));
     }
-    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| i64::try_from(d.as_millis()).unwrap_or(0)).unwrap_or(0);
+    let now_ms = crate::inventory::postgres::work::now()?;
     let current = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<Vec<u8>>)>(
         "SELECT bindings,context,admitted_by_scope FROM inventory.work_queue WHERE sweep_id=$1 AND scope_key=$2 AND state=1 AND generation>0 AND authority_generation=generation AND lease_until>$3",
     )
@@ -43,9 +43,9 @@ pub(super) async fn persist(
     .bind(now_ms)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or(StoreError::StaleLease)?;
+    .ok_or(StoreError::CarryStaleLease)?;
     if current.0 != lease.bindings() || current.1 != lease.context() {
-        return Err(StoreError::StaleLease);
+        return Err(StoreError::CarryStaleLease);
     }
     if persisted_scope(&current_scope)? != *lease.scope() {
         return Err(StoreError::Invalid("current scope key differs"));
@@ -289,11 +289,9 @@ mod tests {
         assert_eq!(row, 42_000);
         Ok(())
     }
-}
+
 
 #[cfg(test)]
-mod carry_tests {
-    use super::tests::*;
     #[tokio::test]
     #[ignore = "requires INVENTORY_POSTGRES_URL"]
     async fn carry_after_lease_expiry_is_stale() -> TestResult {
@@ -306,9 +304,8 @@ mod carry_tests {
         let work = WorkSpec::new(current.clone(), scope, None, vec![1u8; 32])?;
         store.seed_works(&[work]).await?;
         let lease = store.claim(&current, 100_000, 60_000).await?.expect("lease");
-        std::thread::sleep(std::time::Duration::from_secs(2));
         let error = store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await.expect_err("expired lease must be refused");
-        assert!(matches!(error, StoreError::StaleLease));
+        assert!(matches!(error, StoreError::CarryStaleLease));
         Ok(())
     }
     #[tokio::test]
@@ -323,6 +320,25 @@ mod carry_tests {
         let lease = claim_current(&store, &current).await?;
         let error = store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await.expect_err("deleted resource must be refused");
         assert!(matches!(error, StoreError::Invalid("carried resource deleted since previous observation")));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod carry_tests2 {
+    use super::tests::*;
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn carry_unchanged_parent_reobserved_still_succeeds() -> TestResult {
+        let (_db, store) = store().await?;
+        let previous = SweepId::new("carry-unchanged-prev".to_owned())?;
+        let current = SweepId::new("carry-unchanged-cur".to_owned())?;
+        seed_previous(&store, &previous, 42_000).await?;
+        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        let lease = claim_current(&store, &current).await?;
+        store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await?;
+        let row: i64 = sqlx::query_scalar("SELECT observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2").bind(current.as_str()).bind(encode_scope(&child_scope())?).fetch_one(&store.pool).await?;
+        assert_eq!(row, 42_000);
         Ok(())
     }
 }

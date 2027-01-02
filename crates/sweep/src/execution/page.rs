@@ -723,6 +723,9 @@ pub(super) async fn commit_stage(
                 detail,
             )
             .await;
+            if matches!(result, Err(SweepError::Store(inventory_engine::inventory::StoreError::CarryStaleLease))) {
+                return settled(context.bootstrap.metrics, Ok(SweepSummary::default()));
+            }
             if result.is_err() {
                 context.repeat_scan.bypass_scope(lease.scope());
                 let stage = Box::pin(stage_lease(context, lease.clone(), false)).await;

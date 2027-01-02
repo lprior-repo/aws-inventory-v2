@@ -102,6 +102,8 @@ pub enum StoreError {
     CatalogMismatch,
     #[error("stale or invalid work lease")]
     StaleLease,
+    #[error("carried scope lease was lost or expired")]
+    CarryStaleLease,
     #[cfg(feature = "memory-shadow")]
     #[error("operation cancelled before durable publication")]
     Cancelled,
