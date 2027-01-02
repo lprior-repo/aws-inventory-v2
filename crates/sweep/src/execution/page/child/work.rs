@@ -29,11 +29,11 @@ where
     R: RecordRead,
     B: AsRef<ResourceKey>,
 {
-    context: &'a Context<'a, 'a>,
-    rows: &'a [R],
-    batch: WorkBatch<'a, B>,
-    budget: &'a mut PageContextBudget,
-    observe: F,
+    pub context: &'a Context<'a, 'a>,
+    pub rows: &'a [R],
+    pub batch: WorkBatch<'a, B>,
+    pub budget: &'a mut PageContextBudget,
+    pub observe: F,
 }
 
 pub(in crate::execution::page) fn work_with_row_children<R, B, F>(

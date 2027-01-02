@@ -1,4 +1,7 @@
-use super::{Context, Disposition, kinds, snapshots::field};
+use super::{
+    Context, Disposition, kinds,
+    snapshots::{field, item_shape, member},
+};
 use inventory_core::{
     catalog::{
         Target,
@@ -23,17 +26,17 @@ pub(super) struct Inventory<'a> {
 impl<'a> Inventory<'a> {
     fn load(catalog: &'a RuntimeCatalog<'_>) -> Option<Self> {
         let cluster = catalog.lookup("eks", "DescribeCluster")?;
-        let cluster_item = snapshots::item_shape(cluster, cluster.resource_emissions().primary())?;
-        let cluster_name = snapshots::member(&cluster.service(), cluster_item, "name")?.id;
+        let cluster_item = item_shape(cluster, cluster.resource_emissions().primary())?;
+        let cluster_name = member(&cluster.service(), cluster_item, "name")?.id;
         let nodegroup = catalog.lookup("eks", "DescribeNodegroup")?;
-        let nodegroup_item = snapshots::item_shape(
+        let nodegroup_item = item_shape(
             nodegroup,
             nodegroup.resource_emissions().primary(),
         )?;
-        let nodegroup_cluster = snapshots::member(&nodegroup.service(), nodegroup_item, "clusterName")?.id;
+        let nodegroup_cluster = member(&nodegroup.service(), nodegroup_item, "clusterName")?.id;
         let fargate = catalog.lookup("eks", "DescribeFargateProfile")?;
-        let fargate_item = snapshots::item_shape(fargate, fargate.resource_emissions().primary())?;
-        let fargate_cluster = snapshots::member(&fargate.service(), fargate_item, "clusterName")?.id;
+        let fargate_item = item_shape(fargate, fargate.resource_emissions().primary())?;
+        let fargate_cluster = member(&fargate.service(), fargate_item, "clusterName")?.id;
         Some(Self {
             cluster_name,
             nodegroup_cluster,

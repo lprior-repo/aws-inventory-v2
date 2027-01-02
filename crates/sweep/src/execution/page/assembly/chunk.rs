@@ -54,23 +54,23 @@ impl page::Page<'_, '_> {
         if self.emission == Emission::DiscoveryOnly {
             let observations: &[rows::RowIdentity] = &[];
             let member = ResourceId::parse("discovered")?;
-            let (children, expected_children) = child::work_with_row_children(
-                child_context,
-                &chunk.items,
-                child::WorkBatch {
+            let (children, expected_children) = child::work_with_row_children(child::ChildWorkContext {
+                context: child_context,
+                rows: &chunk.items,
+                batch: child::WorkBatch {
                     observations,
                     request: &self.request.record,
                     contexts: &contexts,
                     scope: self.lease.scope(),
                 },
                 budget,
-                |_, _, added| {
+                observe: |_, _, added| {
                     added
                         .iter_mut()
                         .for_each(|child| child.mark_scope_member(member.clone()));
                     Ok(())
                 },
-            )?;
+            })?;
             child::reconcile_scopes(&expected_children, &children)?;
             return Ok(PageParts {
                 children,
@@ -86,18 +86,18 @@ impl page::Page<'_, '_> {
             .collect::<Vec<_>>();
         let references = self.references(&items, &identities)?;
         let tags = rows::tags(self.plan, &items, &identities)?;
-        let (mut children, mut expected_children) = child::work_with_row_children(
-            child_context,
-            &items,
-            child::WorkBatch {
+        let (mut children, mut expected_children) = child::work_with_row_children(child::ChildWorkContext {
+            context: child_context,
+            rows: &items,
+            batch: child::WorkBatch {
                 observations: &identities,
                 request: &self.request.record,
                 contexts: &contexts,
                 scope: self.lease.scope(),
             },
             budget,
-            |_, _, _| Ok(()),
-        )?;
+            observe: |_, _, _| Ok(()),
+        })?;
         drop_redundant_index_tag_read(self.plan, &tags, &mut children, &mut expected_children);
         child::reconcile_scopes(&expected_children, &children)?;
         let observations = rows::observations(
@@ -125,17 +125,17 @@ impl page::Page<'_, '_> {
     ) -> Result<PageParts, SweepError> {
         let identity_text =
             record::IdentityTextValidation::Modeled(self.plan.identity_text("primary")?);
-        let (children, expected_children) = child::work_with_row_children(
-            child_context,
-            &chunk.items,
-            child::WorkBatch::<rows::RowIdentity> {
+        let (children, expected_children) = child::work_with_row_children(child::ChildWorkContext {
+            context: child_context,
+            rows: &chunk.items,
+            batch: child::WorkBatch::<rows::RowIdentity> {
                 observations: &[],
                 request: &self.request.record,
                 contexts,
                 scope: self.lease.scope(),
             },
             budget,
-            |row, ancestry, added| {
+            observe: |row, ancestry, added| {
                 let identity = record::resource_id_validated(
                     row,
                     self.plan.identity(),
@@ -152,7 +152,7 @@ impl page::Page<'_, '_> {
                     .for_each(|child| child.mark_scope_member(identity.clone()));
                 Ok(())
             },
-        )?;
+        })?;
         child::reconcile_scopes(&expected_children, &children)?;
         Ok(PageParts {
             children,
