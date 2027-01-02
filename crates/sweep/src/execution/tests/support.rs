@@ -33,8 +33,17 @@ pub(super) struct Fixture {
 impl Fixture {
     pub async fn new(name: &str) -> TestResult<Self> {
         let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
+        Self::with_catalog(name, &catalog, "iottwinmaker", "ListWorkspaces").await
+    }
+
+    pub async fn with_catalog(
+        name: &str,
+        catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+        service: &str,
+        operation: &str,
+    ) -> TestResult<Self> {
         let plan = catalog
-            .lookup("iottwinmaker", "ListWorkspaces")
+            .lookup(service, operation)
             .ok_or("producer absent")?;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
         let (database, store) = crate::test_store::create(registry).await?;
