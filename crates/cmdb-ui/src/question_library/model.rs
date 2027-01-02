@@ -75,6 +75,10 @@ impl Entry {
                 answer.row_count(),
                 answer.columns.len()
             ));
+            if answer.rows.is_empty() && !self.missing.is_empty() {
+                text.push_str(&self.missing);
+                text.push('\n');
+            }
             push_rows(&mut text, answer);
         } else {
             text.push_str(&format!("{}: {}\n", self.state.label(), self.missing));
@@ -521,6 +525,11 @@ mod tests {
         assert_eq!(entry.answer.as_ref().map(|answer| answer.row_count()), Some(0));
         assert!(entry.missing.starts_with("None found:"));
         assert!(entry.missing.contains("complete capture"));
+        let detail = entry.detail();
+        assert!(detail.contains("Answered: 0 rows, 3 columns"));
+        assert!(detail.contains(entry.missing.as_str()));
+        assert!(detail.contains("revision rev-1"));
+        assert!(detail.contains("account_id | region | resource_id"));
         assert!(is_answerable(&entry));
         let counts = counts(&vec![entry]);
         assert_eq!(counts.answered, 1);
