@@ -9,6 +9,7 @@ mod databases;
 mod network;
 mod policies;
 mod snapshots;
+mod storage;
 
 pub use assess::{Assessment, SCOPE_OPERATIONS, ScopeEvidence, assess, context, reads_kind};
 pub use policies::CHECKS;
@@ -71,6 +72,7 @@ pub struct Context<'a> {
     network: Option<network::Inventory<'a>>,
     containers: Option<containers::Inventory<'a>>,
     databases: Option<databases::Inventory<'a>>,
+    storage: Option<storage::Inventory<'a>>,
     scope_complete: ScopeComplete<'a>,
 }
 
@@ -96,6 +98,7 @@ impl<'a> Context<'a> {
             databases: databases::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),
+            storage: storage::Inventory::build(catalog, records),
             observed_at_ms,
             scope_complete: Box::new(scope_complete),
         }
@@ -523,7 +526,7 @@ mod tests {
             (
                 "backup.expired_recovery_point",
                 "AWS::Backup::RecoveryPoint",
-                "recovery point identity; retention expiry, legal-hold and Vault Lock state",
+                "recovery point identity, status and CalculatedLifecycle DeleteAt (not checked: retention expiry, legal-hold and Vault Lock state)",
             ),
             (
                 "backup.orphaned_cluster_snapshot",
@@ -678,7 +681,7 @@ mod tests {
             (
                 "ebs.unattached_volume",
                 "AWS::EC2::Volume",
-                "volume identity, size and attachment state; unattached duration, pending attachment and recovery use, and exact billed GiB-month",
+                "volume identity, size and attachment state (not checked: unattached duration, pending attachment and recovery use, and exact billed GiB-month)",
             ),
             (
                 "ebs.underused_io2_iops",
@@ -878,7 +881,7 @@ mod tests {
             (
                 "other.unused_efs_throughput",
                 "AWS::EFS::FileSystem",
-                "file system throughput mode; complete 30-day used throughput p95, mount consumers and required minimum",
+                "file system identity, throughput mode and provisioned throughput, complete mount-target inventory (not checked: complete 30-day used throughput p95, mount consumers and required minimum)",
             ),
             (
                 "rds.excess_throughput",
@@ -1002,8 +1005,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 13);
-        assert_eq!(unavailable_count, 147);
+        assert_eq!(snapshot_count, 16);
+        assert_eq!(unavailable_count, 144);
         assert_eq!(
             CHECKS
                 .iter()
