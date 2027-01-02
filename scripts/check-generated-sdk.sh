@@ -17,6 +17,10 @@ if [[ -z "$tree" ]]; then
     printf 'Dependency graph was empty for %s.\n' "$target" >&2
     exit 2
 fi
+if ! printf '%s\n' "$tree" | awk 'NF && !seen { seen = 1; valid = ($1 == "aws-inventory" && $2 ~ /^v[0-9]/) } END { exit !valid }'; then
+    printf 'Dependency graph has no valid aws-inventory root for %s.\n' "$target" >&2
+    exit 2
+fi
 if ! generated=$(printf '%s\n' "$tree" | awk '$1 ~ /^aws-sdk-/ {print $1}' | LC_ALL=C sort -u); then
     printf 'Dependency graph could not be checked for %s.\n' "$target" >&2
     exit 2
