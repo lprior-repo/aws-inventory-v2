@@ -217,6 +217,92 @@ fn merge_name_bytes(total: usize, name: Option<&str>) -> Result<usize, MergeErro
     total.checked_add(name.len()).ok_or(MergeError::NameLimit)
 }
 
+fn aggregate_facet(
+    key: &str,
+    facet: &RecordFacet<'_>,
+    aggregate_input_bytes: &mut usize,
+    aggregate_path_components: &mut usize,
+    aggregate_name_bytes: &mut usize,
+    aggregate_exclusions: &mut usize,
+    aggregate_values: &mut usize,
+    aggregate_map_key_exclusions: &mut usize,
+) -> Result<(), MergeError> {
+    *aggregate_input_bytes = add_input_bytes(
+        *aggregate_input_bytes,
+        path_bytes(&facet.grant.fields)?,
+        MergeError::AuthorizedPaths,
+    )?;
+    *aggregate_path_components = add_path_components(
+        *aggregate_path_components,
+        path_component_count(&facet.grant.fields)?,
+    )?;
+    *aggregate_input_bytes = add_input_bytes(
+        *aggregate_input_bytes,
+        facet.observation.record().as_bytes().len(),
+        MergeError::Record(RecordError::SizeLimit),
+    )?;
+    let (record_values, record_path_components, expanded_path_bytes) =
+        record_resource_counts(facet.observation.record())?;
+    *aggregate_path_components =
+        add_path_components(*aggregate_path_components, record_path_components)?;
+    *aggregate_input_bytes = add_input_bytes(
+        *aggregate_input_bytes,
+        expanded_path_bytes,
+        MergeError::Record(RecordError::SizeLimit),
+    )?;
+    *aggregate_values = aggregate_values
+        .checked_add(record_values)
+        .filter(|count| decision::within_limit(*count, MAX_MERGED_VALUES))
+        .ok_or(MergeError::ValueLimit)?;
+    *aggregate_input_bytes = add_input_bytes(
+        *aggregate_input_bytes,
+        facet.source_key.len(),
+        MergeError::SourceKey,
+    )?;
+    *aggregate_input_bytes = add_input_bytes(
+        *aggregate_input_bytes,
+        std::mem::size_of::<[u8; 32]>(),
+        MergeError::SourceKey,
+    )?;
+    *aggregate_name_bytes = merge_name_bytes(*aggregate_name_bytes, facet.observation.name())?;
+    let exclusions = facet.observation.hash_exclusions();
+    *aggregate_exclusions = aggregate_exclusions
+        .checked_add(exclusions.paths().len())
+        .filter(|count| decision::within_limit(*count, MAX_MERGE_EXCLUSIONS))
+        .ok_or(MergeError::ExclusionLimit)?;
+    *aggregate_map_key_exclusions = aggregate_map_key_exclusions
+        .checked_add(exclusions.map_keys().len())
+        .filter(|count| decision::within_limit(*count, MAX_MERGE_MAP_KEY_EXCLUSIONS))
+        .ok_or(MergeError::ExclusionLimit)?;
+    for path in exclusions.paths() {
+        *aggregate_path_components = add_path_components(*aggregate_path_components, path.len())?;
+        *aggregate_input_bytes = add_input_bytes(
+            *aggregate_input_bytes,
+            path.len()
+                .checked_mul(std::mem::size_of::<u32>())
+                .ok_or(MergeError::ExclusionLimit)?,
+            MergeError::ExclusionLimit,
+        )?;
+    }
+    for exclusion in exclusions.map_keys() {
+        let components = exclusion
+            .path()
+            .len()
+            .checked_add(1)
+            .ok_or(MergeError::ExclusionLimit)?;
+        *aggregate_path_components = add_path_components(*aggregate_path_components, components)?;
+        let bytes = exclusion
+            .path()
+            .len()
+            .checked_mul(std::mem::size_of::<u32>())
+            .and_then(|bytes| bytes.checked_add(exclusion.key().len()))
+            .ok_or(MergeError::ExclusionLimit)?;
+        *aggregate_input_bytes =
+            add_input_bytes(*aggregate_input_bytes, bytes, MergeError::ExclusionLimit)?;
+    }
+    Ok(())
+}
+
 pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeError> {
     if facets.is_empty() {
         return Err(MergeError::Empty);
@@ -251,79 +337,16 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
         {
             return Err(MergeError::Unauthorized);
         }
-        aggregate_input_bytes = add_input_bytes(
-            aggregate_input_bytes,
-            path_bytes(&facet.grant.fields)?,
-            MergeError::AuthorizedPaths,
+        aggregate_facet(
+            key,
+            facet,
+            &mut aggregate_input_bytes,
+            &mut aggregate_path_components,
+            &mut aggregate_name_bytes,
+            &mut aggregate_exclusions,
+            &mut aggregate_values,
+            &mut aggregate_map_key_exclusions,
         )?;
-        aggregate_path_components = add_path_components(
-            aggregate_path_components,
-            path_component_count(&facet.grant.fields)?,
-        )?;
-        aggregate_input_bytes = add_input_bytes(
-            aggregate_input_bytes,
-            facet.observation.record().as_bytes().len(),
-            MergeError::Record(RecordError::SizeLimit),
-        )?;
-        let (record_values, record_path_components, expanded_path_bytes) =
-            record_resource_counts(facet.observation.record())?;
-        aggregate_path_components =
-            add_path_components(aggregate_path_components, record_path_components)?;
-        aggregate_input_bytes = add_input_bytes(
-            aggregate_input_bytes,
-            expanded_path_bytes,
-            MergeError::Record(RecordError::SizeLimit),
-        )?;
-        aggregate_values = aggregate_values
-            .checked_add(record_values)
-            .filter(|count| decision::within_limit(*count, MAX_MERGED_VALUES))
-            .ok_or(MergeError::ValueLimit)?;
-        aggregate_input_bytes = add_input_bytes(
-            aggregate_input_bytes,
-            facet.source_key.len(),
-            MergeError::SourceKey,
-        )?;
-        aggregate_input_bytes = add_input_bytes(
-            aggregate_input_bytes,
-            std::mem::size_of::<[u8; 32]>(),
-            MergeError::SourceKey,
-        )?;
-        aggregate_name_bytes = merge_name_bytes(aggregate_name_bytes, facet.observation.name())?;
-        let exclusions = facet.observation.hash_exclusions();
-        aggregate_exclusions = aggregate_exclusions
-            .checked_add(exclusions.paths().len())
-            .filter(|count| decision::within_limit(*count, MAX_MERGE_EXCLUSIONS))
-            .ok_or(MergeError::ExclusionLimit)?;
-        aggregate_map_key_exclusions = aggregate_map_key_exclusions
-            .checked_add(exclusions.map_keys().len())
-            .filter(|count| decision::within_limit(*count, MAX_MERGE_MAP_KEY_EXCLUSIONS))
-            .ok_or(MergeError::ExclusionLimit)?;
-        for path in exclusions.paths() {
-            aggregate_path_components = add_path_components(aggregate_path_components, path.len())?;
-            aggregate_input_bytes = add_input_bytes(
-                aggregate_input_bytes,
-                path.len()
-                    .checked_mul(std::mem::size_of::<u32>())
-                    .ok_or(MergeError::ExclusionLimit)?,
-                MergeError::ExclusionLimit,
-            )?;
-        }
-        for exclusion in exclusions.map_keys() {
-            let components = exclusion
-                .path()
-                .len()
-                .checked_add(1)
-                .ok_or(MergeError::ExclusionLimit)?;
-            aggregate_path_components = add_path_components(aggregate_path_components, components)?;
-            let bytes = exclusion
-                .path()
-                .len()
-                .checked_mul(std::mem::size_of::<u32>())
-                .and_then(|bytes| bytes.checked_add(exclusion.key().len()))
-                .ok_or(MergeError::ExclusionLimit)?;
-            aggregate_input_bytes =
-                add_input_bytes(aggregate_input_bytes, bytes, MergeError::ExclusionLimit)?;
-        }
     }
 
     if aggregate_exclusions
@@ -1166,7 +1189,7 @@ fn compare_grant_to_field_exclusion(grant: &[Key], observed: &[FieldId]) -> Orde
         let ordering = match (grant.get(index), observed.get(index)) {
             (Some(Key::Field(field)), Some(present_observed)) => field.cmp(present_observed),
             (Some(Key::Name(_)), Some(_)) => Ordering::Greater,
-            _ => Ordering::Equal,
+            (Some(Key::Field(_)), None) | (None, Some(_)) | (None, None) => Ordering::Equal,
         };
         if ordering != Ordering::Equal {
             return ordering;
