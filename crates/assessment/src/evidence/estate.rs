@@ -51,6 +51,7 @@ pub enum EstateReason {
     IncompleteEvidence,
     IdentityMismatch,
     RuleExcluded,
+    MissingParentEvidence,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -639,6 +640,9 @@ fn reason(
     }
     if decision == EstateDecision::Excluded {
         return EstateReason::RuleExcluded;
+    }
+    if decision == EstateDecision::Unknown && matches!(kind, "AWS::Lambda::Version" | "AWS::Lambda::Alias") {
+        return EstateReason::MissingParentEvidence;
     }
     if !evidence_complete {
         return EstateReason::IncompleteEvidence;

@@ -343,6 +343,7 @@ fn reason_code(reason: EstateReason) -> u64 {
         EstateReason::IncompleteEvidence => 14,
         EstateReason::IdentityMismatch => 16,
         EstateReason::RuleExcluded => 15,
+        EstateReason::MissingParentEvidence => 17,
     }
 }
 
@@ -510,6 +511,9 @@ fn record_explanation(record: &inventory_assessment::evidence::estate::EstateRec
         }
         inventory_assessment::evidence::estate::EstateReason::RuleExcluded => {
             "not a separate deployment"
+        }
+        inventory_assessment::evidence::estate::EstateReason::MissingParentEvidence => {
+            "parent resource not found"
         }
     };
     let sources = record

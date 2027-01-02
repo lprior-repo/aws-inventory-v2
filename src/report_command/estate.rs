@@ -53,6 +53,7 @@ pub(crate) const fn reason_name(reason: EstateReason) -> &'static str {
         EstateReason::IncompleteEvidence => "incomplete_evidence",
         EstateReason::IdentityMismatch => "identity_mismatch",
         EstateReason::RuleExcluded => "rule_excluded",
+        EstateReason::MissingParentEvidence => "missing_parent_evidence",
     }
 }
 

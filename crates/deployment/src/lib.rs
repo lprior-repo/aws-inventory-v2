@@ -162,7 +162,11 @@ fn decide(
             Some(_) => present,
         },
         Rule::OrganizationAccount => organization_account(root, catalog, stored)?,
-        Rule::LambdaAlias => lambda_alias(root, catalog, stored)?,
+        Rule::LambdaAlias => lambda_alias(root, catalog, stored, evidence)?,
+        Rule::LambdaChild => match evidence.lambda_parent(*stored) {
+            Some(deployment) => deployment,
+            None => Deployment::Unclassified,
+        },
         Rule::EngineGroup { engine, name } => engine_group(root, catalog, engine, name)?,
         Rule::Role => role(root, catalog)?,
         Rule::RolePolicy => evidence::role_policy(root, stored.id, catalog, scope)?,
@@ -204,21 +208,22 @@ fn lambda_alias(
     root: MapRef<'_>,
     catalog: &Catalog<'_>,
     stored: &Stored<'_>,
+    evidence: &Evidence,
 ) -> Result<Deployment, ClassifyError> {
-    Ok(
-        match (
-            text(root, &["AliasArn"], catalog)?,
-            text(root, &["Name"], catalog)?,
-        ) {
-            (Some(arn), Some(name))
-                if arn == stored.id
-                    && lambda_alias_parent(arn, name, stored.account, stored.region).is_some() =>
-            {
-                Deployment::Deployed
-            }
-            _ => Deployment::Unclassified,
-        },
-    )
+    let (Some(arn), Some(name)) = (
+        text(root, &["AliasArn"], catalog)?,
+        text(root, &["Name"], catalog)?,
+    ) else {
+        return Ok(Deployment::Unclassified);
+    };
+    if arn != stored.id
+        || lambda_alias_parent(arn, name, stored.account, stored.region).is_none()
+    {
+        return Ok(Deployment::Unclassified);
+    }
+    Ok(evidence
+        .lambda_parent(*stored)
+        .unwrap_or(Deployment::Unclassified))
 }
 
 fn role(root: MapRef<'_>, catalog: &Catalog<'_>) -> Result<Deployment, ClassifyError> {
@@ -240,7 +245,26 @@ pub fn lambda_alias_parent<'a>(
     region: &str,
 ) -> Option<&'a str> {
     let (function_arn, alias) = arn.rsplit_once(':')?;
-    let mut parts = function_arn.split(':');
+    let valid_name = |value: &str| {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    };
+    (lambda_function_arn(function_arn, account, region).is_some()
+        && name == alias
+        && name.len() <= 128
+        && valid_name(name)
+        && !name.bytes().all(|byte| byte.is_ascii_digit()))
+    .then_some(function_arn)
+}
+
+pub fn lambda_function_arn<'a>(
+    arn: &'a str,
+    account: &str,
+    region: &str,
+) -> Option<&'a str> {
+    let mut parts = arn.split(':');
     let valid_name = |value: &str| {
         !value.is_empty()
             && value
@@ -258,14 +282,15 @@ pub fn lambda_alias_parent<'a>(
         return None;
     }
     let function = parts.next()?;
-    (parts.next().is_none()
-        && function.len() <= 64
-        && valid_name(function)
-        && name == alias
-        && name.len() <= 128
-        && valid_name(name)
-        && !name.bytes().all(|byte| byte.is_ascii_digit()))
-    .then_some(function_arn)
+    (parts.next().is_none() && function.len() <= 64 && valid_name(function)).then_some(arn)
+}
+
+pub fn lambda_function_of<'a>(id: &'a str, account: &str, region: &str) -> Option<&'a str> {
+    let (function_arn, qualifier) = id.rsplit_once(':')?;
+    if qualifier.is_empty() {
+        return None;
+    }
+    lambda_function_arn(function_arn, account, region)
 }
 
 fn role_name<'a>(root: MapRef<'a>, catalog: &Catalog<'_>) -> Result<&'a str, ClassifyError> {
