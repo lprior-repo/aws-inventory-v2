@@ -22,9 +22,10 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
     }
     let mut partial = Vec::new();
     for row in rows {
-        let name = search_key(&row.name);
+        let displayed = cmdb_ui::naming::short_name(&row.name, &row.id);
+        let name = search_key(&displayed);
         let id = search_key(&row.id);
-        if name.contains(&needle) || id.contains(&needle) {
+        if name.contains(&needle) || id.contains(&needle) || contains(&row.name, &needle) {
             let hits = if name == needle || id == needle {
                 &mut items
             } else {
@@ -32,7 +33,11 @@ pub(crate) fn palette_matches(query: &str, rows: &[Row]) -> Vec<PaletteItem> {
             };
             hits.push(PaletteItem::Resource {
                 key: row.key.clone(),
-                name: row.name.clone(),
+                name: if displayed == row.id {
+                    row.name.clone()
+                } else {
+                    displayed.into_owned()
+                },
                 id: row.id.clone(),
                 account: row.account.clone(),
                 region: row.region.clone(),
@@ -267,6 +272,21 @@ mod tests {
             ));
         }
         assert_eq!(palette_matches("basicfunction", &rows).len(), 2);
+    }
+
+    #[test]
+    fn an_unnamed_resource_is_found_and_labelled_by_its_displayed_name() {
+        let function = "arn:aws:lambda:us-east-1:111111111111:function:basicFunction";
+        let rows = [
+            row("", "arn:aws:iam::111111111111:policy/basicFunction-logs"),
+            row("", function),
+        ];
+        let hits = palette_matches("basicFunction", &rows);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(
+            hits.first().map(PaletteItem::label),
+            Some(format!("basicFunction  ·  {function}"))
+        );
     }
 
     #[test]
