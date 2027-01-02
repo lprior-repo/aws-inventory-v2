@@ -32,6 +32,8 @@ use sha2::Digest;
 
 #[path = "aiv01/acceptance.rs"]
 mod acceptance;
+#[path = "aiv10.rs"]
+mod aiv10;
 #[allow(dead_code, unused_imports)]
 #[path = "../test_support/aiv_common.rs"]
 mod aiv_common;
@@ -51,8 +53,6 @@ mod limits;
 mod ordering;
 #[path = "../test_support/reference_records.rs"]
 mod reference_records;
-#[path = "aiv10.rs"]
-mod aiv10;
 
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
     aiv_common::instance_key(id)

@@ -168,22 +168,55 @@ fn current_savings_requires_usd_and_monthly() {
         period: 1,
     };
     assert_eq!(
-        current_savings_recommendation(&builder, &identity, "wbackup02.current", "EUR", BillingPeriod::Monthly),
+        current_savings_recommendation(
+            &builder,
+            &identity,
+            "wbackup02.current",
+            "EUR",
+            BillingPeriod::Monthly
+        ),
         Err(BackupProjectionError::UnsupportedCurrency)
     );
     assert_eq!(
-        current_savings_recommendation(&builder, &identity, "wbackup02.current", "USD", BillingPeriod::Annual),
+        current_savings_recommendation(
+            &builder,
+            &identity,
+            "wbackup02.current",
+            "USD",
+            BillingPeriod::Annual
+        ),
         Err(BackupProjectionError::UnsupportedBillingPeriod)
     );
     assert_eq!(
-        current_savings_recommendation(&builder, &identity, "wbackup02.current", "usd", BillingPeriod::Monthly),
+        current_savings_recommendation(
+            &builder,
+            &identity,
+            "wbackup02.current",
+            "usd",
+            BillingPeriod::Monthly
+        ),
         Err(BackupProjectionError::UnsupportedCurrency)
     );
     assert_eq!(
-        current_savings_recommendation(&builder, &identity, "wbackup02.current", "EUR", BillingPeriod::Annual),
+        current_savings_recommendation(
+            &builder,
+            &identity,
+            "wbackup02.current",
+            "EUR",
+            BillingPeriod::Annual
+        ),
         Err(BackupProjectionError::UnsupportedCurrency)
     );
-    assert!(current_savings_recommendation(&builder, &identity, "wbackup02.current", "USD", BillingPeriod::Monthly).is_ok());
+    assert!(
+        current_savings_recommendation(
+            &builder,
+            &identity,
+            "wbackup02.current",
+            "USD",
+            BillingPeriod::Monthly
+        )
+        .is_ok()
+    );
 }
 
 #[test]

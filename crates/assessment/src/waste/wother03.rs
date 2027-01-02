@@ -550,10 +550,13 @@ impl<'a> SavingsProjection<'a> {
         ) {
             return Err(ProjectionError::FindingEvidenceMismatch);
         }
-        if currency.as_str() != "USD" || billing_period != BillingPeriod::Monthly {
+        if currency.as_str() != "USD" {
             return Err(ProjectionError::InvalidCurrency(
-                crate::report::csv::savings::SavingsInputError::InvalidCurrency,
+                SavingsInputError::InvalidCurrency,
             ));
+        }
+        if billing_period != BillingPeriod::Monthly {
+            return Err(ProjectionError::UnsupportedBillingPeriod);
         }
         SavingsRecommendationInput::new(self.finding, None, currency.as_str(), billing_period)
             .map_err(ProjectionError::InvalidCurrency)
@@ -572,6 +575,11 @@ pub enum ProjectionError {
     NotObserved,
     #[cfg_attr(not(inventory_verus), error("invalid currency for output: {0}"))]
     InvalidCurrency(#[cfg_attr(not(inventory_verus), source)] SavingsInputError),
+    #[cfg_attr(
+        not(inventory_verus),
+        error("savings must use a monthly billing period")
+    )]
+    UnsupportedBillingPeriod,
 }
 
 #[cfg_attr(not(inventory_verus), derive(thiserror::Error))]

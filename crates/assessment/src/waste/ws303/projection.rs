@@ -163,9 +163,19 @@ pub fn project_recommendation<'a>(
         }
     };
     if projected == amount {
-        Ok(SavingsRecommendationInput::new(finding, amount, currency, billing_period)?)
+        Ok(SavingsRecommendationInput::new(
+            finding,
+            amount,
+            currency,
+            billing_period,
+        )?)
     } else {
-        Ok(SavingsRecommendationInput::new(finding, projected, currency, billing_period)?)
+        Ok(SavingsRecommendationInput::new(
+            finding,
+            projected,
+            currency,
+            billing_period,
+        )?)
     }
 }
 
