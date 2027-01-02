@@ -141,6 +141,46 @@ fn child_family_known_event_names_include_configuration_changes() {
 }
 
 #[test]
+fn canonical_parent_normalises_bare_and_arn_forms() {
+    let bare = super::canonical_parent("AWS::Lambda::Function", "fn-1", Some("123456789012"), Some("us-east-1"));
+    let arn = super::canonical_parent("AWS::Lambda::Function", "arn:aws:lambda:us-east-1:123456789012:function:fn-1", None, None);
+    let qualified = super::canonical_parent("AWS::Lambda::Function", "arn:aws:lambda:us-east-1:123456789012:function:fn-1:prod", None, None);
+    assert_eq!(bare, arn);
+    assert_eq!(bare.unwrap().name, "fn-1");
+    assert_eq!(qualified.unwrap().name, "fn-1");
+    assert!(super::canonical_parent("AWS::Lambda::Function", "", None, None).is_none());
+}
+
+#[test]
+fn parent_identity_matches_qualified_arn_to_bare_name() {
+    let bare = super::ParentIdentity::from_resource_key(&resource("AWS::Lambda::Function", "fn-1"));
+    let event = |id: &str| super::super::super::change_history::ParentRef {
+        kind: "AWS::Lambda::Function".to_owned(),
+        id: id.to_owned(),
+    };
+    assert!(bare.matches(super::ChildFamily::Lambda, &event("arn:aws:lambda:us-east-1:123456789012:function:fn-1:prod")));
+    assert!(bare.matches(super::ChildFamily::Lambda, &event("arn:aws:lambda:us-east-1:123456789012:function:fn-1")));
+    assert!(!bare.matches(super::ChildFamily::Lambda, &event("arn:aws:lambda:us-east-1:123456789012:function:fn-2")));
+}
+
+#[test]
+fn min_observed_at_uses_earliest_scope_not_latest() {
+    let s1 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-1")));
+    let s2 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-2")));
+    let previous = previous(vec![(s1.clone(), 2000), (s2.clone(), 1000)]);
+    assert_eq!(previous.min_observed_at(), 1000);
+    assert_eq!(previous.window_since_ms(), 1000 - 300_000);
+}
+
+#[test]
+fn child_family_matches_version_suffixed_event_names() {
+    assert!(super::ChildFamily::Lambda.is_known_event("UpdateFunctionCode20150331v2"));
+    assert!(super::ChildFamily::Lambda.is_known_event("UpdateFunctionCode"));
+    assert!(super::ChildFamily::Lambda.is_known_event("CreateFunction"));
+    assert!(!super::ChildFamily::Lambda.is_known_event("MysteryEvent"));
+}
+
+#[test]
 fn is_new_detects_unknown_scopes() {
     let known = scope(
         "lambda",

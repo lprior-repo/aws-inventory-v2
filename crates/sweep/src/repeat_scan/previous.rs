@@ -76,6 +76,18 @@ impl ChildFamily {
     }
 
     #[must_use]
+    pub fn is_known_event(self, name: &str) -> bool {
+        self.known_event_names().iter().any(|base| {
+            name == *base
+                || (name.starts_with(base)
+                    && name[base.len()..]
+                        .chars()
+                        .next()
+                        .is_some_and(|digit| digit.is_ascii_digit()))
+        })
+    }
+
+    #[must_use]
     pub fn event_source(self) -> &'static str {
         match self {
             Self::Lambda => "lambda.amazonaws.com",
@@ -121,27 +133,29 @@ impl ParentIdentity {
 
     #[must_use]
     pub fn matches(&self, family: ChildFamily, event: &ParentRef) -> bool {
+        self.match_event(family, event) == ParentMatch::Changed
+    }
+
+    #[must_use]
+    pub fn match_event(&self, family: ChildFamily, event: &ParentRef) -> ParentMatch {
         let expected_kind = family.parent_kind();
         if self.kind != expected_kind || event.kind != expected_kind {
-            return false;
+            return ParentMatch::Unchanged;
         }
-        if self.id == event.id {
-            return true;
-        }
-        let (service, resource) = match family {
-            ChildFamily::Lambda => ("lambda", "function"),
-            ChildFamily::Sfn => ("states", "stateMachine"),
+        let Some(self_canonical) = canonical_parent(&self.kind, &self.id, Some(&self.account), Some(&self.region)) else {
+            return ParentMatch::Unresolvable;
         };
-        let partition = self
-            .id
-            .strip_prefix("arn:")
-            .and_then(|arn| arn.split(':').next())
-            .unwrap_or("aws");
-        let expected = format!(
-            "arn:{partition}:{service}:{}:{}:{resource}:{}",
-            self.region, self.account, event.id
-        );
-        self.id == expected
+        let Some(event_canonical) = canonical_parent(&event.kind, &event.id, None, None) else {
+            return ParentMatch::Unresolvable;
+        };
+        if self_canonical.name == event_canonical.name
+            && (event_canonical.account.as_deref().is_none_or(|account| account == self_canonical.account)
+                || event_canonical.region.as_deref().is_none_or(|region| region == self_canonical.region))
+        {
+            ParentMatch::Changed
+        } else {
+            ParentMatch::Unchanged
+        }
     }
 }
 
@@ -172,6 +186,16 @@ impl PreviousComplete {
     }
 
     #[must_use]
+    pub fn min_observed_at(&self) -> i64 {
+        self.observations.values().copied().min().unwrap_or(0)
+    }
+
+    #[must_use]
+    pub fn window_since_ms(&self) -> i64 {
+        self.min_observed_at().saturating_sub(300_000)
+    }
+
+    #[must_use]
     pub fn previous_observed_at(&self, scope: &ScopeKey) -> Option<i64> {
         self.observations.get(scope).copied()
     }
@@ -180,6 +204,57 @@ impl PreviousComplete {
     pub fn is_new(&self, scope: &ScopeKey) -> bool {
         !self.observations.contains_key(scope)
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ParentMatch {
+    Changed,
+    Unchanged,
+    Unresolvable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanonicalParent {
+    pub kind: String,
+    pub account: String,
+    pub region: String,
+    pub name: String,
+}
+
+#[must_use]
+pub fn canonical_parent(
+    kind: &str,
+    id: &str,
+    account: Option<&str>,
+    region: Option<&str>,
+) -> Option<CanonicalParent> {
+    let mut parts = id.splitn(6, ':');
+    let mut account = account.map(str::to_owned);
+    let mut region = region.map(str::to_owned);
+    let name = if id.starts_with("arn:") {
+        let _arn = parts.next()?;
+        let _partition = parts.next()?;
+        let _service = parts.next()?;
+        region = parts.next().map(str::to_owned);
+        account = parts.next().map(str::to_owned);
+        let resource = parts.next()?;
+        let name = resource.rsplit(':').next()?;
+        if name.is_empty() {
+            return None;
+        }
+        name.to_owned()
+    } else {
+        if id.is_empty() {
+            return None;
+        }
+        id.to_owned()
+    };
+    Some(CanonicalParent {
+        kind: kind.to_owned(),
+        account: account.unwrap_or_default(),
+        region: region.unwrap_or_default(),
+        name,
+    })
 }
 
 #[cfg(test)]

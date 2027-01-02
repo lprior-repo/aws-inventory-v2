@@ -156,6 +156,7 @@ pub(super) async fn carry_forward(
             0,
             stats.resources_deleted,
         )),
+        Err(StoreError::StaleLease) => Ok(SweepSummary::default()),
         Err(error) => Err(SweepError::Store(error)),
     }
 }

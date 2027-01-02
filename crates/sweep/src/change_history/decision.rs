@@ -67,6 +67,18 @@ pub fn decide(outcome: &HistoryOutcome, parent: &ParentRef, parent_is_new: bool)
 }
 
 #[must_use]
+pub fn is_known_event(name: &str, known_event_names: &BTreeSet<&str>) -> bool {
+    known_event_names.iter().any(|base| {
+        name == *base
+            || (name.starts_with(base)
+                && name[base.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|digit| digit.is_ascii_digit()))
+    })
+}
+
+#[must_use]
 pub fn changed_parents(
     window: ChangeWindow,
     events: Vec<ChangeEvent>,
@@ -74,7 +86,7 @@ pub fn changed_parents(
 ) -> Result<BTreeSet<ParentRef>, HistoryError> {
     let mut changed = BTreeSet::new();
     for event in events {
-        if !known_event_names.contains(event.name.0.as_str()) {
+        if !is_known_event(&event.name.0, known_event_names) {
             return Err(HistoryError::UnknownEvent(event.name.0));
         }
         if !window.contains(event.occurred_at_ms) {

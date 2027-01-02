@@ -241,6 +241,34 @@ fn window_contains_boundaries() {
 }
 
 #[test]
+fn version_suffixed_event_names_match_known_bases() {
+    let known = BTreeSet::from(["UpdateFunctionCode", "CreateFunction"]);
+    let outcome = evaluate_history(
+        window(),
+        vec![event("UpdateFunctionCode20150331v2", "lambda", "fn-1", T0 + 100)],
+        &known,
+    );
+    assert!(matches!(outcome, HistoryOutcome::Complete(_)));
+    assert_eq!(
+        changed_parents(window(), vec![event("UpdateFunctionCode20150331v2", "lambda", "fn-1", T0 + 100)], &known),
+        Ok(BTreeSet::from([parent("lambda", "fn-1")]))
+    );
+}
+
+#[test]
+fn unresolvable_parent_forces_full_read() {
+    let outcome = HistoryOutcome::ForceFullRead(HistoryError::UnresolvableParent);
+    assert_eq!(
+        force_full_read_reasons(&outcome),
+        Some(&HistoryError::UnresolvableParent)
+    );
+    assert_eq!(
+        decide(&outcome, &parent("s3", "bucket-a"), false),
+        ReadDecision::Read
+    );
+}
+
+#[test]
 fn overlap_extended_since_never_exceeds_supplied_since() {
     let w = window();
     assert_eq!(w.effective_since_ms(), T0 - OVERLAP);

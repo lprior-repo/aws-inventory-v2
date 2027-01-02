@@ -161,15 +161,24 @@ impl InventoryStore for PgStore {
         &self,
         account: &AccountId,
     ) -> Result<Option<crate::inventory::CompletedSweep>, StoreError> {
-        let last: Option<(String, i64, Vec<u8>)> = sqlx::query_as(
-            "SELECT s.sweep_id,s.started_at,p.authority_fingerprint FROM inventory.sweeps s JOIN inventory.sweep_plans p ON p.sweep_id=s.sweep_id WHERE s.account=$1 AND s.completed=1 AND p.selection_mode='full' AND p.plan_complete AND p.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=s.sweep_id) ORDER BY s.ended_at DESC,s.sweep_id DESC LIMIT 1",
+        let last: Option<(String, i64, Vec<u8>, i64)> = sqlx::query_as(
+            "SELECT s.sweep_id,s.started_at,p.authority_fingerprint,p.planned_count FROM inventory.sweeps s JOIN inventory.sweep_plans p ON p.sweep_id=s.sweep_id WHERE s.account=$1 AND s.completed=1 AND p.selection_mode='full' AND p.plan_complete AND p.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=s.sweep_id) ORDER BY s.ended_at DESC,s.sweep_id DESC LIMIT 1",
         )
         .bind(account.as_str())
         .fetch_optional(&self.pool)
         .await?;
-        let Some((sweep_id, started_at_ms, fingerprint)) = last else {
+        let Some((sweep_id, started_at_ms, fingerprint, planned_count)) = last else {
             return Ok(None);
         };
+        let complete_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM inventory.scope_outcomes WHERE sweep_id=$1 AND outcome='complete'",
+        )
+        .bind(&sweep_id)
+        .fetch_one(&self.pool)
+        .await?;
+        if complete_count != planned_count {
+            return Ok(None);
+        }
         let authority_fingerprint: [u8; 32] = fingerprint
             .try_into()
             .map_err(|_| StoreError::Invalid("previous sweep authority fingerprint is invalid"))?;

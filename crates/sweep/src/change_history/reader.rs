@@ -1,4 +1,4 @@
-use super::decision::ChangeWindow;
+use super::decision::{ChangeWindow, is_known_event};
 use super::events::{ChangeEvent, EventName, HistoryError, ParentRef};
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::record::{FieldId, Key, Record, Time, Value, ValueRef};
@@ -96,7 +96,12 @@ impl HistoryReader for LookupEventsReader<'_> {
             ];
             fields.push((
                 "LookupAttributes",
-                Value::List(vec![lookup_attribute(service, operation.input, parent_kind)?]),
+                Value::List(vec![lookup_attribute(
+                    service,
+                    operation.input,
+                    "EventSource",
+                    event_source,
+                )?]),
             ));
             if let Some(value) = token.take() {
                 fields.push(("NextToken", Value::Text(value)));
@@ -222,7 +227,7 @@ fn append_page(
         if read_only {
             continue;
         }
-        if !known_event_names.contains(name) {
+        if !is_known_event(name, known_event_names) {
             return Err(HistoryError::UnknownEvent(String::from(name)));
         }
         let Some(ValueRef::Time(time)) = event
@@ -236,13 +241,16 @@ fn append_page(
             .checked_mul(1_000)
             .and_then(|value| value.checked_add(i64::from(time.nanoseconds() / 1_000_000)))
             .ok_or(HistoryError::Unreadable)?;
-        let parents = resource_parents(
+        let (parents, unresolvable) = resource_parents(
             event,
             fields.resources,
             fields.resource_type,
             fields.resource_name,
             parent_kind,
         )?;
+        if unresolvable {
+            return Err(HistoryError::UnresolvableParent);
+        }
         if parents.is_empty() {
             return Err(HistoryError::UnknownEvent(String::from(name)));
         }
@@ -263,13 +271,14 @@ fn resource_parents(
     resource_type_field: FieldId,
     resource_name_field: FieldId,
     parent_kind: &str,
-) -> Result<Vec<ParentRef>, HistoryError> {
+) -> Result<(Vec<ParentRef>, bool), HistoryError> {
     let mut parents = Vec::new();
+    let mut unresolvable = false;
     let Some(ValueRef::List(resources)) = event
         .get_field(resources_field)
         .map_err(|_| HistoryError::Unreadable)?
     else {
-        return Ok(parents);
+        return Ok((parents, unresolvable));
     };
     for resource in resources.try_iter().map_err(|_| HistoryError::Unreadable)? {
         let ValueRef::Map(resource) = resource.map_err(|_| HistoryError::Unreadable)? else {
@@ -285,7 +294,11 @@ fn resource_parents(
         ) else {
             return Err(HistoryError::Unreadable);
         };
-        if name.is_empty() || kind != parent_kind {
+        if kind != parent_kind {
+            continue;
+        }
+        if name.is_empty() || !name.starts_with("arn:") && name.len() < 2 {
+            unresolvable = true;
             continue;
         }
         parents.push(ParentRef {
@@ -293,7 +306,7 @@ fn resource_parents(
             id: String::from(name),
         });
     }
-    Ok(parents)
+    Ok((parents, unresolvable))
 }
 
 fn next_token(record: &Record, token_field: FieldId) -> Result<Option<String>, HistoryError> {
@@ -310,7 +323,8 @@ fn next_token(record: &Record, token_field: FieldId) -> Result<Option<String>, H
 fn lookup_attribute(
     service: &ServiceIr,
     input_id: ShapeId,
-    parent_kind: &str,
+    key: &str,
+    value: &str,
 ) -> Result<Value, HistoryError> {
     let input = service
         .shape(input_id)
@@ -325,16 +339,16 @@ fn lookup_attribute(
     let attribute = service
         .shape(list.element.target)
         .map_err(|_| HistoryError::Unreadable)?;
-    let key = shape_member(attribute, "AttributeKey")?;
-    let value = shape_member(attribute, "AttributeValue")?;
+    let attribute_key = shape_member(attribute, "AttributeKey")?;
+    let attribute_value = shape_member(attribute, "AttributeValue")?;
     Ok(Value::Map(BTreeMap::from([
         (
-            Key::Field(key.field),
-            Value::Text(String::from("ResourceType")),
+            Key::Field(attribute_key.field),
+            Value::Text(String::from(key)),
         ),
         (
-            Key::Field(value.field),
-            Value::Text(String::from(parent_kind)),
+            Key::Field(attribute_value.field),
+            Value::Text(String::from(value)),
         ),
     ])))
 }
