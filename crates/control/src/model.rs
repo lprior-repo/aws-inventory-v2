@@ -223,7 +223,13 @@ impl<'de> serde::de::Visitor<'de> for NoFields {
         formatter.write_str("no fields")
     }
 
-    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, _: A) -> std::result::Result<(), A::Error> {
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(
+        self,
+        mut seq: A,
+    ) -> std::result::Result<(), A::Error> {
+        if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
+            return Err(serde::de::Error::invalid_length(1, &self));
+        }
         Ok(())
     }
 
