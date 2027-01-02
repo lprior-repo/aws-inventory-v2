@@ -89,7 +89,7 @@ fn decode_indexed_number_tokens(
         remaining: number_tokens,
         ordinal: 0,
     };
-    index.visit(&root)?;
+    index.visit(root)?;
     if !index.remaining.is_empty() {
         return Err(DecodeError::Malformed);
     }
@@ -204,26 +204,13 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
         if self.consume(b'}') {
             return Ok(Value::Object(values));
         }
-        while self.object_entry_bounded(&mut values, depth)? {
+        while self.object_entry(&mut values, depth)? {
             if self.consume(b'}') {
                 return Ok(Value::Object(values));
             }
             self.require(b',')?;
         }
         Ok(Value::Object(values))
-    }
-
-    fn object_entry_bounded(
-        &mut self,
-        values: &mut Map<String, Value>,
-        depth: usize,
-    ) -> Result<bool, DecodeError> {
-        if !TRACK_NUMBERS
-            && (values.len() >= self.max_items || self.nodes >= self.limit)
-        {
-            return Err(DecodeError::InputLimitExceeded);
-        }
-        self.object_entry(values, depth)
     }
 
     fn object_entry(
@@ -256,24 +243,13 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
         if self.consume(b']') {
             return Ok(Value::Array(values));
         }
-        while self.array_entry_bounded(&mut values, depth)? {
+        while self.array_entry(&mut values, depth)? {
             if self.consume(b']') {
                 return Ok(Value::Array(values));
             }
             self.require(b',')?;
         }
         Ok(Value::Array(values))
-    }
-
-    fn array_entry_bounded(
-        &mut self,
-        values: &mut Vec<Value>,
-        depth: usize,
-    ) -> Result<bool, DecodeError> {
-        if !TRACK_NUMBERS && values.len() >= self.max_items {
-            return Err(DecodeError::InputLimitExceeded);
-        }
-        self.array_entry(values, depth)
     }
 
     fn array_entry(&mut self, values: &mut Vec<Value>, depth: usize) -> Result<bool, DecodeError> {
