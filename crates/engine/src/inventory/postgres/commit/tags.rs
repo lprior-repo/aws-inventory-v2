@@ -462,7 +462,33 @@ async fn dedicated_producer_scope(
     .bind(sweep.as_str())
     .fetch_one(&mut **tx)
     .await?;
-    Ok(member_exists.then_some(root_source))
+    if member_exists {
+        return Ok(Some(root_source));
+    }
+    immediate_parent_scope(tx, sweep, owner, &child_source, &root_key).await
+}
+
+async fn immediate_parent_scope(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    owner: &ResourceKey,
+    child_source: &[u8],
+    root_key: &[u8],
+) -> Result<Option<Vec<u8>>, StoreError> {
+    sqlx::query_scalar(
+        "SELECT scope_key FROM inventory.scope_members WHERE account=$1 AND region=$2 \
+         AND child_scope=$3 AND member_id=$4 AND observed_sweep=$5 AND missing_complete<2 \
+         AND planned_root_scope_key=$6 \
+         ORDER BY scope_key LIMIT 1",
+    )
+    .bind(owner.account.as_str())
+    .bind(owner.region.as_str())
+    .bind(child_source)
+    .bind(owner.id.as_str())
+    .bind(sweep.as_str())
+    .bind(root_key)
+    .fetch_optional(&mut **tx)
+    .await
 }
 
 async fn status(

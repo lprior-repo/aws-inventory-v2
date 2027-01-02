@@ -381,8 +381,8 @@ impl Producer {
     }
 
     pub async fn flush_lane(&self, lane: usize) -> Result<(), StoreError> {
-        let deadline = self.deadline()?;
-        let admission = self.reserve_lane(lane, deadline).await?;
+        let admission = self.reserve_lane(lane, self.deadline()?).await?;
+        let reply_deadline = self.deadline()?;
         let slot = self.reserve_slot(lane)?;
         let (sender, receiver) = oneshot::channel();
         slot.send(Queued::new(
@@ -393,7 +393,7 @@ impl Producer {
                 .ok_or(StoreError::Invalid("group writer lane is absent"))?
                 .progress_handle(),
         ));
-        timeout_at(deadline, receiver)
+        timeout_at(reply_deadline, receiver)
             .await
             .map_err(|_| error::unknown())?
             .map_err(|_| error::unknown())
