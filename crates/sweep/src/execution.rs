@@ -75,7 +75,6 @@ pub(crate) struct BootstrapContext<'a, 'catalog, C: CredentialSource> {
     pub shutdown_grace: Duration,
     pub _credential_source: std::marker::PhantomData<&'a C>,
     pub cooperative_pages: bool,
-    pub discovered_regions: std::sync::Mutex<Option<Vec<Region>>>,
 }
 
 pub(crate) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: InventoryStore> {

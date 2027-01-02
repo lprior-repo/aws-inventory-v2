@@ -95,18 +95,10 @@ async fn regions_for_plan(
     account: Option<&AccountId>,
 ) -> Result<Vec<Region>, SweepError> {
     let requested = context.config.requested_region()?;
-    if let Ok(mut guard) = context.discovered_regions.lock() {
-        if let Some(regions) = guard.clone() {
-            return narrow_regions(regions, requested);
-        }
-    }
     let (regions_path, region_name_path) = region_paths(plan)?;
     let response = execute(context, plan, account).await?;
     let rows = record::item_records(&response.record, &ItemPlan::Path(regions_path.into()))?;
     let regions = parse_regions(&rows, region_name_path)?;
-    if let Ok(mut guard) = context.discovered_regions.lock() {
-        *guard = Some(regions.clone());
-    }
     narrow_regions(regions, requested)
 }
 

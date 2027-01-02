@@ -303,7 +303,6 @@ impl Resources {
             shutdown_grace: self.shutdown_grace,
             _credential_source: std::marker::PhantomData,
             cooperative_pages: self.cooperative_pages,
-            discovered_regions: std::sync::Mutex::new(None),
         }
     }
 }
