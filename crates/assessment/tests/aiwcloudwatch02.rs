@@ -1854,13 +1854,59 @@ fn cloudwatch_prices_and_savings_output_require_usd() -> Result<(), Box<dyn Erro
         project(&view, &safe, std::slice::from_ref(&candidate))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
-    ensure!(matches!(
+    ensure_eq!(
         encode_savings_candidates(
             &view,
             &safe,
             std::slice::from_ref(&candidate),
             "EUR",
             BillingPeriod::Monthly,
+        )?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,EUR,monthly,unknown\r\n"),
+    );
+    Ok(())
+}
+
+#[test]
+fn priced_candidate_requires_monthly_and_usd_before_period() -> Result<(), Box<dyn Error>> {
+    let resource = key()?;
+    let source = b"logs://fractional-quote";
+    let subject = resource.id.as_str().as_bytes();
+    let finding = finding(source, subject, 53)?;
+    let view = view(&finding, &resource, source)?;
+    let safe = safe_report(&view)?;
+    let bound = view.findings().next().ok_or("fixture finding")?;
+    let index = price_index(2_500_000_000, "USD", "GB-Mo")?;
+    let region = Region::parse(CW_REGION)?;
+    let rate_candidates = [RateCandidate {
+        sku: CW_SKU,
+        dimension_code: CW_DIMENSION,
+    }];
+    let candidate = SavingsCandidate::new(
+        bound,
+        CheckId::OldDebugRetention,
+        bind_evidence_to_supplier(debug_evidence(), bound.resource(), source),
+        &index,
+        quote_query(&region, &rate_candidates, Currency::USD)?,
+        CleanupSafety::Clear,
+    );
+    ensure!(matches!(
+        encode_savings_candidates(
+            &view,
+            &safe,
+            std::slice::from_ref(&candidate),
+            "USD",
+            BillingPeriod::Annual,
+        ),
+        Err(CloudWatchSavingsError::BillingPeriodMismatch),
+    ));
+    ensure!(matches!(
+        encode_savings_candidates(
+            &view,
+            &safe,
+            std::slice::from_ref(&candidate),
+            "EUR",
+            BillingPeriod::Annual,
         ),
         Err(CloudWatchSavingsError::CurrencyMismatch),
     ));

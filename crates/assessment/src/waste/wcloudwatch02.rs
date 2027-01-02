@@ -1677,6 +1677,7 @@ where
 fn validate_savings_candidates(
     candidates: &[SavingsCandidate<'_>],
     currency: &str,
+    period: BillingPeriod,
 ) -> Result<(), CloudWatchSavingsError> {
     if candidates.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(CloudWatchSavingsError::TooManyCandidates {
@@ -1684,16 +1685,27 @@ fn validate_savings_candidates(
             max: MAX_SAVINGS_RECOMMENDATIONS,
         });
     }
-    let output_currency =
-        Currency::parse(currency).map_err(|_| SavingsInputError::InvalidCurrency)?;
-    if output_currency != Currency::USD {
-        return Err(CloudWatchSavingsError::CurrencyMismatch);
-    }
-    if candidates.iter().any(|candidate| {
-        matches!(candidate.classification, Classification::Priced { .. })
-            && candidate.currency != output_currency
-    }) {
-        return Err(CloudWatchSavingsError::CurrencyMismatch);
+    for candidate in candidates {
+        let Classification::Priced { monthly_savings } = candidate.classification else {
+            continue;
+        };
+        let text = candidate
+            .amount
+            .as_deref()
+            .ok_or(CloudWatchSavingsError::AmountMismatch)?;
+        if monthly_savings < 0
+            || DecimalScaled::parse(text).map(DecimalScaled::scaled_units) != Ok(monthly_savings)
+        {
+            return Err(CloudWatchSavingsError::AmountMismatch);
+        }
+        let output_currency =
+            Currency::parse(currency).map_err(|_| SavingsInputError::InvalidCurrency)?;
+        if candidate.currency != Currency::USD || output_currency != Currency::USD {
+            return Err(CloudWatchSavingsError::CurrencyMismatch);
+        }
+        if period != BillingPeriod::Monthly {
+            return Err(CloudWatchSavingsError::BillingPeriodMismatch);
+        }
     }
     Ok(())
 }
@@ -1746,7 +1758,7 @@ pub fn encode_savings_candidates<'view, 'data>(
 where
     'view: 'data,
 {
-    validate_savings_candidates(candidates, currency)?;
+    validate_savings_candidates(candidates, currency, period)?;
     let mut seen = crate::waste::live_consumer::FirstSeen::try_new(
         candidates.len(),
         CloudWatchSavingsError::Allocation,
