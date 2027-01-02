@@ -98,6 +98,7 @@ fn classification(error: &SweepError) -> (&'static str, Option<&'static str>) {
         | SweepError::Catalog(_)
         | SweepError::Model(_)
         | SweepError::Store(_)
+        | SweepError::SweepPlan(_)
         | SweepError::Operation(_)
         | SweepError::WorkerStart(_)
         | SweepError::WorkerPanicked

@@ -5,7 +5,7 @@ use inventory_core::inventory::{Region, RegionId};
 use inventory_core::record::{FieldId, Key, Record, Time, Value, ValueRef};
 use inventory_engine::limiter::ApiExecutor;
 use inventory_sdk_runtime::{Context, SdkErrorKind, SdkServiceError};
-use inventory_wire::{MemberIr, ServiceIr, Services, ShapeId, ShapeIr, ShapeKind, invoke_at};
+use inventory_wire::{MemberIr, ServiceIr, Services, ShapeId, ShapeIr, ShapeKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::{SweepError, call::Call, execution::routing, input::{InputField, empty_record}};
@@ -140,7 +140,7 @@ impl HistoryReader for LookupEventsReader<'_> {
                 .collect::<Result<Vec<InputField>, HistoryError>>()?;
             let region = Region::Regional(RegionId::parse(&self.region).map_err(|_| HistoryError::Unreadable)?);
             let page = Call {
-                services: &*self.services,
+                services: &self.services,
                 context: self.context,
                 executor: self.executor,
                 plan,

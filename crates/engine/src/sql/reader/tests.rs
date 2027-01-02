@@ -168,7 +168,7 @@ async fn native_reader_case(pool: &PgPool, owner_url: &str, role: &str) -> TestR
     .await?;
     if !matches!(
         ReaderUrl::establish_native(&url).await,
-        Err(SqlError::ReaderRequired)
+        Err(SqlError::ReaderPolicy(crate::sql::reader::policy::ReaderPolicyError::ReaderRequired))
     ) {
         return Err("native reader accepted an inventory write grant".into());
     }

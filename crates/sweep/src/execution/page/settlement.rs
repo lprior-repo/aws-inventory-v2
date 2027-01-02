@@ -80,6 +80,7 @@ fn failure_outcome(error: &SweepError, continued: bool) -> StoredOutcome {
         | SweepError::Catalog(_)
         | SweepError::Model(_)
         | SweepError::Store(_)
+        | SweepError::SweepPlan(_)
         | SweepError::Absent(_)
         | SweepError::Operation(_)
         | SweepError::WorkerStart(_)

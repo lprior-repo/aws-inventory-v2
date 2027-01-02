@@ -41,16 +41,14 @@ pub fn evaluate_history(
 #[must_use]
 pub fn is_known_event(name: &str, known_event_names: &BTreeSet<&str>) -> bool {
     known_event_names.iter().any(|base| {
-        name == *base
-            || (name.starts_with(base)
-                && name[base.len()..]
-                    .chars()
-                    .next()
-                    .is_some_and(|digit| digit.is_ascii_digit()))
+        name.strip_prefix(base).is_some_and(|rest| {
+            rest.chars()
+                .next()
+                .is_none_or(|digit| digit.is_ascii_digit())
+        })
     })
 }
 
-#[must_use]
 pub fn changed_parents(
     window: ChangeWindow,
     events: Vec<ChangeEvent>,
@@ -62,7 +60,7 @@ pub fn changed_parents(
             return Err(HistoryError::UnknownEvent(event.name.0));
         }
         if event.occurred_at_ms > window.until_ms {
-            changed.insert(event.parent.clone());
+            changed.insert(event.parent);
             continue;
         }
         if !window.contains(event.occurred_at_ms) {
