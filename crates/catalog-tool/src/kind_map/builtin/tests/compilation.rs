@@ -194,6 +194,7 @@ fn given_unregistered_relation_target_when_compiled_with_pin_then_unknown_kind_i
             relation: "LOGS_TO",
             scope: "account_region",
             guard: None,
+            json_doc: None,
         }];
         let source = MappingSource {
             cfn: &cfn,

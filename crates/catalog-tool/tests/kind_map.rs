@@ -71,6 +71,7 @@ const MAP: MappingSource<'static> = MappingSource {
         relation: "IN_VPC",
         scope: "account_region",
         guard: None,
+        json_doc: None,
     }],
     relation_targets: &[],
     parent_relations: &[],

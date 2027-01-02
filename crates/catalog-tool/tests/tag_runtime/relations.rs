@@ -105,6 +105,7 @@ fn relation_fixture(detail_callable: bool, same_kind: bool) -> TestResult<Vec<u8
             relation: "LINKS_TO",
             scope: "account_region",
             guard: None,
+            json_doc: None,
         }],
         ..kind_map::MappingSource::default()
     };

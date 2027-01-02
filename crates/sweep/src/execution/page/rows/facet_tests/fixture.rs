@@ -86,6 +86,7 @@ fn compile(candidates: bool, secondary: bool, branched: bool) -> TestResult<Vec<
         relation: "USES_BROWSER_SETTINGS",
         scope: "account_region",
         guard: None,
+        json_doc: None,
     };
     let mut relations = vec![primary];
     if secondary {
@@ -101,6 +102,7 @@ fn compile(candidates: bool, secondary: bool, branched: bool) -> TestResult<Vec<
             relation: "USES_METADATA_SETTINGS",
             scope: "account_region",
             guard: None,
+            json_doc: None,
         });
     }
     let kinds = kind_map::MappingSource {
