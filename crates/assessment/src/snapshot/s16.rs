@@ -217,16 +217,39 @@ fn merge_name_bytes(total: usize, name: Option<&str>) -> Result<usize, MergeErro
     total.checked_add(name.len()).ok_or(MergeError::NameLimit)
 }
 
+struct AggregateTotals {
+    input_bytes: usize,
+    path_components: usize,
+    name_bytes: usize,
+    exclusions: usize,
+    values: usize,
+    map_key_exclusions: usize,
+}
+
+impl AggregateTotals {
+    fn new() -> Self {
+        Self {
+            input_bytes: 0,
+            path_components: 0,
+            name_bytes: 0,
+            exclusions: 0,
+            values: 0,
+            map_key_exclusions: 0,
+        }
+    }
+}
+
 fn aggregate_facet(
     key: &str,
     facet: &RecordFacet<'_>,
-    aggregate_input_bytes: &mut usize,
-    aggregate_path_components: &mut usize,
-    aggregate_name_bytes: &mut usize,
-    aggregate_exclusions: &mut usize,
-    aggregate_values: &mut usize,
-    aggregate_map_key_exclusions: &mut usize,
+    totals: &mut AggregateTotals,
 ) -> Result<(), MergeError> {
+    let aggregate_input_bytes = &mut totals.input_bytes;
+    let aggregate_path_components = &mut totals.path_components;
+    let aggregate_name_bytes = &mut totals.name_bytes;
+    let aggregate_exclusions = &mut totals.exclusions;
+    let aggregate_values = &mut totals.values;
+    let aggregate_map_key_exclusions = &mut totals.map_key_exclusions;
     *aggregate_input_bytes = add_input_bytes(
         *aggregate_input_bytes,
         path_bytes(&facet.grant.fields)?,
@@ -311,12 +334,7 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
         return Err(MergeError::FacetLimit);
     }
     let key = facets.first().ok_or(MergeError::Empty)?.observation.key();
-    let mut aggregate_input_bytes = 0usize;
-    let mut aggregate_path_components = 0usize;
-    let mut aggregate_name_bytes = 0usize;
-    let mut aggregate_exclusions = 0usize;
-    let mut aggregate_values = 0usize;
-    let mut aggregate_map_key_exclusions = 0usize;
+    let mut totals = AggregateTotals::new();
     let mut ordered = crate::try_vec_exact(facets.len(), MergeError::FacetLimit)?;
     ordered.extend_from_slice(facets);
 
@@ -337,20 +355,11 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
         {
             return Err(MergeError::Unauthorized);
         }
-        aggregate_facet(
-            key,
-            facet,
-            &mut aggregate_input_bytes,
-            &mut aggregate_path_components,
-            &mut aggregate_name_bytes,
-            &mut aggregate_exclusions,
-            &mut aggregate_values,
-            &mut aggregate_map_key_exclusions,
-        )?;
+        aggregate_facet(key, facet, &mut totals)?;
     }
 
-    if aggregate_exclusions
-        .checked_add(aggregate_map_key_exclusions)
+    if totals.exclusions
+        .checked_add(totals.map_key_exclusions)
         .is_none_or(|count| !decision::within_limit(count, MAX_MERGE_EXCLUSIONS))
     {
         return Err(MergeError::ExclusionLimit);

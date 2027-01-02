@@ -49,9 +49,10 @@ impl Decoded {
 
     fn number_token(&self, value: &Value) -> Option<&NumberToken> {
         let address = ptr::from_ref(value).addr();
-        let Ok(index) = self.number_tokens.binary_search_by_key(&address, |entry| entry.ordinal_or_address) else {
-            return None;
-        };
+        let index = self
+            .number_tokens
+            .binary_search_by_key(&address, |entry| entry.ordinal_or_address)
+            .ok()?;
         self.number_tokens.get(index)
     }
 }

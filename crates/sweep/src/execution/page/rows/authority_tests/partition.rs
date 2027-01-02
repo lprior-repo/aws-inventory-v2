@@ -109,19 +109,16 @@ async fn projected_page_with_writer(
     Ok(bindings)
 }
 
-struct MixedWriterPhaseFixture<'a> {
-    store: &'a PgStore,
-    pool: &'a PgPool,
-    catalog: &'a RuntimeCatalog<'a>,
-    sweep: &'a str,
-    work_key: &'a [u8],
+async fn mixed_writer_phase(
+    store: &PgStore,
+    pool: &PgPool,
+    catalog: &RuntimeCatalog<'_>,
+    sweep: &str,
+    work_key: &[u8],
     legacy: bool,
     positive: bool,
     at: i64,
-}
-
-async fn mixed_writer_phase(fixture: MixedWriterPhaseFixture<'_>) -> TestResult {
-    let MixedWriterPhaseFixture { store, pool, catalog, sweep, work_key, legacy, positive, at } = fixture;
+) -> TestResult {
     let work = projected_work(&SweepId::new(sweep.to_owned())?, 33, None, "shared")?;
     let actual_key = inventory_engine::inventory::encode_scope_key(work.scope())?;
     assert_eq!(actual_key.as_slice(), work_key);
@@ -537,8 +534,10 @@ async fn given_one_contextual_work_key_with_mixed_writers_when_a_legacy_miss_rec
     ];
     let mut retiring_owner = None;
     for (index, (sweep, legacy, positive, at, expected)) in phases.into_iter().enumerate() {
-        mixed_writer_phase(MixedWriterPhaseFixture { store: &store, pool: &pool, catalog: &catalog, sweep, work_key: &work_key, legacy, positive, at })
-            .await?;
+        mixed_writer_phase(
+            &store, &pool, &catalog, sweep, &work_key, legacy, positive, at,
+        )
+        .await?;
         match expected {
             Some(miss) => {
                 assert!(

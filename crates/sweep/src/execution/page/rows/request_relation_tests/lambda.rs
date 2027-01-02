@@ -315,20 +315,17 @@ async fn register_bulk_root(
     Ok(())
 }
 
-struct ApplyBulkPageFixture<'a> {
-    store: &'a PgStore,
-    catalog: &'a RuntimeCatalog<'a>,
-    plan: &'a CallablePlan<'a>,
-    compiled: &'a Compiled,
-    sweep: &'a SweepId,
+async fn apply_bulk_page(
+    store: &PgStore,
+    catalog: &RuntimeCatalog<'_>,
+    plan: &CallablePlan<'_>,
+    compiled: &Compiled,
+    sweep: &SweepId,
     claim_time: i64,
-    arns: &'a [&'a str],
-    marker: Option<&'a str>,
-    expected_versions: &'a [String],
-}
-
-async fn apply_bulk_page(fixture: ApplyBulkPageFixture<'_>) -> TestResult {
-    let ApplyBulkPageFixture { store, catalog, plan, compiled, sweep, claim_time, arns, marker, expected_versions } = fixture;
+    arns: &[&str],
+    marker: Option<&str>,
+    expected_versions: &[String],
+) -> TestResult {
     let lease = store
         .claim(sweep, claim_time, 100_000)
         .await?
@@ -379,11 +376,35 @@ async fn bulk_registration_omits_latest_and_stores_published_versions_across_pag
     let sweep = SweepId::new("lambda-bulk-pages".to_owned())?;
     register_bulk_root(&store, plan, &account, &home, &sweep).await?;
     let first_versions: [String; 0] = [];
-    apply_bulk_page(ApplyBulkPageFixture { store: &store, catalog: &catalog, plan, compiled: &compiled, sweep: &sweep, claim_time: 1000, arns: &["arn:aws:lambda:us-east-1:123456789012:function:example:$LATEST"], marker: Some("page-two"), expected_versions: &first_versions })
-        .await?;
+    apply_bulk_page(
+        &store,
+        &catalog,
+        plan,
+        &compiled,
+        &sweep,
+        1000,
+        &["arn:aws:lambda:us-east-1:123456789012:function:example:$LATEST"],
+        Some("page-two"),
+        &first_versions,
+    )
+    .await?;
     let second_versions = [format!("{FUNCTION}:7"), format!("{FUNCTION}:8")];
-    apply_bulk_page(ApplyBulkPageFixture { store: &store, catalog: &catalog, plan, compiled: &compiled, sweep: &sweep, claim_time: 1002, arns: &["arn:aws:lambda:us-east-1:123456789012:function:example:$LATEST", "arn:aws:lambda:us-east-1:123456789012:function:example:7", "arn:aws:lambda:us-east-1:123456789012:function:example:8"], marker: None, expected_versions: &second_versions })
-        .await?;
+    apply_bulk_page(
+        &store,
+        &catalog,
+        plan,
+        &compiled,
+        &sweep,
+        1002,
+        &[
+            "arn:aws:lambda:us-east-1:123456789012:function:example:$LATEST",
+            "arn:aws:lambda:us-east-1:123456789012:function:example:7",
+            "arn:aws:lambda:us-east-1:123456789012:function:example:8",
+        ],
+        None,
+        &second_versions,
+    )
+    .await?;
     assert_bulk_edges(&store, &first_versions, &second_versions).await?;
     store.close().await;
     database.finish().await?;

@@ -39,24 +39,27 @@ async fn oam_page_in_scope(
     at: i64,
     (home, link, sink): (&str, &str, &str),
 ) -> TestResult<PageCommit> {
-    oam_page_in_sweep(OamPageFixture { store, catalog, operation, account, at, home, link, sink, sweep: SweepId::new(format!("oam-{at}"))? })
-        .await
+    oam_page_in_sweep(
+        store,
+        catalog,
+        operation,
+        account,
+        at,
+        (home, link, sink),
+        SweepId::new(format!("oam-{at}"))?,
+    )
+    .await
 }
 
-struct OamPageFixture<'a> {
-    store: &'a PgStore,
-    catalog: &'a RuntimeCatalog<'a>,
-    operation: &'a str,
-    account: &'a str,
+async fn oam_page_in_sweep(
+    store: &PgStore,
+    catalog: &RuntimeCatalog<'_>,
+    operation: &str,
+    account: &str,
     at: i64,
-    home: &'a str,
-    link: &'a str,
-    sink: &'a str,
+    (home, link, sink): (&str, &str, &str),
     sweep: SweepId,
-}
-
-async fn oam_page_in_sweep(fixture: OamPageFixture<'_>) -> TestResult<PageCommit> {
-    let OamPageFixture { store, catalog, operation, account, at, home, link, sink, sweep } = fixture;
+) -> TestResult<PageCommit> {
     let plan = catalog.lookup("oam", operation).ok_or("OAM plan absent")?;
     let body = if operation == "ListLinks" {
         serde_json::json!({"Items":[{"Arn":link,"SinkArn":sink}]})

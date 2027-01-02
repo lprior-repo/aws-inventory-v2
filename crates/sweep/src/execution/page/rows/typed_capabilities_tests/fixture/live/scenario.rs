@@ -116,24 +116,32 @@ impl Scenario {
             })?;
             let resolved_fields = crate::sdk_test_support::production_fields()?;
             let record = crate::sdk_test_support::record_from_json(&resolved_fields, &body)?;
-            self.apply(ScenarioApplyFixture { store: &store, lease, plan, cursor, response: record, request: PageRequest { record: request, region: routed } })
-                .await?;
+            self.apply(
+                &store,
+                lease,
+                plan,
+                cursor,
+                record,
+                PageRequest {
+                    record: request,
+                    region: routed,
+                },
+            )
+            .await?;
             store.close().await;
         }
         Err("native page queue exceeded its finite scenario bound".into())
     }
 
-    struct ScenarioApplyFixture<'a> {
-        store: &'a PgStore,
+    async fn apply(
+        &self,
+        store: &PgStore,
         lease: WorkLease,
-        plan: &'a CallablePlan<'a>,
+        plan: &CallablePlan<'_>,
         cursor: cursor::Cursor,
         response: Record,
         request: PageRequest,
-    }
-
-    async fn apply(&self, fixture: ScenarioApplyFixture<'_>) -> TestResult {
-        let ScenarioApplyFixture { store, lease, plan, cursor, response, request } = fixture;
+    ) -> TestResult {
         let consumers = ConsumerIndex::build(&self.catalog)?;
         let executor = ApiExecutor::new(ExecutorConfig::default())?;
         let context = assembly::Context {

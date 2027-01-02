@@ -143,9 +143,10 @@ impl<'preview, 'artifact> AssociationMatcher<'preview, 'artifact> {
         &self,
         key: &DeclarationKey<'key_id, 'key_artifact>,
     ) -> Option<(usize, usize, usize)> {
-        let Ok(position) = self.entries.binary_search_by(|entry| key_order(&entry.key, key)) else {
-            return None;
-        };
+        let position = self
+            .entries
+            .binary_search_by(|entry| key_order(&entry.key, key))
+            .ok()?;
         let first = self.equal_key_start(key, position);
         let end = self.equal_key_end(key, position);
         Some((position, first, end))
@@ -434,10 +435,10 @@ fn preview_key<'preview, 'path>(
         }
         DeclaredConfigPreviewInput::Cdk { .. } => {
             let (stack_id, logical_id) = preview.declaration_id().rsplit_once('/')?;
-            let Ok(index) = stack_paths?.binary_search_by(|entry| entry.stack_id.cmp(stack_id)) else {
-                return None;
-            };
-            let entry = stack_paths?.get(index)?;
+            let entry = stack_paths?
+                .binary_search_by(|entry| entry.stack_id.cmp(stack_id))
+                .ok()
+                .and_then(|index| stack_paths?.get(index))?;
             (SourceKind::Cdk, logical_id, Some(entry.path))
         }
         DeclaredConfigPreviewInput::Terraform(_) => {
