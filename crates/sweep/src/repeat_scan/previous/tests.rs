@@ -157,6 +157,7 @@ fn bare_name_event_matches_parent_identity() {
     assert!(!identity.matches(super::ChildFamily::Lambda, &event("fn-2")));
 }
 
+#[test]
 fn parent_identity_matches_qualified_arn_to_bare_name() {
     let bare = super::ParentIdentity::from_resource_key(&resource("AWS::Lambda::Function", "fn-1"));
     let event = |id: &str| super::super::super::change_history::ParentRef {
