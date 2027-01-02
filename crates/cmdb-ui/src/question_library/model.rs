@@ -112,8 +112,7 @@ fn missing_data_reason(subject: Subject, question: Question) -> String {
 }
 
 pub(crate) fn is_answerable(entry: &Entry) -> bool {
-    entry.state == State::Answered
-        && entry.answer.as_ref().is_some_and(|answer| !answer.rows.is_empty())
+    entry.state == State::Answered && entry.answer.is_some()
 }
 
 fn unrun(subject: Subject, question: Question) -> Entry {
@@ -168,7 +167,10 @@ pub(crate) fn from_outcome(subject: Subject, question: Question, outcome: QueryO
         },
         QueryOutcome::Unavailable(error) => Entry {
             state: State::NotAssessed,
-            missing: format!("no committed snapshot at or before the requested time: {error:?}"),
+            missing: format!(
+                "{} (no committed snapshot at or before the requested time: {error:?})",
+                missing_data_reason(subject, question)
+            ),
             ..unrun(subject, question)
         },
     }
@@ -183,8 +185,16 @@ fn answered(
 ) -> Entry {
     if rows.is_empty() {
         return Entry {
-            state: State::NotAssessed,
-            missing: missing_data_reason(subject, question),
+            answer: Some(Answer {
+                columns: column_names(&columns),
+                rows: Vec::new(),
+                provenance: format!("revision {revision}"),
+            }),
+            state: State::Answered,
+            missing: format!(
+                "None found: no {} matched this question in the complete capture.",
+                subject.native_kind()
+            ),
             ..unrun(subject, question)
         };
     }
@@ -466,6 +476,65 @@ mod tests {
             entry.answer.as_ref().and_then(|answer| answer.rows.first().and_then(|row| row.first())).map(String::as_str),
             Some("111111111111")
         );
+    }
+
+    fn empty_complete_entry() -> Entry {
+        from_outcome(
+            Subject::Instances,
+            Question::Identifiers,
+            QueryOutcome::Complete {
+                columns: vec![
+                    ColumnSchema::new("account_id", inventory_assessment::query::q03::ScalarType::Text, false),
+                    ColumnSchema::new("region", inventory_assessment::query::q03::ScalarType::Text, false),
+                    ColumnSchema::new("resource_id", inventory_assessment::query::q03::ScalarType::Text, false),
+                ],
+                rows: Vec::new(),
+                provenance: inventory_assessment::query::q03::QueryProvenance::new(
+                    "rev-1",
+                    1,
+                    [1; 32],
+                ),
+            },
+        )
+    }
+
+    #[test]
+    fn complete_capture_with_no_matching_rows_is_answered_none_found() {
+        let entry = empty_complete_entry();
+        assert_eq!(entry.state, State::Answered);
+        assert_eq!(entry.answer.as_ref().map(|answer| answer.row_count()), Some(0));
+        assert!(entry.missing.starts_with("None found:"));
+        assert!(entry.missing.contains("Instances"));
+        assert!(is_answerable(&entry));
+        let counts = counts(vec![entry]);
+        assert_eq!(counts.answered, 1);
+        assert_eq!(counts.not_assessed, 0);
+        assert_eq!(counts.failed, 0);
+    }
+
+    #[test]
+    fn unavailable_capture_is_not_assessed_naming_missing_data() {
+        let entry = from_outcome(
+            Subject::Instances,
+            Question::Identifiers,
+            QueryOutcome::Unavailable(inventory_assessment::query::q03::AsOfError::NoRevisionAtOrBefore),
+        );
+        assert_eq!(entry.state, State::NotAssessed);
+        assert_eq!(entry.answer, None);
+        assert!(entry.missing.starts_with("Missing stored data:"));
+        assert!(entry.missing.contains("no committed snapshot"));
+    }
+
+    #[test]
+    fn rejected_query_is_failed_not_missing_data() {
+        let entry = from_outcome(
+            Subject::Instances,
+            Question::Identifiers,
+            QueryOutcome::Rejected(inventory_assessment::query::q03::QueryReject::Parse),
+        );
+        assert_eq!(entry.state, State::Failed);
+        assert_eq!(entry.answer, None);
+        assert!(entry.missing.starts_with("rejected:"));
     }
 
     #[test]
