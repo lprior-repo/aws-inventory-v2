@@ -93,6 +93,8 @@ fn observation(id: CheckId) -> Observation {
         dependency_scope: Some(DependencyScope::Complete),
         protection: Protection::None,
         retention: Retention::None,
+        endpoint_kind: Some(EndpointKind::Interface),
+        endpoint_zones: Some(EndpointZoneEvidence { distinct_azs: 1 }),
     }
 }
 

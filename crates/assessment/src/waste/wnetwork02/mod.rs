@@ -351,7 +351,6 @@ pub enum UnpricedReason {
     MissingProvenance,
     InvalidAmount,
     MissingZoneEvidence,
-    MissingSubnetRow,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

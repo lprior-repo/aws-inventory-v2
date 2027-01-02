@@ -70,6 +70,29 @@ verus! {
         }
     }
 
+
+    pub open spec fn expected_component_for_spec(id: CheckId, observation: Observation) -> PriceComponentId {
+        if id == CheckId::EndpointSustainedZeroTraffic && observation.endpoint_kind == Some(EndpointKind::GatewayLoadBalancer) {
+            PriceComponentId::GatewayLoadBalancerHours
+        } else {
+            expected_component_spec(id)
+        }
+    }
+
+    pub open spec fn zone_quantity_spec(interval: Interval, zones: EndpointZoneEvidence) -> Option<i128> {
+        match interval_quantity_spec(interval) {
+            None => None,
+            Some(hours) => {
+                let quantity = hours as int * zones.distinct_azs as int;
+                if quantity < i128::MIN as int || quantity > i128::MAX as int {
+                    None
+                } else {
+                    Some(quantity as i128)
+                }
+            }
+        }
+    }
+
     pub open spec fn price_decision_spec(
         id: CheckId, evidence: Evidence, observation: Observation, price: Option<PriceComponent>,
     ) -> PriceDecision {
@@ -81,8 +104,29 @@ verus! {
             match price {
                 None => PriceDecision::Unpriced(UnpricedReason::MissingPriceEvidence),
                 Some(price) => {
-                    if price.component != expected_component_spec(id) {
+                    if price.component != expected_component_for_spec(id, observation) {
                         PriceDecision::Unpriced(UnpricedReason::ComponentMismatch)
+                    } else if id == CheckId::EndpointSustainedZeroTraffic {
+                        match observation.endpoint_zones {
+                            None => PriceDecision::Unpriced(UnpricedReason::MissingZoneEvidence),
+                            Some(zones) => if price.quantity <= 0 || Some(price.quantity) != zone_quantity_spec(evidence.interval, zones) {
+                                PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity)
+                            } else if price.unit != Unit::Hours {
+                                PriceDecision::Unpriced(UnpricedReason::WrongPriceUnit)
+                            } else if price.interval != evidence.interval {
+                                PriceDecision::Unpriced(UnpricedReason::PriceIntervalMismatch)
+                            } else if price.source != PriceSource::AwsPriceList {
+                                PriceDecision::Unpriced(UnpricedReason::WrongPriceSource)
+                            } else if price.currency != policy_spec(id).currency {
+                                PriceDecision::Unpriced(UnpricedReason::WrongPriceCurrency)
+                            } else if price.provenance != Some(PriceProvenance::IndexedAwsRate) {
+                                PriceDecision::Unpriced(UnpricedReason::MissingProvenance)
+                            } else if amount_spec(price.rate_minor_per_hour, price.quantity) is None {
+                                PriceDecision::Unpriced(UnpricedReason::InvalidAmount)
+                            } else {
+                                PriceDecision::Priced(price)
+                            }
+                        }
                     } else if price.quantity <= 0
                         || Some(price.quantity) != interval_quantity_spec(evidence.interval) {
                         PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity)
@@ -206,6 +250,8 @@ verus! {
         match observation.kind {
             None => Evaluation::Unknown(UnknownReason::MissingKind),
             Some(kind) => if kind != policy.kind {
+                Evaluation::NoMatch(NoMatchReason::IneligibleKind)
+            } else if id == CheckId::EndpointSustainedZeroTraffic && observation.endpoint_kind == Some(EndpointKind::Gateway) {
                 Evaluation::NoMatch(NoMatchReason::IneligibleKind)
             } else {
                 match observation.deployed {
