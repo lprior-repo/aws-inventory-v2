@@ -683,6 +683,20 @@ pub fn current_savings_recommendation<'a>(
         .map_err(|_| ContainersProjectionError::InvalidCurrency)
 }
 
+pub fn resource_key(
+    account: &str,
+    region: &str,
+    kind: &str,
+    id: &str,
+) -> Result<ResourceKey, InventoryError> {
+    Ok(ResourceKey {
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(id)?,
+    })
+}
+
 #[cfg(test)]
 pub(crate) mod tests_plain {
     pub(crate) use super::{
@@ -699,18 +713,4 @@ pub(crate) mod tests_plain {
     pub(crate) use crate::report::csv::savings::encode_savings_csv;
     pub(crate) use crate::report::redaction::{RedactionPolicy, share_view};
     pub(crate) use inventory_core::inventory::ResourceKey;
-}
-
-pub fn resource_key(
-    account: &str,
-    region: &str,
-    kind: &str,
-    id: &str,
-) -> Result<ResourceKey, InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(account)?,
-        region: Region::parse(region)?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(id)?,
-    })
 }

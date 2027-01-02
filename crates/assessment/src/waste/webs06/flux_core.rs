@@ -30,7 +30,7 @@ verified_core_items! {
         (legacy_check && standard) || (!legacy_check && gp3)
     }
 
-    #[allow(dead_code)]
+    #[cfg(any(flux, inventory_verus))]
     #[cfg_attr(flux, flux::sig(fn(lookback_hours: i128) -> bool[lookback_hours == 720]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (lookback_hours == 720)))]
@@ -45,7 +45,7 @@ verified_core_items! {
         used >= 0 && allocation > 0 && provisioned >= 500 && used <= allocation / 5
     }
 
-    #[allow(dead_code)]
+    #[cfg(any(flux, inventory_verus))]
     #[cfg_attr(flux, flux::sig(fn(complete: bool, excluded: bool) -> bool{v: v == (complete && !excluded)}))]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (complete && !excluded)))]

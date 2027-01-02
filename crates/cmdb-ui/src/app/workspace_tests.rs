@@ -1812,6 +1812,52 @@ fn tags_distinguish_partial_pages_failed_loads_and_a_complete_empty_result() -> 
     Ok(())
 }
 
+fn filter_region(app: &mut App, cx: &mut Cx) -> Filter {
+    let unfiltered = app.filter(cx);
+    let filtered = Filter {
+        region: Some("us-east-1".to_owned()),
+        ..unfiltered.clone()
+    };
+    gated(app, |item_app| {
+        item_app.request_filter(cx, filtered.clone());
+    });
+    assert_eq!(app.filter(cx), filtered);
+    unfiltered
+}
+
+#[test]
+fn showing_all_resources_from_tags_clears_filters_and_stays_on_tags() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("a")]);
+    click(&mut app, &mut cx, ids!(tags_tab));
+    let unfiltered = filter_region(&mut app, &mut cx);
+    click(&mut app, &mut cx, ids!(tags_show_all));
+    assert_eq!(app.filter(&mut cx), unfiltered);
+    assert_eq!(app.view_mode, ViewMode::Tags);
+    Ok(())
+}
+
+#[test]
+fn refresh_clears_filters_only_for_the_deployed_inventory_table() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("a")]);
+    click(&mut app, &mut cx, ids!(tags_tab));
+    let unfiltered = filter_region(&mut app, &mut cx);
+    let filtered = app.filter(&mut cx);
+    click(&mut app, &mut cx, ids!(refresh_button));
+    assert_eq!(app.filter(&mut cx), filtered);
+    click(&mut app, &mut cx, ids!(table_tab));
+    assert_eq!(app.view_mode, ViewMode::Table);
+    click(&mut app, &mut cx, ids!(refresh_button));
+    let expected = if crate::data::deployed_only() {
+        unfiltered
+    } else {
+        filtered
+    };
+    assert_eq!(app.filter(&mut cx), expected);
+    Ok(())
+}
+
 #[test]
 fn tags_screen_reports_stored_types_with_no_tag_source_as_not_collected() -> TestResult {
     let (mut cx, mut app) = app()?;
