@@ -299,6 +299,39 @@ fn record(text: &str) -> TestResult<Record> {
 }
 
 #[test]
+fn complete_capture_empty_is_coverage_incomplete() -> TestResult {
+    let catalog = catalog()?;
+    let registration =
+        subject_registration(&catalog, Subject::Instances).map_err(|error| error.to_string())?;
+    let kind = kind()?;
+    assert_eq!(
+        complete_capture(contract(&catalog), &registration, &kind, Vec::new(), Vec::new())
+            .err(),
+        Some(Reason::CoverageIncomplete)
+    );
+    Ok(())
+}
+
+#[test]
+fn complete_capture_incomplete_scope_is_coverage_incomplete() -> TestResult {
+    let catalog = catalog()?;
+    let registration =
+        subject_registration(&catalog, Subject::Instances).map_err(|error| error.to_string())?;
+    let kind = kind()?;
+    let observed = vec![CapturedScope::new(
+        AccountId::parse(A)?,
+        Region::parse("us-east-1")?,
+        kind.clone(),
+        CapturedCoverage::Unknown(CoverageFailure::Partial),
+    )];
+    assert_eq!(
+        complete_capture(contract(&catalog), &registration, &kind, observed, Vec::new()).err(),
+        Some(Reason::CoverageIncomplete)
+    );
+    Ok(())
+}
+
+#[test]
 fn catalog_digest_must_be_the_embedded_catalog_s() -> TestResult {
     let catalog = catalog()?;
     let mut stored = contract(&catalog);

@@ -2,7 +2,7 @@ use super::{WorkerEvent, WorkerSource, WorkerState};
 use crate::question_library::model::{Entry, LibraryError, LibraryResult, from_outcome};
 use inventory_assessment::query::library::{
     capture::{
-        build_capture, catalog_matches, captured_coverage, early_gate, planned_roots,
+        complete_capture, catalog_matches, captured_coverage, early_gate, planned_roots,
         read_resources, read_scopes, root_operations,
     },
     capture_decision::Reason,
@@ -117,11 +117,8 @@ async fn run(
         }
     };
     let contract = snapshot.contract().clone();
-    let capture = build_capture(contract, &registration, &kind, observed, resources)
+    let capture = complete_capture(contract, &registration, &kind, observed, resources)
         .map_err(|reason| LibraryError::new(subject, question, reason))?;
-    if !all_scopes_complete(capture.scopes()) {
-        return Err(LibraryError::new(subject, question, Reason::CoverageIncomplete));
-    }
     let schema = inventory_snapshot_schema()
         .map_err(|_| LibraryError::new(subject, question, Reason::InvalidStoredData))?;
     let library = InventoryLibrary::new(&schema)

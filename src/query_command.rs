@@ -165,7 +165,7 @@ pub(crate) async fn execute_library(
         Ok(resolved_read) => resolved_read,
         Err(reason) => return Ok(Err(reason)),
     };
-    let capture = match capture::build_capture(
+    let capture = match capture::complete_capture(
         contract,
         &plan.registration,
         &plan.kind,

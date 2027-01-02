@@ -191,6 +191,25 @@ pub fn resource_charge(key: &ResourceKey, record: &Record) -> usize {
     .fold(0, usize::saturating_add)
 }
 
+pub fn complete_capture(
+    contract: NativeReadContract,
+    registration: &SubjectRegistration,
+    kind: &Kind,
+    observed: Vec<CapturedScope>,
+    resources: Vec<(ResourceKey, Record)>,
+) -> Result<CapturedInventory, Reason> {
+    let capture = build_capture(contract, registration, kind, observed, resources)?;
+    if capture.scopes().is_empty()
+        || !capture
+            .scopes()
+            .iter()
+            .all(|scope| scope.coverage() == CapturedCoverage::Complete)
+    {
+        return Err(Reason::CoverageIncomplete);
+    }
+    Ok(capture)
+}
+
 pub fn build_capture(
     contract: NativeReadContract,
     registration: &SubjectRegistration,

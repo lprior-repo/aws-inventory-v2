@@ -55,13 +55,28 @@ impl QuestionPanel {
             .find(|present| present.subject == entry.subject && present.question == entry.question)
         {
             Some(slot) => {
-                if entry.generation > slot.generation {
+                if replace_if_newer(slot.generation, entry.generation) {
                     *slot = entry;
                 }
             }
             None => self.entries.push(entry),
         }
         self.refresh(cx);
+    }
+
+    fn tab_counts(entries: &[Entry], matches: &[usize]) -> [usize; 4] {
+        let mut counts = [0_usize; 4];
+        for &index in matches {
+            if let Some(entry) = entries.get(index) {
+                counts[0] += 1;
+                counts[match entry.state {
+                    State::Answered => 1,
+                    State::NotAssessed => 2,
+                    State::Failed => 3,
+                }] += 1;
+            }
+        }
+        counts
     }
 
     fn write_figures(&self, cx: &mut Cx) {
@@ -78,13 +93,23 @@ impl QuestionPanel {
         }
     }
 
+    fn selected_entry_index(selected: Option<usize>, len: usize) -> Option<usize> {
+        selected.filter(|index| *index < len)
+    }
+
+    fn selected_entry(&self) -> Option<&Entry> {
+        Self::selected_entry_index(self.selected, self.entries.len())
+            .and_then(|index| self.entries.get(index))
+    }
+
     fn refresh(&mut self, cx: &mut Cx) {
         self.generation = self.generation.wrapping_add(1);
         let query = self.view.text_input(cx, ids!(find_question)).text();
         self.matches = matching(&self.entries, &query, self.filter);
+        let tab_counts = Self::tab_counts(&self.entries, &self.matches);
         self.write_figures(cx);
         for (state, id) in FILTERS {
-            let count = matching(&self.entries, &query, state).len();
+            let count = tab_counts[state.map_or(0, |s| match s { State::Answered => 1, State::NotAssessed => 2, State::Failed => 3 })];
             let tab = self.view.button(cx, id);
             tab.set_text(
                 cx,
@@ -114,15 +139,13 @@ impl QuestionPanel {
                 },
             );
         }
-        if let Some(selected) = self.selected.filter(|selected| self.matches.contains(selected)) {
-            if let Some(entry) = self.entries.get(selected) {
+        if let Some(entry) = self.selected_entry() {
                 self.view
                     .label(cx, ids!(question_detail))
                     .set_text(cx, &entry.detail());
                 self.view
                     .widget(cx, ids!(question_detail))
                     .set_visible(cx, true);
-            }
         } else {
             self.view
                 .widget(cx, ids!(question_detail))
@@ -185,13 +208,12 @@ impl QuestionPanel {
             item.label(cx, ids!(question_subject)).set_text(cx, &entry.subject_label);
             item.label(cx, ids!(question_id)).set_text(cx, &entry.id);
             item.label(cx, ids!(question_state)).set_text(cx, entry.state.label());
-            item.label(cx, ids!(question_rows_count)).set_text(
-                cx,
-                &entry
-                    .answer
-                    .as_ref()
-                    .map_or_else(|| "—".to_owned(), |answer| row_count_text(answer.row_count())),
-            );
+            let rows_text = if entry.state == State::Answered {
+                entry.answer.as_ref().map_or_else(|| "—".to_owned(), |answer| row_count_text(answer.row_count()))
+            } else {
+                "—".to_owned()
+            };
+            item.label(cx, ids!(question_rows_count)).set_text(cx, &rows_text);
             let button = item.widget(cx, ids!(question_open));
             button.set_action_data((self.generation, position));
             item.draw_all_unscoped(cx);
@@ -235,7 +257,7 @@ impl Widget for QuestionPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::{replace_if_newer, row_count_text};
+    use super::{QuestionPanel, replace_if_newer, row_count_text};
 
     #[test]
     fn older_entry_loses_to_current_slot() {
@@ -255,6 +277,13 @@ mod tests {
     }
 
     #[test]
+    fn selected_entry_uses_entry_index_not_position() {
+        assert_eq!(QuestionPanel::selected_entry_index(Some(2), 3), Some(2));
+        assert_eq!(QuestionPanel::selected_entry_index(Some(1), 3), Some(1));
+        assert_eq!(QuestionPanel::selected_entry_index(Some(3), 3), None);
+        assert_eq!(QuestionPanel::selected_entry_index(None, 3), None);
+    }
+
     fn row_count_text_uses_singular_for_one() {
         assert_eq!(row_count_text(1), "1 row");
         assert_eq!(row_count_text(2), "2 rows");
