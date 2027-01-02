@@ -253,10 +253,11 @@ pub(crate) fn matching(entries: &[Entry], query: &str, state: Option<State>) -> 
                     || contains_search(&entry.area, &needle)
                     || contains_search(entry.check_id, &needle)
                     || contains_search(&entry.detail, &needle)
-                    || entry
-                        .resource
-                        .as_ref()
-                        .is_some_and(|key| contains_search(key.id.as_str(), &needle)))
+                    || entry.resource.as_ref().is_some_and(|key| {
+                        contains_search(key.id.as_str(), &needle)
+                            || contains_search(key.account.as_str(), &needle)
+                            || contains_search(key.region.as_str(), &needle)
+                    }))
         })
         .map(|(index, _)| index)
         .collect()
@@ -364,5 +365,38 @@ mod tests {
         );
         assert_eq!(dollars(1_234_560_000), "$1,234.56");
         assert_eq!(dollars(9_999), "under $0.01");
+    }
+
+    #[test]
+    fn search_matches_displayed_account_and_region() -> Result<(), Box<dyn std::error::Error>> {
+        use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
+
+        let row = Entry {
+            state: State::Finding,
+            check_id: "example.check",
+            title: "Example check".to_owned(),
+            area: "Example".to_owned(),
+            detail: "Synthetic finding".to_owned(),
+            amount: String::new(),
+            resource: Some(ResourceKey {
+                account: AccountId::parse("111111111111")?,
+                region: Region::parse("us-east-1")?,
+                kind: Kind::parse("AWS::Example::Thing")?,
+                id: ResourceId::parse("example-resource")?,
+            }),
+        };
+        let mut without_resource = row.clone();
+        without_resource.state = State::NotAssessed;
+        without_resource.resource = None;
+        let rows = [row, without_resource];
+
+        assert_eq!(matching(&rows, "111111111111", None), vec![0]);
+        assert_eq!(matching(&rows, " US-EAST-1 ", None), vec![0]);
+        assert_eq!(matching(&rows, "example-resource", None), vec![0]);
+        assert_eq!(matching(&rows, "us-east-1", Some(State::Finding)), vec![0]);
+        assert!(matching(&rows, "us-east-1", Some(State::NotAssessed)).is_empty());
+        assert!(matching(&rows, "us-west-2", None).is_empty());
+        assert_eq!(matching(&rows, "", None), vec![0, 1]);
+        Ok(())
     }
 }
