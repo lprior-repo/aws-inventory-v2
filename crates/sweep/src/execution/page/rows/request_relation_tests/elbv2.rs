@@ -65,16 +65,19 @@ fn production_observation(
     )?)
 }
 
-async fn commit(
-    store: &PgStore,
-    registry: &SchemaRegistry,
-    service: &str,
-    operation: &str,
+struct Elbv2CommitFixture<'a> {
+    store: &'a PgStore,
+    registry: &'a SchemaRegistry,
+    service: &'a str,
+    operation: &'a str,
     observation: Observation,
     request: Record,
     references: Vec<UnresolvedReference>,
     time: i64,
-) -> TestResult {
+}
+
+async fn commit(fixture: Elbv2CommitFixture<'_>) -> TestResult {
+    let Elbv2CommitFixture { store, registry, service, operation, observation, request, references, time } = fixture;
     let key = observation.key();
     let sweep = SweepId::new(format!("delayed-vpc-{time}"))?;
     let scope = ScopeKey::new(
@@ -162,17 +165,8 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
     assert_eq!(reference.relation.as_str(), "IN_VPC");
     assert_eq!(reference.target.kind().as_str(), "AWS::EC2::VPC");
     assert_eq!(reference.target.value().as_str(), VPC);
-    commit(
-        &store,
-        &registry,
-        "elastic-load-balancing-v2",
-        "DescribeTargetGroups",
-        target_group,
-        production_record(&compiled, &[("PageSize", Value::Int(400))])?,
-        references,
-        1000,
-    )
-    .await?;
+    commit(Elbv2CommitFixture { store: &store, registry: &registry, service: "elastic-load-balancing-v2", operation: "DescribeTargetGroups", observation: target_group, request: production_record(&compiled, &[("PageSize", Value::Int(400))])?, references, time: 1000 })
+        .await?;
     assert!(
         crate::test_store::projection_edges_for(&store, &source_key, None, 10)
             .await?
@@ -182,17 +176,8 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
     let vpc_row = production_record(&compiled, &[("VpcId", Value::Text(VPC.into()))])?;
     let vpc = production_observation(&catalog, "ec2", "DescribeVpcs", vpc_row, &home)?;
     let target_key = vpc.key().clone();
-    commit(
-        &store,
-        &registry,
-        "ec2",
-        "DescribeVpcs",
-        vpc,
-        typed_record([])?,
-        Vec::new(),
-        1002,
-    )
-    .await?;
+    commit(Elbv2CommitFixture { store: &store, registry: &registry, service: "ec2", operation: "DescribeVpcs", observation: vpc, request: typed_record([])?, references: Vec::new(), time: 1002 })
+        .await?;
     let projection = crate::test_store::projection_edges_for(&store, &source_key, None, 10).await?;
     store.close().await;
     database.finish().await?;
