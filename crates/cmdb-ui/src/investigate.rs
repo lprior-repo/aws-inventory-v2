@@ -1201,4 +1201,51 @@ mod tests {
         assert_eq!(selected, path);
         Ok(())
     }
+
+    fn oversized_record() -> InvestigationRecord {
+        let mut record = record();
+        record.value = None;
+        record
+    }
+
+    fn other_record() -> InvestigationRecord {
+        let mut record = record();
+        record.id = "other".to_owned();
+        record
+    }
+
+    #[test]
+    fn given_an_oversized_state_when_the_state_message_is_shown_then_it_states_the_detail_limit_without_a_hash_claim_or_pin_instruction()
+    {
+        let message = state_message(PanelState::Oversized, "boom");
+        assert_eq!(
+            message,
+            "Identity, lifecycle and size are available; record value exceeds the 256 KiB detail limit."
+        );
+        assert!(message.contains("256 KiB detail limit"));
+        assert!(!message.to_lowercase().contains("hash"));
+        assert!(!message.to_lowercase().contains("pin"));
+        assert_eq!(status_role(PanelState::Oversized), StatusRole::Warning);
+    }
+
+    #[test]
+    fn given_an_oversized_record_when_pin_comparison_is_pressed_then_the_pin_is_rejected_with_the_detail_limit_message()
+    {
+        let oversized = oversized_record();
+        assert!(pin_candidate(Some(&oversized)).is_none());
+        assert!(pin_candidate(Some(&record())).is_some());
+        assert!(pin_candidate(None).is_none());
+    }
+
+    #[test]
+    fn given_a_pinned_record_and_an_oversized_current_record_when_can_trace_is_decided_then_trace_is_disabled()
+    {
+        let pinned = record();
+        let oversized = oversized_record();
+        assert!(!can_trace(Some(&pinned), Some(&oversized)));
+        assert!(can_trace(Some(&pinned), Some(&other_record())));
+        assert!(!can_trace(Some(&pinned), Some(&pinned.clone())));
+        assert!(!can_trace(None, Some(&record())));
+        assert!(!can_trace(Some(&pinned), None));
+    }
 }
