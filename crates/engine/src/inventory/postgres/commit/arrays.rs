@@ -64,7 +64,15 @@ pub(super) fn value<'a>(
         Some(ValueRef::Map(row.record().root())),
         |current, field| match current {
             Some(ValueRef::Map(map)) => Ok(map.get_field(*field)?),
-            _ => Ok(None),
+            Some(ValueRef::Null)
+            | Some(ValueRef::Bool(_))
+            | Some(ValueRef::Int(_))
+            | Some(ValueRef::Float(_))
+            | Some(ValueRef::Text(_))
+            | Some(ValueRef::Bytes(_))
+            | Some(ValueRef::Time(_))
+            | Some(ValueRef::List(_))
+            | None => Ok(None),
         },
     )
 }

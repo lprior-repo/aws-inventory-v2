@@ -31,7 +31,15 @@ pub(in crate::inventory) fn decode(
                 Some(ValueRef::Bytes(bytes)) => <[u8; 32]>::try_from(*bytes).map_err(|_| {
                     StoreError::Invalid("checked facet source authority is not 32 bytes")
                 })?,
-                _ => {
+                Some(ValueRef::Null)
+                | Some(ValueRef::Bool(_))
+                | Some(ValueRef::Int(_))
+                | Some(ValueRef::Float(_))
+                | Some(ValueRef::Text(_))
+                | Some(ValueRef::Time(_))
+                | Some(ValueRef::List(_))
+                | Some(ValueRef::Map(_))
+                | None => {
                     return Err(StoreError::Invalid(
                         "checked facet source authority is absent or invalid",
                     ));
@@ -89,7 +97,14 @@ fn target_path(value: Option<&ValueRef<'_>>) -> Result<Vec<u8>, StoreError> {
                 .collect::<Result<Vec<_>, StoreError>>()?;
             Ok(super::super::commit::reference_path(&fields))
         }
-        _ => Err(StoreError::Invalid("facet target path is absent")),
+        Some(ValueRef::Null)
+        | Some(ValueRef::Bool(_))
+        | Some(ValueRef::Int(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Text(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::Map(_))
+        | None => Err(StoreError::Invalid("facet target path is absent")),
     }
 }
 
@@ -108,7 +123,14 @@ fn candidate_kinds(
     let list = match value {
         Some(ValueRef::List(list)) if list.count()? <= 64 => list,
         None | Some(ValueRef::Null) => return Ok(None),
-        _ => {
+        Some(ValueRef::Bool(_))
+        | Some(ValueRef::Int(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Text(_))
+        | Some(ValueRef::Bytes(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::Map(_))
+        | Some(ValueRef::List(_)) => {
             return Err(StoreError::Invalid(
                 "facet reference candidates are absent or excessive",
             ));
@@ -129,7 +151,14 @@ fn target_pin(value: Option<&ValueRef<'_>>) -> Result<Option<ResourceId>, StoreE
     match value {
         Some(ValueRef::Null) => Ok(None),
         Some(ValueRef::Text(id)) => Ok(Some(ResourceId::parse(id)?)),
-        _ => Err(StoreError::Invalid(
+        Some(ValueRef::Bool(_))
+        | Some(ValueRef::Int(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Bytes(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::List(_))
+        | Some(ValueRef::Map(_))
+        | None => Err(StoreError::Invalid(
             "checked facet target pin is absent or invalid",
         )),
     }
@@ -178,7 +207,14 @@ fn owns_dependencies(
                 Ok(owned || paths.iter().all(|path| owns_path(path, facet, owners)))
             })
         }
-        _ => Err(StoreError::Invalid(
+        Some(ValueRef::Bool(_))
+        | Some(ValueRef::Int(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Text(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::Map(_))
+        | Some(ValueRef::List(_))
+        | None => Err(StoreError::Invalid(
             "checked facet relationship dependencies are absent",
         )),
     }
@@ -208,7 +244,15 @@ fn owns_path(dependency: &[Key], facet: usize, owners: &BTreeMap<Path, usize>) -
 fn list(record: &Record, field: u32) -> Result<inventory_core::record::ListRef<'_>, StoreError> {
     match record.root().get_field(FieldId::new(field)?)? {
         Some(ValueRef::List(list)) => Ok(list),
-        _ => Err(StoreError::Invalid("facet relations list is absent")),
+        Some(ValueRef::Null)
+        | Some(ValueRef::Bool(_))
+        | Some(ValueRef::Int(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Text(_))
+        | Some(ValueRef::Bytes(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::Map(_))
+        | None => Err(StoreError::Invalid("facet relations list is absent")),
     }
 }
 fn values<'a>(value: &ValueRef<'a>) -> Result<Vec<ValueRef<'a>>, StoreError> {
@@ -220,13 +264,29 @@ fn values<'a>(value: &ValueRef<'a>) -> Result<Vec<ValueRef<'a>>, StoreError> {
 fn key(values: &[ValueRef<'_>]) -> Result<ResourceKey, StoreError> {
     match values.first() {
         Some(ValueRef::Bytes(bytes)) => super::super::work::decode_resource(bytes),
-        _ => Err(StoreError::Invalid("facet relation target is absent")),
+        Some(ValueRef::Null)
+        | Some(ValueRef::Bool(_))
+        | Some(ValueRef::Int(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Text(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::List(_))
+        | Some(ValueRef::Map(_))
+        | None => Err(StoreError::Invalid("facet relation target is absent")),
     }
 }
 fn relation(values: &[ValueRef<'_>]) -> Result<Relation, StoreError> {
     match values.get(1) {
         Some(ValueRef::Text(text)) => Ok(Relation::parse(text)?),
-        _ => Err(StoreError::Invalid("facet relation label is absent")),
+        Some(ValueRef::Null)
+        | Some(ValueRef::Bool(_))
+        | Some(ValueRef::Int(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Bytes(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::List(_))
+        | Some(ValueRef::Map(_))
+        | None => Err(StoreError::Invalid("facet relation label is absent")),
     }
 }
 fn source(values: &[ValueRef<'_>]) -> Result<inventory_core::inventory::EdgeSource, StoreError> {
@@ -238,7 +298,16 @@ fn source(values: &[ValueRef<'_>]) -> Result<inventory_core::inventory::EdgeSour
         Some(ValueRef::Text("inferred-exact")) => {
             Ok(inventory_core::inventory::EdgeSource::InferredExact)
         }
-        _ => Err(StoreError::Invalid("facet relation source is absent")),
+        Some(ValueRef::Text(_))
+        | Some(ValueRef::Null)
+        | Some(ValueRef::Bool(_))
+        | Some(ValueRef::Int(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Bytes(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::List(_))
+        | Some(ValueRef::Map(_))
+        | None => Err(StoreError::Invalid("facet relation source is absent")),
     }
 }
 

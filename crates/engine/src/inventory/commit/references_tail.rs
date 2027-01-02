@@ -2,11 +2,14 @@ use crate::inventory::StoreError;
 use inventory_core::{inventory::EdgeSource, record::FieldId};
 
 pub(in super::super) fn edge_source(value: &str) -> Result<EdgeSource, StoreError> {
-    match value {
-        "model" => Ok(EdgeSource::Model),
-        "reviewed-rule" => Ok(EdgeSource::ReviewedRule),
-        "inferred-exact" => Ok(EdgeSource::InferredExact),
-        _ => Err(StoreError::Invalid("unknown stored edge source")),
+    if value == "model" {
+        Ok(EdgeSource::Model)
+    } else if value == "reviewed-rule" {
+        Ok(EdgeSource::ReviewedRule)
+    } else if value == "inferred-exact" {
+        Ok(EdgeSource::InferredExact)
+    } else {
+        Err(StoreError::Invalid("unknown stored edge source"))
     }
 }
 

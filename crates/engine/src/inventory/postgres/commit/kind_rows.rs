@@ -189,7 +189,14 @@ fn scalar<'a>(observation: &'a Observation, column: &Column) -> Result<Field<'a>
         (Some(ValueRef::Text(value)), ScalarType::Text) => Ok(Field::Text(value)),
         (Some(ValueRef::Bytes(value)), ScalarType::Blob) => Ok(Field::Bytes(value)),
         (Some(ValueRef::Time(value)), ScalarType::Timestamp) => Ok(Field::Timestamp(value)),
-        _ => Err(arrays::mismatch()),
+        (Some(ValueRef::Bool(_)), _) => Err(arrays::mismatch()),
+        (Some(ValueRef::Int(_)), _) => Err(arrays::mismatch()),
+        (Some(ValueRef::Float(_)), _) => Err(arrays::mismatch()),
+        (Some(ValueRef::Text(_)), _) => Err(arrays::mismatch()),
+        (Some(ValueRef::Bytes(_)), _) => Err(arrays::mismatch()),
+        (Some(ValueRef::Time(_)), _) => Err(arrays::mismatch()),
+        (Some(ValueRef::List(_)), _) => Err(arrays::mismatch()),
+        (Some(ValueRef::Map(_)), _) => Err(arrays::mismatch()),
     }
 }
 

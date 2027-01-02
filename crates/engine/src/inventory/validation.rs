@@ -5,6 +5,7 @@ pub(super) fn validate_detail(detail: Option<&str>) -> Result<(), StoreError> {
         Some(text) if text.len() > MAX_OUTCOME_DETAIL_BYTES => {
             Err(StoreError::Invalid("scope outcome detail exceeds bounds"))
         }
-        _ => Ok(()),
+        Some(_) => Ok(()),
+        None => Ok(()),
     }
 }

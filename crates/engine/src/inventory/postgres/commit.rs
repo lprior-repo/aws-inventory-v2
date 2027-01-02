@@ -457,7 +457,7 @@ fn groupable_page_batch(inputs: &[batching::Input<'_>], copy_min_rows: usize) ->
         };
         observation_count = match observation_count.checked_add(page.observations.len()) {
             Some(count) if count <= MAX_GROUPED_OBSERVATIONS => count,
-            _ => return false,
+            Some(_) | None => return false,
         };
     }
     true

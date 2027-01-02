@@ -572,7 +572,10 @@ fn read_plan_dimensions(
         (Some(accounts), Some(regions), Some(services), Some(operations)) => {
             Ok(Some((accounts, regions, services, operations)))
         }
-        _ => Ok(None),
+        (Some(_), Some(_), Some(_), None) => Ok(None),
+        (Some(_), Some(_), None, _) => Ok(None),
+        (Some(_), None, _, _) => Ok(None),
+        (None, _, _, _) => Ok(None),
     }
 }
 

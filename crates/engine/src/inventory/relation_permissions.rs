@@ -420,7 +420,15 @@ pub(super) fn scalar<'a>(
                     .flatten()
                 {
                     Some(ValueRef::Map(map)) => Ok(Some(map)),
-                    _ => Ok(None),
+                    Some(ValueRef::Null)
+                    | Some(ValueRef::Bool(_))
+                    | Some(ValueRef::Int(_))
+                    | Some(ValueRef::Float(_))
+                    | Some(ValueRef::Text(_))
+                    | Some(ValueRef::Bytes(_))
+                    | Some(ValueRef::Time(_))
+                    | Some(ValueRef::List(_))
+                    | None => Ok(None),
                 }
             })?;
     Ok(parent

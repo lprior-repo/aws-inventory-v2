@@ -228,8 +228,12 @@ impl ApiExecutor {
         {
             match kind {
                 Some(RetryKind::Throttled) => window.throttle(present_service_epoch),
-                _ if result.is_ok() => window.success(),
-                _ => window.reset_successes(),
+                Some(RetryKind::Transient) | Some(RetryKind::Timeout) | None if result.is_ok() => {
+                    window.success()
+                }
+                Some(RetryKind::Transient) | Some(RetryKind::Timeout) | None => {
+                    window.reset_successes()
+                }
             }
         }
         let outcome = bucket.feedback(result, &self.counters, policy, epoch);
