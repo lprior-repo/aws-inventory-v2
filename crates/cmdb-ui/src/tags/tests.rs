@@ -84,3 +84,30 @@ fn literal_values_remain_distinct_from_empty_value_chip() {
     assert_eq!(tag_value_text(" "), r#"" ""#);
     assert_eq!(tag_value_text("a\nb"), r#""a\nb""#);
 }
+
+#[test]
+fn a_stored_kind_without_a_tag_source_is_reported() {
+    let kinds = super::super::worker::tag_sources::unsourced_kinds(
+        include_bytes!("../../../../catalog/aws-api.catalog"),
+        ["AWS::Lambda::Function", "AWS::EC2::Instance"].into_iter(),
+    )
+    .expect("the reviewed catalog decodes");
+    assert!(
+        kinds.contains(&"AWS::Lambda::Function".to_owned()),
+        "Lambda functions have no tag source: {kinds:?}"
+    );
+    assert!(
+        !kinds.contains(&"AWS::EC2::Instance".to_owned()),
+        "EC2 instances carry inline tags: {kinds:?}"
+    );
+}
+
+#[test]
+fn an_unsourced_catalog_schema_that_is_not_stored_does_not_raise_the_alarm() {
+    let kinds = super::super::worker::tag_sources::unsourced_kinds(
+        include_bytes!("../../../../catalog/aws-api.catalog"),
+        ["AWS::EC2::Instance"].into_iter(),
+    )
+    .expect("the reviewed catalog decodes");
+    assert!(kinds.is_empty(), "EC2 is sourced, so no alarm: {kinds:?}");
+}
