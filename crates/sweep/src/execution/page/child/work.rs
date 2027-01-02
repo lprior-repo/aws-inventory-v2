@@ -172,6 +172,16 @@ fn append_candidate(
     {
         return Ok(());
     }
+    if context.listed_versions
+        && context.parent_plan.service_name() == "lambda"
+        && context.parent_plan.operation_name() == "ListFunctions"
+        && child.service_name() == "lambda"
+        && child.operation_name() == "GetFunctionConfiguration"
+        && child.resource_emissions().len() == 1
+        && child.kind().as_str() == "AWS::Lambda::Function"
+    {
+        return Ok(());
+    }
     match child.purpose() {
         PlanPurpose::Enumeration => {
             append_enumeration(context, child, row, budget, (children, expected))
