@@ -3,7 +3,13 @@ use super::{PageCommit, SchemaRegistry, StoreError};
 #[derive(Debug, thiserror::Error)]
 pub enum PageAdmissionError {
     #[error("schema or stored data is invalid: {0}")]
-    Invalid(String),
+    Invalid(&'static str),
+    #[error(transparent)]
+    Charge(#[from] inventory_core::inventory::page_charge::PageChargeError),
+    #[error(transparent)]
+    WorkContext(#[from] crate::inventory::work::WorkContextError),
+    #[error(transparent)]
+    Permissions(#[from] crate::inventory::relation_permissions::PermissionError),
 }
 
 #[cfg(test)]
@@ -181,24 +187,44 @@ pub(super) fn validate_page(
     charge
         .validate_bounds()
         .and_then(|()| charge.validate_continuation())
-        .and_then(|()| charge.validate_identity())
-        .map_err(|error| PageAdmissionError::Invalid(error.as_str().to_owned()))?;
+        .and_then(|()| charge.validate_identity())?;
     for child in &page.children {
-        child.validate_context().map_err(StoreError::from).map_err(|error| match error {
-            StoreError::Invalid(message) => PageAdmissionError::Invalid(message.to_owned()),
-            _ => PageAdmissionError::Invalid("child work is not in this sweep, account, or bound catalog".to_owned()),
-        })?;
+        child.validate_context()?;
         if child.sweep() != page.lease.sweep()
             || child.scope().account() != page.lease.scope().account()
             || !registry.allows(child.scope())
         {
-            return Err(PageAdmissionError::Invalid(
-                "child work is not in this sweep, account, or bound catalog".to_owned(),
-            ));
+            return Err(PageAdmissionError::Invalid("child work is not in this sweep, account, or bound catalog"));
         }
     }
-    registry.permissions.validate_page(page).map_err(|error| match error {
-        StoreError::Invalid(message) => PageAdmissionError::Invalid(message.to_owned()),
-        _ => PageAdmissionError::Invalid("child work is not in this sweep, account, or bound catalog".to_owned()),
-    })
+    registry.permissions.validate_page(page).map_err(PageAdmissionError::from)
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+
+    #[test]
+    fn page_admission_error_invalid_is_static() {
+        let error = PageAdmissionError::Invalid("child work is not in this sweep, account, or bound catalog");
+        assert!(matches!(error, PageAdmissionError::Invalid("child work is not in this sweep, account, or bound catalog")));
+    }
+
+    #[test]
+    fn page_admission_error_charge_wraps_page_charge_error() {
+        let error: PageAdmissionError = inventory_core::inventory::page_charge::PageChargeError::Bounds.into();
+        assert!(matches!(error, PageAdmissionError::Charge(_)));
+    }
+
+    #[test]
+    fn page_admission_error_work_context_wraps_work_context_error() {
+        let error: PageAdmissionError = crate::inventory::work::WorkContextError::Invalid("invalid work discovery context").into();
+        assert!(matches!(error, PageAdmissionError::WorkContext(_)));
+    }
+
+    #[test]
+    fn page_admission_error_permissions_wraps_permission_error() {
+        let error: PageAdmissionError = crate::inventory::relation_permissions::PermissionError::Invalid("relationship evidence is not permitted by the checked catalog").into();
+        assert!(matches!(error, PageAdmissionError::Permissions(_)));
+    }
 }

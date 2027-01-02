@@ -33,12 +33,12 @@ mod sweep_plan;
 mod unobserved;
 mod validation;
 mod work;
-pub use work::persisted_scope as decode_scope_key;
+pub use work::transitions::decode_scope as decode_scope_key;
 pub use work::transitions::ownership_scope_bytes;
 
 pub fn encode_scope_key(
     scope: &inventory_core::inventory::ScopeKey,
-) -> Result<Vec<u8>, StoreError> {
+) -> Result<Vec<u8>, work::transitions::ScopeKeyError> {
     work::transitions::encode_scope(scope)
 }
 
@@ -118,6 +118,12 @@ pub enum StoreError {
     Record(#[from] inventory_core::record::RecordError),
     #[error("inventory domain value is invalid: {0}")]
     Domain(#[from] inventory_core::inventory::InventoryError),
+    #[error(transparent)]
+    ScopeKey(#[from] work::transitions::ScopeKeyError),
+    #[error(transparent)]
+    WorkContext(#[from] work::WorkContextError),
+    #[error(transparent)]
+    Permission(#[from] relation_permissions::PermissionError),
     #[error("another sweep is active; resume its persisted identity before seeding new work")]
     ActiveSweepConflict,
     #[error("work lease generation is exhausted")]

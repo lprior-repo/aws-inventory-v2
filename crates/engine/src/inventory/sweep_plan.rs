@@ -1,27 +1,16 @@
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 use sha2::{Digest, Sha256};
 
-use super::{StoreError, encode_scope_key};
+use super::{decode_scope_key, encode_scope_key};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SweepPlanError {
     #[error("schema or stored data is invalid: {0}")]
-    Invalid(String),
-}
-
-impl From<StoreError> for SweepPlanError {
-    fn from(error: StoreError) -> Self {
-        match error {
-            StoreError::Invalid(message) => Self::Invalid(message.to_owned()),
-            _ => Self::Invalid("scope key exceeds bounds".to_owned()),
-        }
-    }
-}
-
-impl From<inventory_core::inventory::InventoryError> for SweepPlanError {
-    fn from(error: inventory_core::inventory::InventoryError) -> Self {
-        Self::Invalid(error.to_string())
-    }
+    Invalid(&'static str),
+    #[error(transparent)]
+    Domain(#[from] inventory_core::inventory::InventoryError),
+    #[error(transparent)]
+    ScopeKey(#[from] crate::inventory::work::transitions::ScopeKeyError),
 }
 
 pub const MAX_SWEEP_PLAN_SCOPES: usize = 100_000;
@@ -75,8 +64,8 @@ impl SweepPartition {
     }
 
     pub fn from_home_region(region: &str) -> Result<Self, SweepPlanError> {
-        Region::parse(region).map_err(|_| SweepPlanError::Invalid("invalid partition home region".to_owned()))?;
-        Self::home_partition(region).ok_or(SweepPlanError::Invalid("unsupported AWS partition".to_owned()))
+        Region::parse(region).map_err(|_| SweepPlanError::Invalid("invalid partition home region"))?;
+        Self::home_partition(region).ok_or(SweepPlanError::Invalid("unsupported AWS partition"))
     }
 
     fn home_partition(region: &str) -> Option<Self> {
@@ -129,22 +118,22 @@ impl SweepSelection {
         service_selectors: &[String],
     ) -> Result<Self, SweepPlanError> {
         if service_selectors.len() > 4_096 {
-            return Err(SweepPlanError::Invalid("sweep selection exceeds bounds".to_owned()));
+            return Err(SweepPlanError::Invalid("sweep selection exceeds bounds"));
         }
         if selected_regions
             .iter()
             .any(|region| !partition.accepts_region(region.as_str()))
         {
-            return Err(SweepPlanError::Invalid("selected region partition mismatch".to_owned()));
+            return Err(SweepPlanError::Invalid("selected region partition mismatch"));
         }
         let mut selected_services = Vec::new();
         let mut selected_operations = Vec::new();
         selected_services
             .try_reserve(service_selectors.len())
-            .map_err(|_| SweepPlanError::Invalid("sweep selection exceeds bounds".to_owned()))?;
+            .map_err(|_| SweepPlanError::Invalid("sweep selection exceeds bounds"))?;
         selected_operations
             .try_reserve(service_selectors.len())
-            .map_err(|_| SweepPlanError::Invalid("sweep selection exceeds bounds".to_owned()))?;
+            .map_err(|_| SweepPlanError::Invalid("sweep selection exceeds bounds"))?;
         for selector in service_selectors {
             let (service, operation) = selector
                 .split_once(':')
@@ -152,23 +141,23 @@ impl SweepSelection {
                     (service, Some(operation))
                 });
             if operation.is_some_and(|item_operation| item_operation.is_empty()) {
-                return Err(SweepPlanError::Invalid("invalid selected operation".to_owned()));
+                return Err(SweepPlanError::Invalid("invalid selected operation"));
             }
             selected_services.push(
                 ServiceId::parse(service)
-                    .map_err(|_| SweepPlanError::Invalid("invalid selected service".to_owned()))?,
+                    .map_err(|_| SweepPlanError::Invalid("invalid selected service"))?,
             );
             if let Some(present_operation) = operation {
                 selected_operations.push(
                     OperationId::parse(present_operation)
-                        .map_err(|_| SweepPlanError::Invalid("invalid selected operation".to_owned()))?,
+                        .map_err(|_| SweepPlanError::Invalid("invalid selected operation"))?,
                 );
             }
         }
         let mut selected_accounts = Vec::new();
         selected_accounts
             .try_reserve_exact(1)
-            .map_err(|_| SweepPlanError::Invalid("sweep selection exceeds bounds".to_owned()))?;
+            .map_err(|_| SweepPlanError::Invalid("sweep selection exceeds bounds"))?;
         selected_accounts.push(account);
         canonicalize(&mut selected_regions, 128)?;
         canonicalize(&mut selected_services, 256)?;
@@ -234,47 +223,47 @@ impl SweepPlan {
         let expected_account = selection
             .selected_accounts
             .first()
-            .ok_or(SweepPlanError::Invalid("sweep plan account is missing".to_owned()))?;
+            .ok_or(SweepPlanError::Invalid("sweep plan account is missing"))?;
         let mut encoded = Vec::new();
         encoded
             .try_reserve(MAX_SWEEP_PLAN_SCOPES.min(1_024))
-            .map_err(|_| SweepPlanError::Invalid("sweep plan exceeds bounds".to_owned()))?;
+            .map_err(|_| SweepPlanError::Invalid("sweep plan exceeds bounds"))?;
         let mut total_bytes = 0_usize;
         for scope in scopes {
             if encoded.len() == MAX_SWEEP_PLAN_SCOPES {
-                return Err(SweepPlanError::Invalid("sweep plan exceeds bounds".to_owned()));
+                return Err(SweepPlanError::Invalid("sweep plan exceeds bounds"));
             }
             if encoded.len() == encoded.capacity() {
                 encoded
                     .try_reserve(1)
-                    .map_err(|_| SweepPlanError::Invalid("sweep plan exceeds bounds".to_owned()))?;
+                    .map_err(|_| SweepPlanError::Invalid("sweep plan exceeds bounds"))?;
             }
             if scope.account() != expected_account {
-                return Err(SweepPlanError::Invalid("planned scope account mismatch".to_owned()));
+                return Err(SweepPlanError::Invalid("planned scope account mismatch"));
             }
             if let Region::Regional(region) = scope.region()
                 && !selection.partition.accepts_region(region.as_str())
             {
-                return Err(SweepPlanError::Invalid("planned scope partition mismatch".to_owned()));
+                return Err(SweepPlanError::Invalid("planned scope partition mismatch"));
             }
             let key = encode_scope_key(scope).map_err(SweepPlanError::from)?;
             total_bytes = total_bytes
                 .checked_add(key.len())
                 .filter(|bytes| *bytes <= MAX_SWEEP_PLAN_BYTES)
-                .ok_or(SweepPlanError::Invalid("sweep plan exceeds byte bound".to_owned()))?;
+                .ok_or(SweepPlanError::Invalid("sweep plan exceeds byte bound"))?;
             encoded.push(key);
         }
         if encoded.len() > MAX_SWEEP_PLAN_SCOPES
             || (selection.mode == SweepSelectionMode::Full && encoded.is_empty())
         {
-            return Err(SweepPlanError::Invalid("sweep plan exceeds bounds".to_owned()));
+            return Err(SweepPlanError::Invalid("sweep plan exceeds bounds"));
         }
         encoded.sort_unstable();
         if encoded
             .windows(2)
             .any(|pair| matches!(pair, [left, right] if left == right))
         {
-            return Err(SweepPlanError::Invalid("duplicate planned sweep scope".to_owned()));
+            return Err(SweepPlanError::Invalid("duplicate planned sweep scope"));
         }
         let authority_fingerprint = sweep_plan_fingerprint(SweepPlanFingerprintInput {
             selection: &selection,
@@ -368,17 +357,17 @@ pub fn sweep_plan_fingerprint(
             .windows(2)
             .any(|pair| matches!(pair, [left, right] if left >= right))
     {
-        return Err(SweepPlanError::Invalid("sweep plan exceeds bounds".to_owned()));
+        return Err(SweepPlanError::Invalid("sweep plan exceeds bounds"));
     }
     let mut total_bytes = 0_usize;
     for key in encoded_scopes {
         if key.len() > 16_384 {
-            return Err(SweepPlanError::Invalid("planned scope key exceeds bounds".to_owned()));
+            return Err(SweepPlanError::Invalid("planned scope key exceeds bounds"));
         }
         total_bytes = total_bytes
             .checked_add(key.len())
             .filter(|bytes| *bytes <= MAX_SWEEP_PLAN_BYTES)
-            .ok_or(SweepPlanError::Invalid("sweep plan exceeds byte bound".to_owned()))?;
+            .ok_or(SweepPlanError::Invalid("sweep plan exceeds byte bound"))?;
         let decoded = super::decode_scope_key(key).map_err(SweepPlanError::from)?;
         if encode_scope_key(&decoded).map_err(SweepPlanError::from)? != *key
             || selection
@@ -387,7 +376,7 @@ pub fn sweep_plan_fingerprint(
                 .is_err()
             || matches!(decoded.region(), Region::Regional(region) if !selection.partition.accepts_region(region.as_str()))
         {
-            return Err(SweepPlanError::Invalid("planned scope key is not canonical".to_owned()));
+            return Err(SweepPlanError::Invalid("planned scope key is not canonical"));
         }
     }
     let mut hash = Sha256::new();
@@ -419,7 +408,7 @@ fn validate_selection(selection: &SweepSelection) -> Result<(), SweepPlanError> 
             || !selection.selected_operations.is_empty())
     {
         return Err(SweepPlanError::Invalid(
-            "full sweep cannot include selected dimensions".to_owned(),
+            "full sweep cannot include selected dimensions",
         ));
     }
     validate_dimensions(
@@ -451,7 +440,7 @@ fn validate_dimensions(
             .iter()
             .any(|region| !partition.accepts_region(region.as_str()))
     {
-        return Err(SweepPlanError::Invalid("sweep selection exceeds bounds".to_owned()));
+        return Err(SweepPlanError::Invalid("sweep selection exceeds bounds"));
     }
     Ok(())
 }
@@ -494,7 +483,7 @@ fn hash_strings<'a>(
 
 fn hash_count(hash: &mut Sha256, count: usize) -> Result<(), SweepPlanError> {
     let inner_count =
-        u64::try_from(count).map_err(|_| SweepPlanError::Invalid("sweep plan exceeds bounds".to_owned()))?;
+        u64::try_from(count).map_err(|_| SweepPlanError::Invalid("sweep plan exceeds bounds"))?;
     hash.update(inner_count.to_be_bytes());
     Ok(())
 }
@@ -502,7 +491,7 @@ fn canonicalize<T: Ord>(values: &mut Vec<T>, maximum: usize) -> Result<(), Sweep
     values.sort_unstable();
     values.dedup();
     if values.len() > maximum {
-        return Err(SweepPlanError::Invalid("sweep selection exceeds bounds".to_owned()));
+        return Err(SweepPlanError::Invalid("sweep selection exceeds bounds"));
     }
     Ok(())
 }
@@ -608,5 +597,29 @@ mod tests {
             .is_err()
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+
+    #[test]
+    fn sweep_plan_error_invalid_is_static() {
+        let error = SweepPlanError::Invalid("sweep plan exceeds bounds");
+        assert!(matches!(error, SweepPlanError::Invalid("sweep plan exceeds bounds")));
+        assert_eq!(error.to_string(), "schema or stored data is invalid: sweep plan exceeds bounds");
+    }
+
+    #[test]
+    fn sweep_plan_error_domain_wraps_inventory_error() {
+        let error: SweepPlanError = inventory_core::inventory::InventoryError::Account.into();
+        assert!(matches!(error, SweepPlanError::Domain(_)));
+    }
+
+    #[test]
+    fn sweep_plan_error_scope_key_wraps_scope_key_error() {
+        let error: SweepPlanError = crate::inventory::work::transitions::ScopeKeyError::Invalid("scope key exceeds bounds").into();
+        assert!(matches!(error, SweepPlanError::ScopeKey(_)));
     }
 }

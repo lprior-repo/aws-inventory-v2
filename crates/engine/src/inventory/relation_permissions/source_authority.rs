@@ -1,4 +1,4 @@
-use super::{Authority, StoreError, matches_reference, source_matches, stages, unreviewed};
+use super::{Authority, PermissionError, matches_reference, source_matches, stages, unreviewed};
 use crate::inventory::{SchemaRegistry, WorkLease};
 use inventory_core::{
     catalog::runtime::{
@@ -26,7 +26,7 @@ pub(in crate::inventory) fn page_authority<'a>(
     registry: &'a SchemaRegistry,
     lease: &'a WorkLease,
     source_facet: &[u8],
-) -> Result<Option<PageAuthority<'a>>, StoreError> {
+) -> Result<Option<PageAuthority<'a>>, PermissionError> {
     let (rules, output) = registry.permissions.checked_stage(lease)?;
     if output != stages::Output::Metadata {
         return Ok(None);
@@ -43,7 +43,7 @@ fn page_authority_base(
     registry_digest: &[u8; 32],
     source_facet: &[u8],
     bindings: &[u8],
-) -> Result<[u8; 32], StoreError> {
+) -> Result<[u8; 32], PermissionError> {
     let mut hash = Sha256::new();
     hash.update(b"aws-inventory/page-authority/v3\0");
     hash.update(registry_digest);
@@ -56,7 +56,7 @@ impl<'lease> PageAuthority<'lease> {
     pub(in crate::inventory) fn source<'source>(
         &'source self,
         source: &'source Observation,
-    ) -> Result<SourceAuthority<'source, 'lease>, StoreError> {
+    ) -> Result<SourceAuthority<'source, 'lease>, PermissionError> {
         self.validate_source(source)?;
         let mut hash = Sha256::new();
         hash.update(b"aws-inventory/source-payload-authority/v3\0");
@@ -81,7 +81,7 @@ impl<'lease> PageAuthority<'lease> {
     pub(in crate::inventory) fn validate_source(
         &self,
         source: &Observation,
-    ) -> Result<(), StoreError> {
+    ) -> Result<(), PermissionError> {
         let kind = &source.key().kind;
         let emitted = self.rules.emissions.iter().any(|emission| {
             emission
@@ -100,7 +100,7 @@ impl SourceAuthority<'_, '_> {
     pub(in crate::inventory) fn reference_authority(
         &self,
         reference: &UnresolvedReference,
-    ) -> Result<[u8; 32], StoreError> {
+    ) -> Result<[u8; 32], PermissionError> {
         if self.source.key() != &reference.from {
             return Err(unreviewed());
         }
@@ -136,7 +136,7 @@ impl SourceAuthority<'_, '_> {
     }
 }
 
-fn relation(hash: &mut Sha256, rule: &RelationshipPlan) -> Result<(), StoreError> {
+fn relation(hash: &mut Sha256, rule: &RelationshipPlan) -> Result<(), PermissionError> {
     bytes(hash, rule.source_kind.as_str().as_bytes())?;
     if rule.edge_source == inventory_core::inventory::EdgeSource::Model {
         hash.update(b"model-declared-reference\0");
@@ -229,20 +229,20 @@ fn target_mode(mode: inventory_core::catalog::runtime::RelationTargetMode) -> u8
     }
 }
 
-fn length(hash: &mut Sha256, value: usize) -> Result<(), StoreError> {
+fn length(hash: &mut Sha256, value: usize) -> Result<(), PermissionError> {
     let converted_value = u32::try_from(value)
-        .map_err(|_| StoreError::Invalid("relationship authority exceeds encoding bounds"))?;
+        .map_err(|_| PermissionError::Invalid("relationship authority exceeds encoding bounds"))?;
     hash.update(converted_value.to_le_bytes());
     Ok(())
 }
 
-fn bytes(hash: &mut Sha256, value: &[u8]) -> Result<(), StoreError> {
+fn bytes(hash: &mut Sha256, value: &[u8]) -> Result<(), PermissionError> {
     length(hash, value.len())?;
     hash.update(value);
     Ok(())
 }
 
-fn path(hash: &mut Sha256, value: &[FieldId]) -> Result<(), StoreError> {
+fn path(hash: &mut Sha256, value: &[FieldId]) -> Result<(), PermissionError> {
     length(hash, value.len())?;
     for field in value {
         hash.update(field.value().to_le_bytes());

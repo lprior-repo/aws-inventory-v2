@@ -165,5 +165,6 @@ fn scope_account(bytes: Option<&[u8]>) -> Result<Option<AccountId>, StoreError> 
     bytes
         .map(crate::inventory::work::transitions::decode_scope)
         .transpose()
+        .map_err(StoreError::from)
         .map(|scope| scope.map(|item_scope| item_scope.account().clone()))
 }

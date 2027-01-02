@@ -194,7 +194,7 @@ impl NestedFixture {
         &self,
         source: &Observation,
         target: &Observation,
-    ) -> Result<Option<UnresolvedReference>, StoreError> {
+    ) -> Result<Option<UnresolvedReference>, PermissionError> {
         let edge = Edge {
             from: self.source_key.clone(),
             to: target.key().clone(),
