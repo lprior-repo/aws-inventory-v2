@@ -90,19 +90,21 @@ impl ScanProgress {
 
     #[must_use]
     pub fn headline_growing(&self, now_ms: i64, previous_known_total: Option<u64>) -> String {
+        self.headline_growing_grown(now_ms, self.total_still_growing(previous_known_total))
+    }
+
+    #[must_use]
+    pub fn headline_growing_grown(&self, now_ms: i64, grown: bool) -> String {
+        if self.outcome.is_ended() {
+            return self.ended_headline(now_ms);
+        }
         if self.pending() == 0 {
-            match self.outcome {
-                ScanOutcome::Completed { .. } => {
-                    format!("Scan finished in {}", duration(self.elapsed_ms(now_ms)))
-                }
-                ScanOutcome::EndedIncomplete { .. } => {
-                    format!("Scan ended incomplete in {}", duration(self.elapsed_ms(now_ms)))
-                }
-                ScanOutcome::Running => {
-                    format!("All planned checks finished in {}", duration(self.elapsed_ms(now_ms)))
-                }
-            }
-        } else if self.total_still_growing(previous_known_total) {
+            return format!(
+                "All planned checks finished in {}",
+                duration(self.elapsed_ms(now_ms))
+            );
+        }
+        if grown {
             format!(
                 "Scan in progress · {} of {} done · {} remaining (total still growing)",
                 grouped(self.finished),
@@ -120,6 +122,23 @@ impl ScanProgress {
     }
 
     #[must_use]
+    fn ended_headline(&self, now_ms: i64) -> String {
+        let elapsed = duration(self.elapsed_ms(now_ms));
+        let base = match self.outcome {
+            ScanOutcome::Completed { .. } => format!("Scan finished in {elapsed}"),
+            ScanOutcome::EndedIncomplete { .. } => {
+                format!("Scan ended incomplete in {elapsed}")
+            }
+            ScanOutcome::Running => format!("All planned checks finished in {elapsed}"),
+        };
+        if self.pending() == 0 {
+            base
+        } else {
+            format!("{base} · {} remaining", grouped(self.pending()))
+        }
+    }
+
+    #[must_use]
     pub fn percent_done(&self) -> Option<u32> {
         let percent = u128::from(self.finished)
             .checked_mul(100)?
@@ -129,13 +148,12 @@ impl ScanProgress {
 
     #[must_use]
     pub fn headline(&self, now_ms: i64) -> String {
+        if self.outcome.is_ended() {
+            return self.ended_headline(now_ms);
+        }
         let elapsed = duration(self.elapsed_ms(now_ms));
         if self.pending() == 0 {
-            match self.outcome {
-                ScanOutcome::Completed { .. } => format!("Scan finished in {elapsed}"),
-                ScanOutcome::EndedIncomplete { .. } => format!("Scan ended incomplete in {elapsed}"),
-                ScanOutcome::Running => format!("All planned checks finished in {elapsed}"),
-            }
+            format!("All planned checks finished in {elapsed}")
         } else if let Some(percent) = self.percent_done() {
             format!("Scan in progress · {percent}% complete · {elapsed} elapsed")
         } else {
@@ -329,6 +347,20 @@ mod tests {
         let mut progress = progress();
         progress.services.clear();
         assert_eq!(progress.waiting_summary(), None);
+    }
+
+    #[test]
+    fn ended_incomplete_with_pending_work_reports_ended_incomplete() {
+        let mut progress = progress();
+        progress.outcome = ScanOutcome::EndedIncomplete { ended_at_ms: 1_000 + 90_000 };
+        assert_eq!(
+            progress.headline(9_000_000),
+            "Scan ended incomplete in 1m 30s · 8,928 remaining"
+        );
+        assert_eq!(
+            progress.headline_growing(9_000_000, None),
+            "Scan ended incomplete in 1m 30s · 8,928 remaining"
+        );
     }
 
     #[test]

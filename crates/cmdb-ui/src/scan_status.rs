@@ -6,13 +6,23 @@ pub struct ScanStatusPanel {
     pub counts: String,
     pub wait: String,
     previous_known_total: Option<u64>,
+    sweep_id: Option<String>,
+    grown_in_sweep: bool,
 }
 
 impl ScanStatusPanel {
     pub fn apply(&mut self, scan: &ScanProgress, now_ms: i64) -> &mut Self {
-        self.headline = scan.headline_growing(now_ms, self.previous_known_total);
+        if self.sweep_id.as_deref() != Some(scan.sweep_id.as_str()) {
+            self.sweep_id = Some(scan.sweep_id.clone());
+            self.previous_known_total = None;
+            self.grown_in_sweep = false;
+        }
+        let grown = self.grown_in_sweep
+            || scan.total_still_growing(self.previous_known_total);
+        self.headline = scan.headline_growing_grown(now_ms, grown);
         self.counts = scan.counts_line();
         self.wait = scan.waiting_summary().unwrap_or_default();
+        self.grown_in_sweep = grown;
         self.previous_known_total = Some(scan.total());
         self
     }
@@ -22,8 +32,9 @@ impl ScanStatusPanel {
         self.counts.clear();
         self.wait.clear();
         self.previous_known_total = None;
+        self.sweep_id = None;
+        self.grown_in_sweep = false;
     }
-
 }
 
 #[cfg(test)]
@@ -47,6 +58,35 @@ mod tests {
                 finished,
             }],
         }
+    }
+
+    fn scan_in_sweep(sweep: &str, ready: u64, leased: u64, finished: u64) -> ScanProgress {
+        let mut scan = scan(ready, leased, finished);
+        scan.sweep_id = sweep.to_owned();
+        scan
+    }
+
+    #[test]
+    fn new_sweep_with_larger_total_is_not_still_growing() {
+        let mut panel = ScanStatusPanel::default();
+        panel.apply(&scan_in_sweep("a", 10, 5, 100), 2_000);
+        panel.apply(&scan_in_sweep("b", 20, 5, 110), 3_000);
+        assert_eq!(
+            panel.headline,
+            "Scan in progress · 110 of 135 done · 25 remaining"
+        );
+    }
+
+    #[test]
+    fn growth_followed_by_unchanged_total_stays_growing() {
+        let mut panel = ScanStatusPanel::default();
+        panel.apply(&scan(10, 5, 100), 2_000);
+        panel.apply(&scan(20, 5, 110), 3_000);
+        panel.apply(&scan(20, 5, 110), 4_000);
+        assert_eq!(
+            panel.headline,
+            "Scan in progress · 110 of 135 done · 25 remaining (total still growing)"
+        );
     }
 
     #[test]
