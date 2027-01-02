@@ -20,7 +20,7 @@ pub const REPEAT_SCAN_UNCHANGED_DETAIL: &str =
 #[derive(Default)]
 pub struct State {
     previous: AsyncMutex<Option<Option<PreviousComplete>>>,
-    history: AsyncMutex<BTreeMap<(ChildFamily, String, String), (HistoryOutcome, i64)>>,
+    history: AsyncMutex<BTreeMap<(ChildFamily, String, String), HistoryOutcome>>,
     plan_fingerprint: Mutex<Option<[u8; 32]>>,
     bypass: Mutex<BTreeSet<ScopeKey>>,
 }
@@ -86,17 +86,14 @@ async fn ensure_history<S: InventoryStore>(
 ) -> HistoryOutcome {
     let key = history_key(family, region, context.account.as_str());
     let mut guard = context.repeat_scan.history.lock().await;
-    if let Some((history, until_ms)) = guard.get(&key) {
-        if history_cache_valid(*until_ms, now_ms()) {
-            return history.clone();
-        }
+    if let Some(history) = guard.get(&key) {
+        return history.clone();
     }
     let window = ChangeWindow {
         since_ms: previous.window_since_ms(),
         until_ms: now_ms(),
         overlap_ms: HISTORY_OVERLAP_MS,
     };
-    let until_ms = window.until_ms;
     let history = match LookupEventsReader::new(
         context.bootstrap.catalog,
         context.bootstrap.client,
@@ -116,16 +113,12 @@ async fn ensure_history<S: InventoryStore>(
         },
         Err(error) => HistoryOutcome::ForceFullRead(error),
     };
-    guard.insert(key, (history.clone(), until_ms));
+    guard.insert(key, history.clone());
     history
 }
 
 fn history_key(family: ChildFamily, region: &str, account: &str) -> (ChildFamily, String, String) {
     (family, region.to_owned(), account.to_owned())
-}
-
-fn history_cache_valid(until_ms: i64, now_ms: i64) -> bool {
-    until_ms >= now_ms
 }
 
 fn needs_full_read(previous: &PreviousComplete, history: &HistoryOutcome, scope: &ScopeKey, family: ChildFamily) -> bool {
@@ -210,12 +203,6 @@ mod tests {
         let prev = previous();
         let outcome = HistoryOutcome::ForceFullRead(HistoryError::Gap);
         assert!(needs_full_read(&prev, &outcome, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
-    }
-    #[test]
-    fn history_cache_valid_only_until_its_until_ms() {
-        assert!(history_cache_valid(2_000, 2_000));
-        assert!(history_cache_valid(2_001, 2_000));
-        assert!(!history_cache_valid(1_999, 2_000));
     }
     #[test]
     fn history_key_differs_by_account() {
