@@ -237,7 +237,7 @@ fn fetch(url: &str, path: &Path, limit: u64) -> Result<String, HarnessError> {
             .take(limit.saturating_add(1));
         let mut digest = Sha256::new();
         let mut buffer = [0_u8; 16384];
-        loop {
+        for _ in 0..=limit {
             let count = input.read(&mut buffer)?;
             if count == 0 {
                 break;
