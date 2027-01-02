@@ -156,22 +156,60 @@ fn list_text_set<'a>(root: MapRef<'a>, id: FieldId) -> (BTreeSet<&'a str>, bool)
 fn forward_text_set<'a>(root: MapRef<'a>, f: ForwardFields) -> (BTreeSet<&'a str>, bool) {
     let mut out = BTreeSet::new();
     let mut bad = false;
-    let (outer, bad_outer) = collect_list_text(root, f.outer, |action| {
-        match field(action, f.forward_config) {
-            Some(ValueRef::Map(config)) => {
-                let (set, bad_inner) = collect_list_text(config, f.inner_list, |entry| {
-                    text_field(entry, f.member)
-                });
-                out.extend(set);
-                bad |= bad_inner;
-                None
+    match field(root, f.outer) {
+        Some(ValueRef::List(list)) => {
+            for entry in list.try_iter().unwrap_or_default() {
+                match entry.as_ref().and_then(|v| Some(v)) {
+                    Some(ValueRef::Map(action)) => match field(action, f.forward_config) {
+                        Some(ValueRef::Map(config)) => {
+                            let (set, bad_inner) = collect_list_text(config, f.inner_list, |entry| text_field(entry, f.member));
+                            out.extend(set);
+                            bad |= bad_inner;
+                        }
+                        _ => bad = true,
+                    },
+                    _ => bad = true,
+                }
             }
-            _ => None,
         }
-    });
-    out.extend(outer);
-    bad |= bad_outer;
+        Some(_) => bad = true,
+        None => {}
+    }
     (out, bad)
+}
+
+fn collect_list_text_optional<'a>(
+    root: MapRef<'a>,
+    list_id: FieldId,
+    mut visit: impl FnMut(MapRef<'a>) -> Option<Option<&'a str>>,
+) -> (BTreeSet<&'a str>, bool) {
+    let mut out = BTreeSet::new();
+    let mut bad = false;
+    match field(root, list_id) {
+        Some(ValueRef::List(list)) => {
+            for entry in list.try_iter().unwrap_or_default() {
+                match entry.as_ref().and_then(|v| Some(v)) {
+                    Some(ValueRef::Map(map)) => match visit(map) {
+                        Some(Some(text)) => { out.insert(text); }
+                        Some(None) => bad = true,
+                        None => {}
+                    },
+                    _ => bad = true,
+                }
+            }
+        }
+        Some(_) => bad = true,
+        None => {}
+    }
+    (out, bad)
+}
+
+fn present_text<'a>(root: MapRef<'a>, id: FieldId) -> Option<Option<&'a str>> {
+    match field(root, id) {
+        Some(ValueRef::Text(text)) => Some(Some(text)),
+        Some(_) => Some(None),
+        None => None,
+    }
 }
 
 pub(super) struct Inventory<'a> {
@@ -259,6 +297,8 @@ struct Refs<'a> {
     listener_unreadable: bool,
     rule_unreadless: bool,
     route_unreadable: bool,
+    route_nat_unreadable: bool,
+    route_gateway_unreadable: bool,
     tgw_unreadable: bool,
     resolver_unreadable: bool,
     asg_unreadable: bool,
@@ -315,8 +355,10 @@ impl<'a> Inventory<'a> {
                         let root = record.root();
                         if let Some(arn) = text_field(root, f.lb_arn) {
                             refs.lb_listeners.insert(arn);
+                        } else if field(root, f.lb_arn).is_some() {
+                            refs.lb_unreadable = true;
                         }
-                        let (tgs, bad) = collect_list_text(root, f.action_tg.0, |action| text_field(action, f.action_tg.1));
+                        let (tgs, bad) = collect_list_text_optional(root, f.action_tg.0, |action| present_text(action, f.action_tg.1));
                         refs.listener_tg_arns.extend(tgs);
                         refs.listener_unreadable |= bad;
                         let (fwd, bad) = forward_text_set(root, f.forward_tg);
@@ -342,7 +384,7 @@ impl<'a> Inventory<'a> {
                 RULE_KIND if complete(resource, ELBV2, "DescribeRules") => {
                     if let Some(f) = &rules {
                         let root = record.root();
-                        let (tgs, bad) = collect_list_text(root, f.action_tg.0, |action| text_field(action, f.action_tg.1));
+                        let (tgs, bad) = collect_list_text_optional(root, f.action_tg.0, |action| present_text(action, f.action_tg.1));
                         refs.rule_tg_arns.extend(tgs);
                         refs.rule_unreadless |= bad;
                         let (fwd, bad) = forward_text_set(root, f.forward_tg);
@@ -361,11 +403,13 @@ impl<'a> Inventory<'a> {
                 ROUTE_TABLE_KIND if complete(resource, EC2, "DescribeRouteTables") => {
                     if let Some(f) = &route_tables {
                         let root = record.root();
-                        let (n, bad) = collect_list_text(root, f.nat_id.0, |route| text_field(route, f.nat_id.1));
+                        let (n, bad) = collect_list_text_optional(root, f.nat_id.0, |route| present_text(route, f.nat_id.1));
                         refs.route_nat_ids.extend(n);
+                        refs.route_nat_unreadable |= bad;
                         refs.route_unreadable |= bad;
-                        let (g, bad) = collect_list_text(root, f.gateway_id.0, |route| text_field(route, f.gateway_id.1));
+                        let (g, bad) = collect_list_text_optional(root, f.gateway_id.0, |route| present_text(route, f.gateway_id.1));
                         refs.route_gateway_ids.extend(g);
+                        refs.route_gateway_unreadable |= bad;
                         refs.route_unreadable |= bad;
                     }
                 }
@@ -377,7 +421,11 @@ impl<'a> Inventory<'a> {
                                 if state == "available" || state == "attached" {
                                     refs.tgw_attach_ids.insert(id);
                                 }
+                            } else if field(root, f.attach_state).is_some() {
+                                refs.tgw_unreadable = true;
                             }
+                        } else if field(root, f.attach_tgw).is_some() {
+                            refs.tgw_unreadable = true;
                         }
                     }
                 }
@@ -386,6 +434,8 @@ impl<'a> Inventory<'a> {
                         let root = record.root();
                         if let Some(id) = text_field(root, f.rule_ep_id) {
                             refs.resolver_rule_ep_ids.insert(id);
+                        } else if field(root, f.rule_ep_id).is_some() {
+                            refs.resolver_unreadable = true;
                         }
                     }
                 }
@@ -437,7 +487,9 @@ pub fn lb_empty_listeners(context: &Context<'_>, resource: &ResourceKey, record:
     let Some(arn) = text_field(record.root(), lb.lb_arn) else {
         return Disposition::NotAssessed("LoadBalancerArn matching the inventory resource ID");
     };
-    match inv.scoped.get(&scope(resource)) {
+    let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeListeners scope for this load balancer's account and region"); };
+    if refs.lb_unreadable { return Disposition::NotAssessed("readable LoadBalancerArn in DescribeListeners scope"); }
+    match Some(refs) {
         Some(refs) if !refs.lb_unreadable && refs.lb_listeners.contains(arn) => Disposition::NoFinding,
         Some(refs) if !refs.lb_unreadable => Disposition::Finding {
             reason: "load balancer with no listener in complete DescribeListeners scope; listener health and billed hour unknown",
@@ -465,7 +517,9 @@ pub fn lb_no_targets(context: &Context<'_>, resource: &ResourceKey, record: &Rec
     let Some(arn) = text_field(record.root(), lb.lb_arn) else {
         return Disposition::NotAssessed("LoadBalancerArn matching the inventory resource ID");
     };
-    match inv.scoped.get(&scope(resource)) {
+    let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeTargetGroups, DescribeListeners and DescribeRules scope for this load balancer's account and region"); };
+    if refs.tg_unreadable || refs.listener_unreadable || refs.rule_unreadless { return Disposition::NotAssessed("readable target group evidence in complete ELBv2 scope"); }
+    match Some(refs) {
         Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadless && (refs.tg_lb_arns.contains(arn) || refs.lb_redirect_listeners.contains(arn)) => Disposition::NoFinding,
         Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadless => Disposition::Finding {
             reason: "load balancer with no target group in complete DescribeTargetGroups scope; target health and billed hour unknown",
@@ -499,7 +553,9 @@ pub fn nat_without_route_references(context: &Context<'_>, resource: &ResourceKe
     if state == "deleted" || state == "deleting" || state == "failed" {
         return Disposition::NoFinding;
     }
-    match inv.scoped.get(&scope(resource)) {
+    let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeRouteTables scope for this NAT gateway's account and region"); };
+    if refs.route_nat_unreadable { return Disposition::NotAssessed("readable NatGatewayId in DescribeRouteTables scope"); }
+    match Some(refs) {
         Some(refs) if !refs.route_unreadable && refs.route_nat_ids.contains(id) => Disposition::NoFinding,
         Some(refs) if !refs.route_unreadable => Disposition::Finding {
             reason: "NAT gateway with no route in complete DescribeRouteTables scope; 24-hour route coverage and billed hour unknown",
@@ -527,7 +583,9 @@ pub fn unattached_target_group(context: &Context<'_>, resource: &ResourceKey, re
     let Some(arn) = text_field(record.root(), tg.tg_arn) else {
         return Disposition::NotAssessed("TargetGroupArn matching the inventory resource ID");
     };
-    match inv.scoped.get(&scope(resource)) {
+    let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeTargetGroups, DescribeListeners, DescribeRules and DescribeAutoScalingGroups scope for this target group's account and region"); };
+    if refs.tg_unreadable || refs.listener_unreadable || refs.rule_unreadless || refs.asg_unreadable { return Disposition::NotAssessed("readable target group evidence in complete scope"); }
+    match Some(refs) {
         Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadless && !refs.asg_unreadable && (refs.tg_lb_arns.contains(arn) || refs.listener_tg_arns.contains(arn) || refs.rule_tg_arns.contains(arn) || refs.asg_tg_arns.contains(arn)) => Disposition::NoFinding,
         Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadless && !refs.asg_unreadable => Disposition::Finding {
             reason: "target group with no listener, rule or Auto Scaling group reference in complete scope; listener and billed hour unknown",
@@ -555,7 +613,9 @@ pub fn empty_transit_gateway(context: &Context<'_>, resource: &ResourceKey, reco
     let Some(id) = text_field(record.root(), tgw.id) else {
         return Disposition::NotAssessed("TransitGatewayId matching the inventory resource ID");
     };
-    match inv.scoped.get(&scope(resource)) {
+    let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeTransitGatewayAttachments scope for this transit gateway's account and region"); };
+    if refs.tgw_unreadable { return Disposition::NotAssessed("readable TransitGatewayId and State in DescribeTransitGatewayAttachments scope"); }
+    match Some(refs) {
         Some(refs) if !refs.tgw_unreadable && refs.tgw_attach_ids.contains(id) => Disposition::NoFinding,
         Some(refs) if !refs.tgw_unreadable => Disposition::Finding {
             reason: "transit gateway with no available attachment in complete DescribeTransitGatewayAttachments scope; attachment and billed hour unknown",
@@ -589,7 +649,9 @@ pub fn unreferenced_endpoint(context: &Context<'_>, resource: &ResourceKey, reco
     if kind != "Gateway" {
         return Disposition::NotAssessed("Gateway endpoint type; Interface and GatewayLoadBalancer endpoints are used through DNS or ENIs");
     }
-    match inv.scoped.get(&scope(resource)) {
+    let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeRouteTables scope for this endpoint's account and region"); };
+    if refs.route_gateway_unreadable { return Disposition::NotAssessed("readable GatewayId in DescribeRouteTables scope"); }
+    match Some(refs) {
         Some(refs) if !refs.route_unreadable && refs.route_gateway_ids.contains(id) => Disposition::NoFinding,
         Some(refs) if !refs.route_unreadable => Disposition::Finding {
             reason: "Gateway endpoint with no route in complete DescribeRouteTables scope; consumer and billed hour unknown",
@@ -623,7 +685,9 @@ pub fn unreferenced_resolver_endpoint(context: &Context<'_>, resource: &Resource
     if direction != "OUTBOUND" {
         return Disposition::NotAssessed("OUTBOUND direction; only OUTBOUND endpoints have rules");
     }
-    match inv.scoped.get(&scope(resource)) {
+    let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete ListResolverRules scope for this resolver endpoint's account and region"); };
+    if refs.resolver_unreadable { return Disposition::NotAssessed("readable ResolverEndpointId in ListResolverRules scope"); }
+    match Some(refs) {
         Some(refs) if !refs.resolver_unreadable && refs.resolver_rule_ep_ids.contains(id) => Disposition::NoFinding,
         Some(refs) if !refs.resolver_unreadable => Disposition::Finding {
             reason: "OUTBOUND resolver endpoint with no rule in complete ListResolverRules scope; rule and billed hour unknown",
@@ -770,6 +834,97 @@ mod tests {
         assert!(matches!(one(&interface, unreferenced_endpoint), Disposition::NotAssessed(_)));
         let incomplete = context_incomplete(vec![(key(VPC_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), kind, Value::Text("Gateway".into())))]);
         assert!(matches!(one(&incomplete, unreferenced_endpoint), Disposition::NotAssessed(_)));
+    }
+
+    fn nested_record(id: FieldId, value: Value) -> Record {
+        Record::encode(&Value::Map(BTreeMap::from([(Key::Field(id), value)]))).expect("nested record encodes")
+    }
+
+    fn forward_listener_record(cat: &RuntimeCatalog<'static>, lb_arn: &str, tg_arn: &str) -> Record {
+        let f = forward_field(cat, ELBV2, "DescribeListeners", "DefaultActions", "TargetGroups", "TargetGroupArn").expect("forward fields");
+        let inner = Value::Map(BTreeMap::from([(Key::Field(f.member), Value::Text(tg_arn.into()))]));
+        let config = Value::Map(BTreeMap::from([(Key::Field(f.inner_list), Value::List(vec![inner]))]));
+        let outer = Value::Map(BTreeMap::from([(Key::Field(f.forward_config), config)]));
+        let mut m = BTreeMap::new();
+        m.insert(Key::Field(f.outer), Value::List(vec![outer]));
+        let lb = item_field(cat, ELBV2, "DescribeListeners", "LoadBalancerArn").expect("listener arn");
+        m.insert(Key::Field(lb), Value::Text(lb_arn.into()));
+        Record::encode(&Value::Map(m)).expect("forward listener record encodes")
+    }
+
+    fn redirect_listener_record(cat: &RuntimeCatalog<'static>, lb_arn: &str) -> Record {
+        let (pair, ty) = list_pair_field(cat, ELBV2, "DescribeListeners", "DefaultActions", "Type").expect("type pair");
+        let action = Value::Map(BTreeMap::from([(Key::Field(ty), Value::Text("redirect".into()))]));
+        let mut m = BTreeMap::new();
+        m.insert(Key::Field(pair.0), Value::List(vec![action]));
+        let lb = item_field(cat, ELBV2, "DescribeListeners", "LoadBalancerArn").expect("listener arn");
+        m.insert(Key::Field(lb), Value::Text(lb_arn.into()));
+        Record::encode(&Value::Map(m)).expect("redirect listener record encodes")
+    }
+
+    #[test]
+    fn weighted_forward_only_makes_target_group_attached() {
+        let cat = catalog();
+        let tg = item_field(&cat, ELBV2, "DescribeTargetGroups", "TargetGroupArn").expect("TG arn");
+        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/50dc6c495c0c9188";
+        let lb_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
+        let ctx = context(vec![
+            (key(TARGET_GROUP_KIND, arn), record_with(tg, Value::Text(arn.into()))),
+            (key(LISTENER_KIND, "listener-1"), forward_listener_record(&cat, lb_arn, arn)),
+        ]);
+        assert_eq!(one(&ctx, unattached_target_group), Disposition::NoFinding);
+    }
+
+    #[test]
+    fn redirect_only_makes_lb_have_targets() {
+        let cat = catalog();
+        let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").expect("LB arn");
+        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
+        let ctx = context(vec![
+            (key(LB_KIND, arn), record_with(lb, Value::Text(arn.into()))),
+            (key(LISTENER_KIND, "listener-1"), redirect_listener_record(&cat, arn)),
+        ]);
+        assert_eq!(one(&ctx, lb_no_targets), Disposition::NoFinding);
+    }
+
+    #[test]
+    fn route_table_mixing_nat_and_gateway_routes() {
+        let cat = catalog();
+        let nat = item_field(&cat, EC2, "DescribeNatGateways", "NatGatewayId").expect("nat id");
+        let state = item_field(&cat, EC2, "DescribeNatGateways", "State").expect("nat state");
+        let (nat_pair, gw_pair) = list_pair_field(&cat, EC2, "DescribeRouteTables", "Routes", "NatGatewayId").expect("nat pair");
+        let _ = gw_pair;
+        let nat_route = Value::Map(BTreeMap::from([(Key::Field(nat_pair.1), Value::Text("nat-01234567".into()))]));
+        let gw_route = Value::Map(BTreeMap::from([(Key::Field(nat_pair.1), Value::Text("igw-01234567".into()))]));
+        let routes = Value::List(vec![nat_route, gw_route]);
+        let id = "nat-01234567";
+        let ctx = context(vec![
+            (key(NAT_KIND, id), record_two(nat, Value::Text(id.into()), state, Value::Text("available".into()))),
+            (key(ROUTE_TABLE_KIND, "rtb-01234567"), nested_record(nat_pair.0, routes)),
+        ]);
+        assert_eq!(one(&ctx, nat_without_route_references), Disposition::NoFinding);
+    }
+
+    #[test]
+    fn unreadable_load_balancer_arn_gives_not_assessed() {
+        let cat = catalog();
+        let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").expect("LB arn");
+        let listener = item_field(&cat, ELBV2, "DescribeListeners", "LoadBalancerArn").expect("listener arn");
+        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
+        let ctx = context(vec![
+            (key(LB_KIND, arn), record_with(lb, Value::Text(arn.into()))),
+            (key(LISTENER_KIND, "listener-1"), record_with(listener, Value::Bool(true))),
+        ]);
+        assert!(matches!(one(&ctx, lb_empty_listeners), Disposition::NotAssessed(_)));
+    }
+
+    #[test]
+    fn incomplete_listener_listing_gives_not_assessed() {
+        let cat = catalog();
+        let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").expect("LB arn");
+        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
+        let ctx = context_incomplete(vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))]);
+        assert!(matches!(one(&ctx, lb_empty_listeners), Disposition::NotAssessed(_)));
     }
 
     #[test]
