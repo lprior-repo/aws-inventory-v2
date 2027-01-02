@@ -944,9 +944,13 @@ pub(super) fn highlight_tab(cx: &mut Cx, mut button: ButtonRef) {
             color: mod.tokens.surface_selected
             color_hover: mod.tokens.surface_selected
             color_focus: mod.tokens.surface_selected
+            color_down: mod.tokens.surface_selected
+            color_disabled: mod.tokens.surface_selected
             border_size: 0.0
             border_color: mod.tokens.transparent
             border_color_hover: mod.tokens.transparent
+            border_color_down: mod.tokens.transparent
+            border_color_disabled: mod.tokens.transparent
             border_color_focus: mod.tokens.selection
         }
     });
@@ -958,10 +962,14 @@ pub(super) fn dim_tab(cx: &mut Cx, mut button: ButtonRef) {
         draw_bg +: {
             color: mod.tokens.transparent
             color_hover: mod.tokens.surface_hover
-            color_focus: mod.tokens.transparent
+            color_focus: mod.tokens.surface_hover
+            color_down: mod.tokens.surface_hover
+            color_disabled: mod.tokens.transparent
             border_size: 0.0
             border_color: mod.tokens.transparent
             border_color_hover: mod.tokens.transparent
+            border_color_down: mod.tokens.transparent
+            border_color_disabled: mod.tokens.transparent
             border_color_focus: mod.tokens.selection
         }
     });

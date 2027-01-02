@@ -46,7 +46,11 @@ makepad_widgets::script_mod! {
             Filler{}
             find_cost_check := mod.widgets.FilterInput{width: 320 height: 32 empty_text: "Search checks"}
         }
-        cost_empty := Note{visible: false align: Align{x: 0.5 y: 0.5} height: 160}
+        cost_empty_box := View{
+            width: Fill height: 160 visible: false flow: Down spacing: 12 align: Align{x: 0.5 y: 0.5}
+            cost_empty := Note{width: Fill height: Fit align: Align{x: 0.5 y: 0.5}}
+            cost_empty_action := mod.widgets.InspectorAction{visible: false height: 32 text: "Open Not checked"}
+        }
         cost_table := View{
             width: Fill height: Fill flow: Down
             cost_list := PortalList{

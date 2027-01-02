@@ -4,43 +4,6 @@ makepad_widgets::script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 
-    mod.tokens = {
-        bg: #071522
-        surface: #0b1d2b
-        surface_raised: #122e3d
-        surface_hover: #244150
-        surface_selected: #245d69
-        surface_muted: #56717d
-        scrim: #0000008c
-        transparent: #00000000
-        border: #25414d
-        border_strong: #315968
-        border_subtle: #0b1d29
-        border_hover: #9fc3cb
-        text_strong: #ffffff
-        text: #eaf5f5
-        text_secondary: #c1d0dc
-        text_muted: #a6b8c8
-        text_subtle: #8ca4ad
-        text_faint: #78919a
-        text_link: #67d7c9
-        text_bright: #d8e3e8
-        accent: #55d9cb
-        accent_strong: #71dcdb
-        selection: #42d6c4
-        warning: #e6c48f
-        info: #9acaff
-        success: #a4e3dc
-        danger: #ff7a90
-        hue_1: #55d9cb
-        hue_2: #f0b429
-        hue_3: #c792ea
-        hue_4: #ff7a90
-        hue_5: #7bd88f
-        hue_6: #ffa261
-        hue_7: #9aa7ff
-        hue_neutral: #7d8696
-    }
 
     let InventoryButton = ButtonFlatter{
         draw_bg +: {
@@ -64,12 +27,12 @@ makepad_widgets::script_mod! {
                     .mix(Pal.premul(self.border_color_hover), self.hover)
                     .mix(Pal.premul(self.border_color_down), self.down)
                     .mix(Pal.premul(self.border_color_disabled), self.disabled)
-                let ring = clamp(0.5 - abs(distance + 1.5) / aa, 0.0, 1.0) * self.focus
-                let ring_colour = Pal.premul(mix(self.border_color_focus, vec4(1.0), 0.35)) * 0.7
+                let ring = clamp(0.5 - abs(distance + 1.5) / aa, 0.0, 1.0) * self.focus * interior
+                let ring_colour = Pal.premul(self.border_color_focus)
                 let body = fill * interior + border * (coverage - interior)
-                return body + ring_colour * ring * interior * (1.0 - body.w)
+                return body * (1.0 - ring) + ring_colour * ring
             }
-            border_color_focus: theme.color_focus
+            border_color_focus: mod.tokens.selection
         }
         draw_text +: {
             color_disabled: theme.color_text_meta
@@ -157,7 +120,7 @@ makepad_widgets::script_mod! {
     }
     mod.widgets.FieldKey = mod.widgets.SymFieldKey
 
-    mod.widgets.FieldValue = mod.widgets.SymFieldValue
+    mod.widgets.FieldValue = mod.widgets.SymFieldCode
 
     mod.widgets.FieldText = mod.widgets.SymFieldText
 
@@ -193,7 +156,7 @@ makepad_widgets::script_mod! {
             border_color: mod.tokens.border
             border_color_hover: mod.tokens.selection
             border_color_down: mod.tokens.accent
-            border_radius: theme.radius_s
+            border_radius: mod.tokens.radius_s
         }
         draw_text +: {
             color: mod.tokens.text_secondary
@@ -234,7 +197,7 @@ makepad_widgets::script_mod! {
             border_color_hover: mod.tokens.border_strong
             border_color_focus: mod.tokens.accent
             border_color_empty: mod.tokens.border
-            border_radius: 6
+            border_radius: mod.tokens.radius_s
         }
     }
 
@@ -283,7 +246,7 @@ makepad_widgets::script_mod! {
             border_color_hover: mod.tokens.border_strong
             border_color_focus: mod.tokens.accent
             border_color_empty: mod.tokens.border
-            border_radius: theme.radius_s
+            border_radius: mod.tokens.radius_s
         }
         draw_text +: {
             color: mod.tokens.text_bright
@@ -309,28 +272,34 @@ makepad_widgets::script_mod! {
             color: mod.tokens.surface
             color_hover: mod.tokens.surface_raised
             color_down: mod.tokens.surface_hover
-            border_radius: theme.radius_s
+            border_radius: mod.tokens.radius_s
         }
     }
 
     mod.widgets.WorkspaceTab = mod.widgets.ViewTab{
-        height: 30 margin: 0 spacing: 0
+        height: 32 margin: 0 spacing: 0
         align: Align{x: 0.5 y: 0.5}
         padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
         draw_bg +: {
             color: mod.tokens.transparent
             color_hover: mod.tokens.surface_hover
             color_down: mod.tokens.surface_selected
-            color_focus: mod.tokens.transparent
+            color_focus: mod.tokens.surface_selected
+            color_disabled: mod.tokens.surface_raised
             border_size: 0.0
             border_color: mod.tokens.transparent
             border_color_hover: mod.tokens.transparent
+            border_color_down: mod.tokens.transparent
             border_color_focus: mod.tokens.selection
-            border_radius: 7
+            border_color_disabled: mod.tokens.transparent
+            border_radius: mod.tokens.radius_m
         }
         draw_text +: {
             color: mod.tokens.text_muted
-            color_focus: mod.tokens.text_muted
+            color_hover: mod.tokens.text_strong
+            color_down: mod.tokens.text_strong
+            color_focus: mod.tokens.text_strong
+            color_disabled: mod.tokens.text_faint
         }
     }
 
@@ -346,10 +315,11 @@ makepad_widgets::script_mod! {
         margin: 0 padding: Inset{left: 6 right: 6 top: 0 bottom: 0}
         spacing: 5
     }
+    let DetailValue = View{width: Fill height: 22 flow: Down align: Align{y: 0.5}}
     let DetailField = View{width: Fill height: Fit flow: Down spacing: 4}
     mod.widgets.DetailFields = View{
         width: Fill height: Fit
-        flow: Down spacing: 15
+        flow: Down spacing: 8
         padding: Inset{top: 4}
         detail_name_block := View{
             width: Fill height: Fit cursor: MouseCursor.Default
@@ -366,41 +336,41 @@ makepad_widgets::script_mod! {
         }
         DetailField{
             mod.widgets.FieldKey{text: "ACCOUNT"}
-            detail_account := mod.widgets.DetailLink{text: ""}
+            DetailValue{detail_account := mod.widgets.DetailLink{text: ""}}
         }
         DetailField{
             mod.widgets.FieldKey{text: "REGION"}
-            detail_region := mod.widgets.DetailLink{text: ""}
+            DetailValue{detail_region := mod.widgets.DetailLink{text: ""}}
         }
         DetailField{
             mod.widgets.FieldKey{text: "TYPE"}
-            detail_kind := mod.widgets.DetailLink{text: ""}
+            DetailValue{detail_kind := mod.widgets.DetailLink{text: ""}}
         }
         detail_id_block := DetailField{
             cursor: MouseCursor.Default
             mod.widgets.FieldKey{text: "ID"}
             detail_id := mod.widgets.FieldValue{text: "" max_lines: 2}
         }
-            DetailField{
-                mod.widgets.FieldKey{text: "FIRST SEEN"}
-                detail_first_seen := mod.widgets.FieldText{text: "" max_lines: 2}
-            }
-            DetailField{
-                mod.widgets.FieldKey{text: "LAST CHANGED"}
-                detail_last_changed := mod.widgets.FieldText{text: "" max_lines: 3}
-            }
+        DetailField{
+            mod.widgets.FieldKey{text: "FIRST SEEN"}
+            DetailValue{detail_first_seen := mod.widgets.FieldText{text: "" max_lines: 1}}
+        }
+        DetailField{
+            mod.widgets.FieldKey{text: "LAST CHANGED"}
+            DetailValue{detail_last_changed := mod.widgets.FieldText{text: "" max_lines: 1}}
+        }
         detail_technical_toggle := DetailAction{text: "Technical details"}
         detail_technical := View{
             width: Fill height: Fit visible: false
-            flow: Down spacing: 15
+            flow: Down spacing: 12
             DetailField{
                 mod.widgets.FieldKey{text: "RECORD SIZE"}
-                detail_record := mod.widgets.FieldValue{text: ""}
+                DetailValue{detail_record := mod.widgets.FieldText{text: ""}}
             }
             detail_hash_block := DetailField{
                 cursor: MouseCursor.Default
                 mod.widgets.FieldKey{text: "CONTENT HASH"}
-                detail_hash := mod.widgets.FieldValue{text: ""}
+                DetailValue{detail_hash := mod.widgets.FieldText{text: ""}}
             }
         }
     }

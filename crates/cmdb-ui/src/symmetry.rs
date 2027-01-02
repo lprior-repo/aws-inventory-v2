@@ -211,6 +211,17 @@ makepad_widgets::script_mod! {
         hue_6: #ffa261
         hue_7: #9aa7ff
         hue_neutral: #7d8696
+        space_1: 4.0
+        space_2: 8.0
+        space_3: 12.0
+        space_4: 16.0
+        space_5: 20.0
+        space_6: 24.0
+        radius_s: 4.0
+        radius_m: 8.0
+        radius_card: 10.0
+        control_height: 32.0
+        title_height: 40.0
     }
 
     mod.widgets.SymPage = View{
@@ -228,7 +239,7 @@ makepad_widgets::script_mod! {
     }
 
     mod.widgets.SymHeader = View{
-        width: Fill height: 40
+        width: Fill height: mod.tokens.title_height
         flow: Right spacing: 16
         align: Align{y: 0.5}
     }
@@ -256,7 +267,7 @@ makepad_widgets::script_mod! {
         flow: Down spacing: 16
         padding: Inset{left: 20 right: 20 top: 18 bottom: 18}
         draw_bg.color: mod.tokens.surface
-        draw_bg.border_radius: 10.0
+        draw_bg.border_radius: mod.tokens.radius_card
     }
 
     mod.widgets.SymRow = View{
@@ -276,7 +287,7 @@ makepad_widgets::script_mod! {
         align: Align{x: 0.0 y: 0.5}
         padding: Inset{left: 20 right: 20 top: 0 bottom: 0}
         draw_bg.color: mod.tokens.surface
-        draw_bg.border_radius: 10.0
+        draw_bg.border_radius: mod.tokens.radius_card
     }
 
     mod.widgets.SymFigureValue = Label{
@@ -314,13 +325,17 @@ makepad_widgets::script_mod! {
         width: Fill height: Fit padding: 0
         max_lines: 1
         text_overflow: Ellipsis
-        draw_text.color: theme.color_text
+        draw_text.color: mod.tokens.text
+        draw_text.text_style: theme.font_body_s
+    }
+
+    mod.widgets.SymFieldCode = mod.widgets.SymFieldValue{
         draw_text.text_style: theme.font_code
     }
 
     mod.widgets.SymFieldText = Label{
         width: Fill height: Fit padding: 0
-        max_lines: 2
+        max_lines: 1
         text_overflow: Ellipsis
         draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_body_s
@@ -345,7 +360,7 @@ makepad_widgets::script_mod! {
             border_color: mod.tokens.border
             border_color_hover: mod.tokens.border_strong
             border_color_down: mod.tokens.accent
-            border_radius: theme.radius_s
+            border_radius: mod.tokens.radius_s
         }
         draw_text +: {
             color: mod.tokens.text_secondary
