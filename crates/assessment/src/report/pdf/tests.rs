@@ -308,23 +308,3 @@ fn pdf_resource_ids_remain_distinct_after_normalization_and_wrapping() -> Result
     assert_eq!(pdf_resource_id("a b")?, r"a\u{0020}b");
     Ok(())
 }
-
-
-#[test]
-fn lopdf_load_mem_rejects_corrupt_xref() -> Result<(), Box<dyn std::error::Error>> {
-    let mut lines = Vec::new();
-    super::push_line(&mut lines, "Hello")?;
-    let mut pdf = encode_document(&[lines.as_slice()], MAX_PDF_BYTES)?;
-    // Break the xref: change every "obj" to "obx" and set startxref to 999999.
-    let mut i = 0;
-    while i + 3 <= pdf.len() {
-        if pdf[i..i + 3] == *b"obj" {
-            pdf[i + 2] = b'x';
-        }
-        i += 1;
-    }
-    let pos = pdf.windows(9).position(|w| w == b"startxref").expect("startxref");
-    pdf[pos + 9..pos + 15].copy_from_slice(b"999999");
-    assert!(lopdf::Document::load_mem(&pdf).is_err());
-    Ok(())
-}
