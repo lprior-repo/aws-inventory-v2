@@ -105,6 +105,23 @@ pub(super) fn scaled_amount_text(amount: i128) -> Result<String, AmountError> {
     )
 }
 
+const MONTH_HOURS_SCALED: i128 = 7_300_000_000_000;
+
+pub(super) fn monthly_amount(amount: i128, billed_hours_scaled: i128) -> Result<i128, AmountError> {
+    if billed_hours_scaled <= 0 {
+        return Err(AmountError::Invalid);
+    }
+    let numerator = amount
+        .checked_mul(MONTH_HOURS_SCALED)
+        .ok_or(AmountError::Invalid)?;
+    if numerator.checked_rem(billed_hours_scaled) != Some(0) {
+        return Err(AmountError::Invalid);
+    }
+    numerator
+        .checked_div(billed_hours_scaled)
+        .ok_or(AmountError::Invalid)
+}
+
 pub(crate) fn encode_monthly_usd(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,

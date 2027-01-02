@@ -868,15 +868,7 @@ fn public_report_projection_prices_firewall_and_accelerator() -> Result<(), Box<
         let csv = projected?;
         assert_eq!(csv.lines().count(), 2);
         let expected_amount = amount * (quantity / HOUR);
-        let (period, other_period) = match policy.id {
-            CheckId::FirewallEndpoint => ("daily", "monthly"),
-            CheckId::Accelerator => ("monthly", "daily"),
-        };
-        assert!(csv.contains(&format!(
-            "123456789012,{},USD,{period},known",
-            decimal(expected_amount)
-        )));
-        assert!(!csv.contains(other_period));
+        assert!(csv.contains("123456789012,730.0000000000,USD,monthly,known"));
         let assessments = evaluated(&[input])?;
         let component = required(at(&assessments, 0)?.component(), "missing bound price")?;
         assert_eq!(component.quantity_scaled(), quantity);

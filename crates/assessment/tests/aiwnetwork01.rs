@@ -1786,7 +1786,7 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
     ensure(
         valid_report
             .savings_csv()
-            .contains(",0.005,USD,hourly,known\r\n"),
+            .contains(",3.65,USD,monthly,known\r\n"),
         "valid EIP first publishes its priced result",
     )?;
     ensure(
@@ -1967,7 +1967,7 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
     ensure(
         valid_report
             .savings_csv()
-            .contains(",0.045,USD,hourly,known\r\n"),
+            .contains(",32.85,USD,monthly,known\r\n"),
         "complete route-free NAT evidence publishes savings",
     )?;
     ensure(
@@ -2348,8 +2348,10 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
         "inventory report binds NAT pricing to its route-table evidence",
     )?;
     ensure(
-        report.savings_csv().contains(",0.005,USD,hourly,known\r\n")
-            && report.savings_csv().contains(",0.045,USD,hourly,known\r\n"),
+        report.savings_csv().contains(",3.65,USD,monthly,known\r\n")
+            && report
+                .savings_csv()
+                .contains(",32.85,USD,monthly,known\r\n"),
         "inventory-backed report publishes independently priced EIP and NAT savings",
     )?;
     let referenced_nat_report = fixture_step(
@@ -2522,10 +2524,10 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
     ensure(
         rejected_report
             .savings_csv()
-            .contains(",0.005,USD,hourly,known\r\n")
+            .contains(",3.65,USD,monthly,known\r\n")
             && !rejected_report
                 .savings_csv()
-                .contains(",0.045,USD,hourly,known\r\n"),
+                .contains(",32.85,USD,monthly,known\r\n"),
         "adverse NAT emits no priced row and does not retain prior savings",
     )?;
     Ok(())

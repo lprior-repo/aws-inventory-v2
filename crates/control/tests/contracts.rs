@@ -330,3 +330,23 @@ proptest! {
         prop_assert_eq!(decoded,(kind,length));
     }
 }
+
+#[test]
+fn control_unit_variants_accept_old_sequence_and_new_map_forms() -> TestResult {
+    assert!(matches!(
+        serde_json::from_str::<Request>("{\"command\":\"ping\"}")?,
+        Request::Ping {}
+    ));
+    assert!(matches!(
+        serde_json::from_str::<Request>("[\"ping\"]")?,
+        Request::Ping {}
+    ));
+    assert!(matches!(
+        serde_json::from_str::<Request>("[\"drain\"]")?,
+        Request::Drain {}
+    ));
+    assert!(serde_json::from_str::<Request>("[\"ping\",1]").is_err());
+    assert!(serde_json::from_str::<Request>("[\"drain\",{}]").is_err());
+    assert!(serde_json::from_str::<Request>("{\"command\":\"ping\",\"ping\":{}}").is_err());
+    Ok(())
+}
