@@ -292,8 +292,8 @@ impl RawAggregateBudget {
         if self.depth >= MAX_NESTING {
             return Err(UnknownReason::NestingLimitExceeded);
         }
-        if let RawValueKind::Invalid(reason) = &value.kind {
-            return Err(reason.clone());
+        if let RawValueKind::Invalid(reason) = value.kind {
+            return Err(reason);
         }
         Ok(())
     }
@@ -465,88 +465,63 @@ enum TerraformStep<'a> {
     Finish(&'a [u8]),
 }
 
-fn terraform_expression_step<'a>(
+fn quoted_template_step<'a>(
     frames: &mut [TerraformFrame],
     depth: &mut usize,
     byte: u8,
     rest: &'a [u8],
 ) -> Result<TerraformStep<'a>, UnknownReason> {
-    use TerraformFrame::{Expression, QuotedTemplate};
     use UnknownReason::{InvalidDeclaration, NestingLimitExceeded};
-
-    let frame = frames.get_mut(*depth).ok_or(NestingLimitExceeded)?;
-    let remaining = match (frame, byte, rest) {
-        (QuotedTemplate, b'\\', [_, tail @ ..])
-        | (QuotedTemplate, b'$', [b'$', b'{', tail @ ..])
-        | (QuotedTemplate, b'%', [b'%', b'{', tail @ ..]) => tail,
-        (QuotedTemplate, b'$' | b'%', [b'{', tail @ ..]) => {
-            *depth = depth.checked_add(1).ok_or(NestingLimitExceeded)?;
-            *frames.get_mut(*depth).ok_or(NestingLimitExceeded)? = TerraformFrame::EMPTY_EXPRESSION;
+    let remaining = match (byte, rest) {
+        b'\\' | b'$' | b'%' if rest.len() >= 2 && rest[1] == b'{' => {
+            let tail = &rest[2..];
             tail
         }
-        (QuotedTemplate, b'"', _) => {
+        b'$' | b'%' if rest.len() >= 1 && rest[0] == b'{' => {
+            *depth = depth.checked_add(1).ok_or(NestingLimitExceeded)?;
+            *frames.get_mut(*depth).ok_or(NestingLimitExceeded)? = TerraformFrame::EMPTY_EXPRESSION;
+            rest
+        }
+        b'"' => {
             *depth = depth.checked_sub(1).ok_or(InvalidDeclaration)?;
             rest
         }
-        (QuotedTemplate, _, _) => rest,
+        _ => rest,
+    };
+    Ok(TerraformStep::Continue(remaining))
+}
+
+fn expression_step<'a>(
+    frames: &mut [TerraformFrame],
+    depth: &mut usize,
+    byte: u8,
+    rest: &'a [u8],
+) -> Result<TerraformStep<'a>, UnknownReason> {
+    use TerraformFrame::Expression;
+    use UnknownReason::{InvalidDeclaration, NestingLimitExceeded};
+    let frame = frames.get_mut(*depth).ok_or(NestingLimitExceeded)?;
+    let remaining = match (frame, byte, rest) {
         (Expression { .. }, b'#', tail) | (Expression { .. }, b'/', [b'/', tail @ ..]) => {
-            let end = tail
-                .iter()
-                .position(|&item_byte| item_byte == b'\n')
-                .ok_or(InvalidDeclaration)?;
+            let end = tail.iter().position(|&item_byte| item_byte == b'\n').ok_or(InvalidDeclaration)?;
             tail.get(end..).ok_or(InvalidDeclaration)?
         }
         (Expression { .. }, b'/', [b'*', tail @ ..]) => {
-            let end = tail
-                .windows(2)
-                .position(|pair| pair == b"*/")
-                .ok_or(InvalidDeclaration)?;
-            tail.get(end.checked_add(2).ok_or(InvalidDeclaration)?..)
-                .ok_or(InvalidDeclaration)?
+            let end = tail.windows(2).position(|pair| pair == b"*/").ok_or(InvalidDeclaration)?;
+            tail.get(end.checked_add(2).ok_or(InvalidDeclaration)?..).ok_or(InvalidDeclaration)?
         }
         (Expression { nonempty, .. }, b'"', _) => {
             *nonempty = true;
             *depth = depth.checked_add(1).ok_or(NestingLimitExceeded)?;
-            *frames.get_mut(*depth).ok_or(NestingLimitExceeded)? = QuotedTemplate;
+            *frames.get_mut(*depth).ok_or(NestingLimitExceeded)? = TerraformFrame::QuotedTemplate;
             rest
         }
-        (
-            Expression {
-                nested_braces: 0,
-                nonempty,
-            },
-            b'}',
-            _,
-        ) if !*nonempty => {
-            return Err(InvalidDeclaration);
-        }
-        (
-            Expression {
-                nested_braces: 0, ..
-            },
-            b'}',
-            _,
-        ) if *depth == 0 => {
-            return Ok(TerraformStep::Finish(rest));
-        }
-        (
-            Expression {
-                nested_braces: 0, ..
-            },
-            b'}',
-            _,
-        ) => {
+        (Expression { nested_braces: 0, nonempty }, b'}', _) if !*nonempty => return Err(InvalidDeclaration),
+        (Expression { nested_braces: 0, .. }, b'}', _) if *depth == 0 => return Ok(TerraformStep::Finish(rest)),
+        (Expression { nested_braces: 0, .. }, b'}', _) => {
             *depth = depth.checked_sub(1).ok_or(InvalidDeclaration)?;
             rest
         }
-        (
-            Expression {
-                nested_braces,
-                nonempty,
-            },
-            inner_byte,
-            _,
-        ) => {
+        (Expression { nested_braces, nonempty }, inner_byte, _) => {
             *nested_braces = match inner_byte {
                 b'{' => nested_braces.checked_add(1).ok_or(InvalidDeclaration)?,
                 b'}' => nested_braces.checked_sub(1).ok_or(InvalidDeclaration)?,
@@ -557,6 +532,20 @@ fn terraform_expression_step<'a>(
         }
     };
     Ok(TerraformStep::Continue(remaining))
+}
+
+fn terraform_expression_step<'a>(
+    frames: &mut [TerraformFrame],
+    depth: &mut usize,
+    byte: u8,
+    rest: &'a [u8],
+) -> Result<TerraformStep<'a>, UnknownReason> {
+    use TerraformFrame::QuotedTemplate;
+    let frame = frames.get_mut(*depth).ok_or(UnknownReason::NestingLimitExceeded)?;
+    match frame {
+        QuotedTemplate => quoted_template_step(frames, depth, byte, rest),
+        _ => expression_step(frames, depth, byte, rest),
+    }
 }
 
 fn valid_secretsmanager_fields<'a>(mut fields: impl Iterator<Item = &'a str>) -> bool {
@@ -1176,8 +1165,8 @@ fn inspect_raw_step<'a>(
     current: &'a RawValue,
     current_depth: usize,
 ) -> Result<(), UnknownReason> {
-    if let RawValueKind::Invalid(reason) = &current.kind {
-        return Err(reason.clone());
+    if let RawValueKind::Invalid(reason) = current.kind {
+        return Err(reason);
     }
     if decision::depth_exceeded(current_depth, MAX_NESTING) {
         return Err(UnknownReason::NestingLimitExceeded);
@@ -1202,7 +1191,7 @@ fn inspect_raw_step<'a>(
         }
         RawValueKind::UnsupportedExpression => Err(UnknownReason::UnsupportedExpression),
         RawValueKind::UnresolvedExpression(reason) | RawValueKind::Invalid(reason) => {
-            Err(reason.clone())
+            Err(*reason)
         }
     }
 }
