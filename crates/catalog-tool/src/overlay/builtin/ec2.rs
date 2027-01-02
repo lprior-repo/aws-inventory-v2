@@ -63,7 +63,7 @@ super::lowering::reviewed_service! {
                     )?,
                 ])), Paginator::None, tags: Some(path("Tags")?)),
             "DescribeAddressesAttribute" => regional_list("Addresses", "AllocationId")?,
-            "DescribeApplicationStatusChecks" => tagged_list_paged("ApplicationStatusChecks", "ApplicationStatusCheckId", 100)?,
+            "DescribeApplicationStatusChecks" => tagged_list("ApplicationStatusChecks", "ApplicationStatusCheckId")?,
             "DescribeBundleTasks" => plan!(Enumerate Region "BundleTasks", keys(&["BundleId"])?, Paginator::None,
                 exclude_response_members: vec![
                     path("BundleTasks.Storage.S3.UploadPolicy")?,
@@ -78,7 +78,7 @@ super::lowering::reviewed_service! {
             "DescribeCapacityReservationCancellationQuotes" => tagged_list("CapacityReservationCancellationQuotes", "CapacityReservationCancellationQuoteId")?,
             "DescribeCapacityReservationDateChangeQuotes" => tagged_list("CapacityReservationModificationQuotes", "CapacityReservationModificationQuoteId")?,
             "DescribeCapacityReservationFleets" => tagged_list_paged("CapacityReservationFleets", "CapacityReservationFleetId", 100)?,
-            "DescribeCapacityReservationTopology" => regional_list_paged("CapacityReservations", "CapacityReservationId", 10)?,
+            "DescribeCapacityReservationTopology" => regional_list("CapacityReservations", "CapacityReservationId")?,
             "DescribeCapacityReservations" => tagged_list_paged("CapacityReservations", "CapacityReservationId", 1000)?,
             "DescribeCarrierGateways" => tagged_list("CarrierGateways", "CarrierGatewayId")?,
             "DescribeClassicLinkInstances" => regional_list_paged("Instances", "InstanceId", 1000)?,
@@ -89,13 +89,13 @@ super::lowering::reviewed_service! {
             "DescribeClientVpnTargetNetworks" => plan!(
                 Expand Region "ClientVpnTargetNetworks", keys(&["AssociationId"])?, cursor("NextToken", "NextToken")?,
                 bind: from_binding("ClientVpnEndpointId", "DescribeClientVpnEndpoints", "ClientVpnEndpointId")?),
-            "DescribeCoipPools" => paged_tagged_list("CoipPools", "PoolId", 255)?,
+            "DescribeCoipPools" => tagged_list_paged("CoipPools", "PoolId", 255)?,
             "DescribeCustomerGateways" => plan!(
                 Enumerate Region "CustomerGateways", keys(&["CustomerGatewayId"])?, Paginator::None, tags: Some(path("Tags")?)),
             "DescribeDeclarativePoliciesReports" => tagged_list("Reports", "ReportId")?,
             "DescribeDhcpOptions" => tagged_list_paged("DhcpOptions", "DhcpOptionsId", 1000)?,
             "DescribeEgressOnlyInternetGateways" => tagged_list_paged("EgressOnlyInternetGateways", "EgressOnlyInternetGatewayId", 255)?,
-            "DescribeElasticGpus" => tagged_list_paged("ElasticGpuSet", "ElasticGpuId", 1000)?,
+            "DescribeElasticGpus" => tagged_list("ElasticGpuSet", "ElasticGpuId")?,
             "DescribeExportImageTasks" => tagged_list_paged("ExportImageTasks", "ExportImageTaskId", 500)?,
             "DescribeExportTasks" => plan!(
                 Enumerate Region "ExportTasks", keys(&["ExportTaskId"])?, Paginator::None, tags: Some(path("Tags")?)),
@@ -132,14 +132,14 @@ super::lowering::reviewed_service! {
             "DescribeIpamInternetRegistryAssociations" => tagged_list("IpamInternetRegistryAssociations", "IpamInternetRegistryAssociationId")?,
             "DescribeIpamPolicies" => tagged_list("IpamPolicies", "IpamPolicyId")?,
             "DescribeIpamPoolAllocations" => tagged_list_paged("IpamPoolAllocations", "IpamPoolAllocationId", 100000)?,
-            "DescribeIpamPools" => paged_tagged_list("IpamPools", "IpamPoolId", 100)?,
-            "DescribeIpamPrefixListResolverTargets" => paged_tagged_list("IpamPrefixListResolverTargets", "IpamPrefixListResolverTargetId", 100)?,
-            "DescribeIpamPrefixListResolvers" => paged_tagged_list("IpamPrefixListResolvers", "IpamPrefixListResolverId", 100)?,
-            "DescribeIpamResourceDiscoveries" => paged_tagged_list("IpamResourceDiscoveries", "IpamResourceDiscoveryId", 100)?,
-            "DescribeIpamResourceDiscoveryAssociations" => paged_tagged_list("IpamResourceDiscoveryAssociations", "IpamResourceDiscoveryAssociationId", 100)?,
-            "DescribeIpamScopes" => paged_tagged_list("IpamScopes", "IpamScopeId", 100)?,
-            "DescribeIpams" => paged_tagged_list("Ipams", "IpamId", 100)?,
-            "DescribeIpv6Pools" => paged_tagged_list("Ipv6Pools", "PoolId", 10)?,
+            "DescribeIpamPools" => tagged_list_paged("IpamPools", "IpamPoolId", 100)?,
+            "DescribeIpamPrefixListResolverTargets" => tagged_list_paged("IpamPrefixListResolverTargets", "IpamPrefixListResolverTargetId", 100)?,
+            "DescribeIpamPrefixListResolvers" => tagged_list_paged("IpamPrefixListResolvers", "IpamPrefixListResolverId", 100)?,
+            "DescribeIpamResourceDiscoveries" => tagged_list_paged("IpamResourceDiscoveries", "IpamResourceDiscoveryId", 100)?,
+            "DescribeIpamResourceDiscoveryAssociations" => tagged_list_paged("IpamResourceDiscoveryAssociations", "IpamResourceDiscoveryAssociationId", 100)?,
+            "DescribeIpamScopes" => tagged_list_paged("IpamScopes", "IpamScopeId", 100)?,
+            "DescribeIpams" => tagged_list_paged("Ipams", "IpamId", 100)?,
+            "DescribeIpv6Pools" => tagged_list_paged("Ipv6Pools", "PoolId", 10)?,
             "DescribeKeyPairs" => plan!(Enumerate Region "KeyPairs", keys(&["KeyPairId"])?, Paginator::None,
                 tags: Some(path("Tags")?),
                 fixed: [(path("IncludePublicKey")?, FixedValue::Boolean(false))].into_iter().collect()),
@@ -153,7 +153,7 @@ super::lowering::reviewed_service! {
             "DescribeLocalGatewayVirtualInterfaceGroups" => tagged_list("LocalGatewayVirtualInterfaceGroups", "LocalGatewayVirtualInterfaceGroupId")?,
             "DescribeLocalGatewayVirtualInterfaces" => tagged_list("LocalGatewayVirtualInterfaces", "LocalGatewayVirtualInterfaceId")?,
             "DescribeLocalGateways" => tagged_list("LocalGateways", "LocalGatewayId")?,
-            "DescribeLockedSnapshots" => regional_list_paged("Snapshots", "SnapshotId", 1000)?,
+            "DescribeLockedSnapshots" => regional_list("Snapshots", "SnapshotId")?,
             "DescribeMacHosts" => regional_list("MacHosts", "HostId")?,
             "DescribeMacModificationTasks" => tagged_list_paged("MacModificationTasks", "MacModificationTaskId", 500)?,
             "DescribeManagedPrefixLists" => tagged_list("PrefixLists", "PrefixListId")?,
@@ -221,8 +221,8 @@ super::lowering::reviewed_service! {
             "DescribeTransitGatewayVpcAttachments" => tagged_list("TransitGatewayVpcAttachments", "TransitGatewayAttachmentId")?,
             "DescribeTransitGateways" => tagged_list("TransitGateways", "TransitGatewayId")?,
             "DescribeTrunkInterfaceAssociations" => tagged_list_paged("InterfaceAssociations", "AssociationId", 255)?,
-            "DescribeVerifiedAccessEndpoints" => paged_tagged_list("VerifiedAccessEndpoints", "VerifiedAccessEndpointId", 200)?,
-            "DescribeVerifiedAccessGroups" => paged_tagged_list("VerifiedAccessGroups", "VerifiedAccessGroupId", 200)?,
+            "DescribeVerifiedAccessEndpoints" => tagged_list_paged("VerifiedAccessEndpoints", "VerifiedAccessEndpointId", 200)?,
+            "DescribeVerifiedAccessGroups" => tagged_list_paged("VerifiedAccessGroups", "VerifiedAccessGroupId", 200)?,
             "DescribeVerifiedAccessInstanceLoggingConfigurations" => regional_list_paged("LoggingConfigurations", "VerifiedAccessInstanceId", 10)?,
             "DescribeVerifiedAccessInstances" => tagged_list_paged("VerifiedAccessInstances", "VerifiedAccessInstanceId", 200)?,
             "DescribeVolumeStatus" => plan!(
@@ -239,7 +239,7 @@ super::lowering::reviewed_service! {
                 Enumerate Region "$", keys(&["VpcBlockPublicAccessOptions.AwsAccountId", "VpcBlockPublicAccessOptions.AwsRegion"])?, Paginator::None),
             "DescribeVpcClassicLink" => plan!(Enumerate Region "Vpcs", keys(&["VpcId"])?, Paginator::None),
             "DescribeVpcClassicLinkDnsSupport" => regional_list_paged("Vpcs", "VpcId", 255)?,
-            "DescribeVpcEncryptionControls" => tagged_list_paged("VpcEncryptionControls", "VpcEncryptionControlId", 1000)?,
+            "DescribeVpcEncryptionControls" => tagged_list("VpcEncryptionControls", "VpcEncryptionControlId")?,
             "DescribeVpcEndpointAssociations" => tagged_list("VpcEndpointAssociations", "Id")?,
             "DescribeVpcEndpointConnectionNotifications" => regional_list("ConnectionNotificationSet", "ConnectionNotificationId")?,
             "DescribeVpcEndpointConnections" => tagged_list("VpcEndpointConnections", "VpcEndpointConnectionId")?,
@@ -453,15 +453,15 @@ fn tagged_list(items: &str, key: &str) -> Result<OperationOverlay, NameError> {
     })
 }
 fn regional_list_paged(items: &str, key: &str, size: i64) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay { page_size: Some(size), ..regional_list(items, key)? })
-}
-fn tagged_list_paged(items: &str, key: &str, size: i64) -> Result<OperationOverlay, NameError> {
-    Ok(OperationOverlay { page_size: Some(size), tags: Some(path("Tags")?), ..regional_list(items, key)? })
-}
-
-fn paged_tagged_list(items: &str, key: &str, size: i64) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         page_size: Some(size),
-        ..tagged_list(items, key)?
+        ..regional_list(items, key)?
+    })
+}
+fn tagged_list_paged(items: &str, key: &str, size: i64) -> Result<OperationOverlay, NameError> {
+    Ok(OperationOverlay {
+        page_size: Some(size),
+        tags: Some(path("Tags")?),
+        ..regional_list(items, key)?
     })
 }
