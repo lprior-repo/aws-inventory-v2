@@ -155,6 +155,7 @@ fn relation(hash: &mut Sha256, rule: &RelationshipPlan) -> Result<(), StoreError
         RelationScope::Account => 1,
         RelationScope::HomeRegion => 2,
         RelationScope::ArnRegion => 3,
+        RelationScope::UrlRegion => 4,
     }]);
     match &rule.owner {
         ReferenceOwnerRule::ExecutionAccount => hash.update([0]),

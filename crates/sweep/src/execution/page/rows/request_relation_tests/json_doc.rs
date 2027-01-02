@@ -56,6 +56,20 @@ fn redrive_policy_links_to_dead_letter_queue() -> TestResult {
 }
 
 #[test]
+fn stored_queue_row_with_redrive_policy_emits_dlq_edge() -> TestResult {
+    let compiled = compiled()?;
+    let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
+    let rows = [row(&compiled, &[
+        ("QueueArn", "arn:aws:sqs:us-east-1:123456789012:main"),
+        ("Attributes.RedrivePolicy", r#"{"deadLetterTargetArn":"arn:aws:sqs:us-east-1:123456789012:dlq"}"#),
+    ])?];
+    let keys = [key("AWS::SQS::Queue", "arn:aws:sqs:us-east-1:123456789012:main")?];
+    let references = links(&catalog, "ListQueues", &rows, &keys)?;
+    assert!(references.iter().any(|r| r.relation.as_str() == "USES_DLQ" && r.target.value().as_str() == "arn:aws:sqs:us-east-1:123456789012:dlq"));
+    Ok(())
+}
+
+#[test]
 fn malformed_redrive_policy_gives_no_links_and_does_not_fail() -> TestResult {
     let compiled = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;

@@ -59,6 +59,7 @@ pub enum RelationScope {
     Account,
     HomeRegion,
     ArnRegion,
+    UrlRegion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

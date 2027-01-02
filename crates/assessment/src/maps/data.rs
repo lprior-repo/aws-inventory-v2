@@ -488,6 +488,9 @@ fn configured_owner_scope(
         (ReferenceOwnerRule::ExecutionAccount, RelationScope::ArnRegion) => {
             target_arn_region_matches(&source, target.region(), target.value())
         }
+        (ReferenceOwnerRule::ExecutionAccount, RelationScope::UrlRegion) => {
+            target_arn_region_matches(&source, target.region(), target.value())
+        }
         (ReferenceOwnerRule::Arn(owner), _) => source
             .resource_key()
             .ok()

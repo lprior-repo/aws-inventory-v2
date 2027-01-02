@@ -144,6 +144,9 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         if !self.guard(relation)? {
             return Ok(());
         }
+        if relation.json_doc.is_some() {
+            return self.append_json_doc(relation, output, limit);
+        }
         if relation.source == RelationSource::Parent {
             return self.append_parent(relation, output, limit);
         }

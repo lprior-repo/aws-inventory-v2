@@ -340,6 +340,7 @@ fn execution_scope_matches(
         RelationScope::ArnRegion => {
             value.starts_with("arn:") && matches!(region, Region::Regional(_))
         }
+        RelationScope::UrlRegion => true,
     }
 }
 

@@ -97,6 +97,7 @@ pub(super) fn scope(fields: MapRef<'_>) -> Result<RelationScope, RuntimeCatalogE
             (1, RelationScope::Account),
             (2, RelationScope::HomeRegion),
             (3, RelationScope::ArnRegion),
+            (4, RelationScope::UrlRegion),
         ],
     )
 }
