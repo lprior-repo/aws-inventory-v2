@@ -113,14 +113,14 @@ fn provisioned_coverage_is_enabled_only_for_complete_fresh_default_endpoint_runs
     ])?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let bulk = bulk_version_field(&catalog, &selectors(&["lambda:ListFunctions"]))?.is_some();
-    assert!(uses_version_evidence(
-        &catalog,
-        &selectors(&["lambda:ListFunctions"]),
+    assert!(uses_version_evidence(VersionEvidence {
+        catalog: &catalog,
+        selectors: &selectors(&["lambda:ListFunctions"]),
         bulk,
-        false,
-        false,
-        false,
-    ));
+        resume: false,
+        custom_endpoint: false,
+        page_limited: false,
+    }));
     for (selected, resume, endpoint, page_limit) in [
         (
             &["lambda:ListProvisionedConcurrencyConfigs"][..],
@@ -132,24 +132,24 @@ fn provisioned_coverage_is_enabled_only_for_complete_fresh_default_endpoint_runs
         (&["lambda:ListFunctions"][..], false, true, false),
         (&["lambda:ListFunctions"][..], false, false, true),
     ] {
-        assert!(!uses_version_evidence(
-            &catalog,
-            &selectors(selected),
+        assert!(!uses_version_evidence(VersionEvidence {
+            catalog: &catalog,
+            selectors: &selectors(selected),
             bulk,
             resume,
-            endpoint,
-            page_limit,
-        ));
+            custom_endpoint: endpoint,
+            page_limited: page_limit,
+        }));
     }
     let resolved_bytes = lambda_catalog_bytes(&["ListFunctions", "ListVersionsByFunction"])?;
     let no_provisioned = RuntimeCatalog::from_bytes(&resolved_bytes)?;
-    assert!(!uses_version_evidence(
-        &no_provisioned,
-        &selectors(&["lambda:ListFunctions"]),
-        true,
-        false,
-        false,
-        false,
-    ));
+    assert!(!uses_version_evidence(VersionEvidence {
+        catalog: &no_provisioned,
+        selectors: &selectors(&["lambda:ListFunctions"]),
+        bulk: true,
+        resume: false,
+        custom_endpoint: false,
+        page_limited: false,
+    }));
     Ok(())
 }

@@ -84,14 +84,14 @@ pub(in crate::execution) async fn collect_shared<S: InventoryStore, C: Credentia
         }
         Ok(())
     };
-    let mut summary = seed_and_drain(
-        &context,
-        &sweep,
-        &mut metrics,
-        std::future::ready(Ok(regions.clone())),
-        "region count overflow",
+    let mut summary = seed_and_drain(crate::execution::collection::SeedAndDrain {
+        context: &context,
+        sweep: &sweep,
+        metrics: &mut metrics,
+        discover: std::future::ready(Ok(regions.clone())),
+        region_overflow: "region count overflow",
         admit,
-    )
+    })
     .await?;
     summary.enabled_regions = regions
         .iter()
