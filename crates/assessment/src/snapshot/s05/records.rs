@@ -270,6 +270,14 @@ fn verify_coverage(
         let account = persisted_scope_account(scope.key).ok_or(CodecError::Resolution)?;
         *slot = Some((account, sweep.sweep_id));
     }
+    verify_retirement_coverage(authority, entries, &current)
+}
+
+fn verify_retirement_coverage<'a>(
+    authority: &super::super::s06::AuthoritySnapshot<'a>,
+    entries: &[EndpointEvidence<'a>],
+    current: &[Option<(&'a str, &'a str)>; super::super::s06::MAX_SCOPES],
+) -> Result<CensusMembers, CodecError> {
     let mut covered = CensusMembers::empty();
     let mut live = CensusMembers::empty();
     for row in &authority.retirement_members {

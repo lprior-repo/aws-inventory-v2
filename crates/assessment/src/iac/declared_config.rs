@@ -476,84 +476,65 @@ fn terraform_expression_step<'a>(
 
     let frame = frames.get_mut(*depth).ok_or(NestingLimitExceeded)?;
     match frame {
-        QuotedTemplate => {
-            Ok(TerraformStep::Continue(terraform_quoted_template_step(
-                frames, depth, byte, rest,
-            )?))
-        }
-        Expression { .. } => {
-            let remaining = match (frame, byte, rest) {
-                (Expression { .. }, b'#', tail) | (Expression { .. }, b'/', [b'/', tail @ ..]) => {
-                    let end = tail
-                        .iter()
-                        .position(|&item_byte| item_byte == b'\n')
-                        .ok_or(InvalidDeclaration)?;
-                    tail.get(end..).ok_or(InvalidDeclaration)?
+        QuotedTemplate => Ok(TerraformStep::Continue(terraform_quoted_template_step(
+            frames, depth, byte, rest,
+        )?)),
+        Expression { nested_braces, nonempty } => {
+            if byte == b'#' {
+                return Ok(TerraformStep::Continue(expression_line_comment(rest)?));
+            }
+            if byte == b'/' {
+                if let [b'/', tail @ ..] = rest {
+                    return Ok(TerraformStep::Continue(expression_line_comment(tail)?));
                 }
-                (Expression { .. }, b'/', [b'*', tail @ ..]) => {
-                    let end = tail
-                        .windows(2)
-                        .position(|pair| pair == b"*/")
-                        .ok_or(InvalidDeclaration)?;
-                    tail.get(end.checked_add(2).ok_or(InvalidDeclaration)?..)
-                        .ok_or(InvalidDeclaration)?
+                if let [b'*', tail @ ..] = rest {
+                    return Ok(TerraformStep::Continue(expression_block_comment(tail)?));
                 }
-                (Expression { nonempty, .. }, b'"', _) => {
-                    *nonempty = true;
-                    *depth = depth.checked_add(1).ok_or(NestingLimitExceeded)?;
-                    *frames.get_mut(*depth).ok_or(NestingLimitExceeded)? = QuotedTemplate;
-                    rest
-                }
-                (
-                    Expression {
-                        nested_braces: 0,
-                        nonempty,
-                    },
-                    b'}',
-                    _,
-                ) if !*nonempty => {
+            }
+            if byte == b'"' {
+                *nonempty = true;
+                *depth = depth.checked_add(1).ok_or(NestingLimitExceeded)?;
+                *frames.get_mut(*depth).ok_or(NestingLimitExceeded)? = QuotedTemplate;
+                return Ok(TerraformStep::Continue(rest));
+            }
+            if byte == b'}' && *nested_braces == 0 {
+                if !*nonempty {
                     return Err(InvalidDeclaration);
                 }
-                (
-                    Expression {
-                        nested_braces: 0, ..
-                    },
-                    b'}',
-                    _,
-                ) if *depth == 0 => {
+                if *depth == 0 {
                     return Ok(TerraformStep::Finish(rest));
                 }
-                (
-                    Expression {
-                        nested_braces: 0, ..
-                    },
-                    b'}',
-                    _,
-                ) => {
-                    *depth = depth.checked_sub(1).ok_or(InvalidDeclaration)?;
-                    rest
-                }
-                (
-                    Expression {
-                        nested_braces,
-                        nonempty,
-                    },
-                    inner_byte,
-                    _,
-                ) => {
-                    *nested_braces = match inner_byte {
-                        b'{' => nested_braces.checked_add(1).ok_or(InvalidDeclaration)?,
-                        b'}' => nested_braces.checked_sub(1).ok_or(InvalidDeclaration)?,
-                        _ => *nested_braces,
-                    };
-                    *nonempty |= !inner_byte.is_ascii_whitespace();
-                    rest
-                }
-                (QuotedTemplate, _, _) => rest,
+                *depth = depth.checked_sub(1).ok_or(InvalidDeclaration)?;
+                return Ok(TerraformStep::Continue(rest));
+            }
+            *nested_braces = match byte {
+                b'{' => nested_braces.checked_add(1).ok_or(InvalidDeclaration)?,
+                b'}' => nested_braces.checked_sub(1).ok_or(InvalidDeclaration)?,
+                _ => *nested_braces,
             };
-            Ok(TerraformStep::Continue(remaining))
+            *nonempty |= !byte.is_ascii_whitespace();
+            Ok(TerraformStep::Continue(rest))
         }
     }
+}
+
+fn expression_line_comment<'a>(tail: &'a [u8]) -> Result<&'a [u8], UnknownReason> {
+    use UnknownReason::InvalidDeclaration;
+    let end = tail
+        .iter()
+        .position(|&item_byte| item_byte == b'\n')
+        .ok_or(InvalidDeclaration)?;
+    tail.get(end..).ok_or(InvalidDeclaration)
+}
+
+fn expression_block_comment<'a>(tail: &'a [u8]) -> Result<&'a [u8], UnknownReason> {
+    use UnknownReason::InvalidDeclaration;
+    let end = tail
+        .windows(2)
+        .position(|pair| pair == b"*/")
+        .ok_or(InvalidDeclaration)?;
+    tail.get(end.checked_add(2).ok_or(InvalidDeclaration)?..)
+        .ok_or(InvalidDeclaration)
 }
 
 fn terraform_quoted_template_step<'a>(
