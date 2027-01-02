@@ -76,6 +76,32 @@ Both `fleet` and `sweep` use the catalog client. Regenerate the catalog after
 updating the models or operation inputs. No separate service-client generation
 step is needed.
 
+### Generated SDK dependency acceptance
+
+The catalog client does not by itself imply an SDK-free release dependency
+graph. The documented Linux release build uses `--features fleet`, so audit
+that exact feature selection rather than a stripped-down crate configuration:
+
+```bash
+tree=$(cargo tree --locked --offline -p aws-inventory --features fleet \
+  --target x86_64-unknown-linux-gnu -e normal,build --prefix none --format '{p}') || exit 1
+printf '%s\n' "$tree" | awk '$1 ~ /^aws-sdk-/ {print $1}' | sort -u
+```
+
+At the January 1, 2027 baseline (commit `077c738e`), the pinned Cargo
+1.100.0 dependency graph still lists four generated service crates:
+`aws-sdk-signin`, `aws-sdk-sso`, `aws-sdk-ssooidc`, and `aws-sdk-sts`.
+The migration acceptance criterion is no output from the successful query,
+followed by a successful locked release build and the existing applicable
+regression tests. An unsuccessful graph query is not evidence of an empty
+graph.
+
+Repeat the graph check for each supported shipping target and separately
+inspect default, all-feature, and test dependency graphs; report any
+test-only generated SDK dependencies independently. Do not remove existing
+feature coverage simply to obtain an empty result. This metadata check is
+not a compilation, a test result, or proof of functional equivalence.
+
 The bootstrap command writes `catalog/aws-api.catalog`, the other ignored
 catalog outputs, and `MANIFEST.sha256`. The `aws-inventory` binary embeds that
 catalog, so it cannot compile before the bootstrap either. The bootstrap
