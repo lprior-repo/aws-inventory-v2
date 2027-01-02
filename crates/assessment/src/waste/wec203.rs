@@ -708,7 +708,6 @@ pub enum ProjectionError {
     CurrencyMismatch,
     TamperedProjection,
     AmountTooLarge,
-    NonUsdCurrency,
     NonMonthlyBillingPeriod,
     SubjectKeyMismatch,
     EvidencePeriodMismatch,
@@ -759,7 +758,6 @@ impl ProjectionError {
                 "savings projection amount or identity changed after validation"
             }
             Self::AmountTooLarge => "savings amount exceeds the report bound",
-            Self::NonUsdCurrency => "priced savings currency is not USD",
             Self::NonMonthlyBillingPeriod => "priced savings billing period is not Monthly",
             Self::SubjectKeyMismatch => "finding subject key does not match the deployed resource",
             Self::EvidencePeriodMismatch => "finding period does not match the evidence period",
@@ -1071,7 +1069,7 @@ fn validate_priced_currency_and_period(
 ) -> Result<(), ProjectionError> {
     if amount_scaled.is_some() {
         if currency != Currency::USD {
-            return Err(ProjectionError::NonUsdCurrency);
+            return Err(ProjectionError::CurrencyMismatch);
         }
         if billing_period != BillingPeriod::Monthly {
             return Err(ProjectionError::NonMonthlyBillingPeriod);
@@ -1130,8 +1128,12 @@ mod tests {
     #[test]
     fn priced_non_usd_currency_is_rejected() {
         assert_eq!(
-            validate_priced_currency_and_period(Some(1), Currency::parse("EUR").unwrap(), BillingPeriod::Monthly),
-            Err(ProjectionError::NonUsdCurrency)
+            validate_priced_currency_and_period(
+                Some(1),
+                Currency::parse("EUR").unwrap(),
+                BillingPeriod::Monthly
+            ),
+            Err(ProjectionError::CurrencyMismatch)
         );
     }
 
@@ -1146,15 +1148,23 @@ mod tests {
     #[test]
     fn priced_currency_error_wins_over_period_error() {
         assert_eq!(
-            validate_priced_currency_and_period(Some(1), Currency::parse("EUR").unwrap(), BillingPeriod::Hourly),
-            Err(ProjectionError::NonUsdCurrency)
+            validate_priced_currency_and_period(
+                Some(1),
+                Currency::parse("EUR").unwrap(),
+                BillingPeriod::Hourly
+            ),
+            Err(ProjectionError::CurrencyMismatch)
         );
     }
 
     #[test]
     fn unpriced_row_with_non_usd_or_non_monthly_is_unchanged() {
         assert_eq!(
-            validate_priced_currency_and_period(None, Currency::parse("EUR").unwrap(), BillingPeriod::Hourly),
+            validate_priced_currency_and_period(
+                None,
+                Currency::parse("EUR").unwrap(),
+                BillingPeriod::Hourly
+            ),
             Ok(())
         );
     }

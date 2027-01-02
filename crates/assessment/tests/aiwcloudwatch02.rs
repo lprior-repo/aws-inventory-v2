@@ -1854,16 +1854,16 @@ fn cloudwatch_prices_and_savings_output_require_usd() -> Result<(), Box<dyn Erro
         project(&view, &safe, std::slice::from_ref(&candidate))?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n"),
     );
-    ensure_eq!(
+    ensure!(matches!(
         encode_savings_candidates(
             &view,
             &safe,
             std::slice::from_ref(&candidate),
             "EUR",
             BillingPeriod::Monthly,
-        )?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,EUR,monthly,unknown\r\n"),
-    );
+        ),
+        Err(CloudWatchSavingsError::CurrencyMismatch),
+    ));
     Ok(())
 }
 

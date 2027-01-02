@@ -66,9 +66,7 @@ fn decimal_text(scaled: i128) -> String {
     text
 }
 
-fn monthly_amount(
-    price: &super::PriceComponent,
-) -> Result<(String, u64), ReportError> {
+fn monthly_amount(price: &super::PriceComponent) -> Result<(String, u64), ReportError> {
     let total = price
         .amount_minor()
         .ok_or(ReportError::AmountNotRepresentable)?;
@@ -304,8 +302,10 @@ pub fn project_fixed_savings<'a>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::{
+        Currency, Interval, PriceComponent, PriceComponentId, PriceProvenance, PriceSource, Unit,
+    };
     use super::*;
-    use super::super::{Currency, Interval, PriceComponent, PriceComponentId, PriceProvenance, PriceSource, Unit};
 
     fn daily_price() -> PriceComponent {
         PriceComponent {
@@ -314,7 +314,10 @@ mod tests {
             rate_minor_per_hour: 10 * super::super::MONEY_SCALE,
             currency: Currency::Usd,
             unit: Unit::Hours,
-            interval: Interval { start_hour: 0, end_hour: 24 },
+            interval: Interval {
+                start_hour: 0,
+                end_hour: 24,
+            },
             source: PriceSource::AwsPriceList,
             provenance: Some(PriceProvenance::IndexedAwsRate),
         }

@@ -122,6 +122,6 @@ What the user sees:
 - The only visible trace is the `server_delays` counter, incremented once per
   accepted hint (`crates/engine/src/limiter/retry.rs:240`).
 
-So an invalid or excessive hint from the server silently turns into a
-five-minute bucket cooldown, and a bad hint from one caller stalls every
-caller sharing the bucket.
+So an excessive hint from the server silently turns into a five-minute bucket
+cooldown, which stalls every caller sharing the bucket. An invalid hint changes
+nothing.

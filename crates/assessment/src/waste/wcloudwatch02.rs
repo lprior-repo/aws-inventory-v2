@@ -1685,6 +1685,8 @@ fn validate_savings_candidates(
             max: MAX_SAVINGS_RECOMMENDATIONS,
         });
     }
+    let output_currency =
+        Currency::parse(currency).map_err(|_| SavingsInputError::InvalidCurrency)?;
     for candidate in candidates {
         let Classification::Priced { monthly_savings } = candidate.classification else {
             continue;
@@ -1698,14 +1700,15 @@ fn validate_savings_candidates(
         {
             return Err(CloudWatchSavingsError::AmountMismatch);
         }
-        let output_currency =
-            Currency::parse(currency).map_err(|_| SavingsInputError::InvalidCurrency)?;
         if candidate.currency != Currency::USD || output_currency != Currency::USD {
             return Err(CloudWatchSavingsError::CurrencyMismatch);
         }
         if period != BillingPeriod::Monthly {
             return Err(CloudWatchSavingsError::BillingPeriodMismatch);
         }
+    }
+    if output_currency != Currency::USD {
+        return Err(CloudWatchSavingsError::CurrencyMismatch);
     }
     Ok(())
 }
