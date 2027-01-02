@@ -21,6 +21,7 @@ pub(super) async fn library_pass(
     state: &WorkerState,
     subject: Subject,
     question: Question,
+    revision: u64,
 ) -> WorkerEvent {
     let WorkerSource::Database(source) = &state.source else {
         return WorkerEvent::LibraryQuestion {
@@ -33,11 +34,17 @@ pub(super) async fn library_pass(
     };
     let cancel = CancellationToken::new();
     match run(&source.url, subject, question, &cancel).await {
-        Ok(entry) => WorkerEvent::LibraryQuestion {
-            result: LibraryResult::Ok(entry),
-        },
-        Err(error) => WorkerEvent::LibraryQuestion {
-            result: LibraryResult::Err(error),
+        Ok(mut entry) => {
+            entry.generation = revision;
+            WorkerEvent::LibraryQuestion {
+                result: LibraryResult::Ok(entry),
+            }
+        }
+        Err(mut error) => {
+            error.entry.generation = revision;
+            WorkerEvent::LibraryQuestion {
+                result: LibraryResult::Err(error),
+            }
         },
     }
 }
@@ -107,6 +114,9 @@ async fn run(
     let contract = snapshot.contract().clone();
     let capture = build_capture(contract, &registration, &kind, observed, resources)
         .map_err(|reason| LibraryError::new(subject, question, reason))?;
+    if capture.scopes().iter().any(|scope| scope.coverage() != inventory_assessment::query::library::projection::CapturedCoverage::Complete) {
+        return Err(LibraryError::new(subject, question, Reason::CoverageIncomplete));
+    }
     let schema = inventory_snapshot_schema()
         .map_err(|_| LibraryError::new(subject, question, Reason::InvalidStoredData))?;
     let library = InventoryLibrary::new(&schema)

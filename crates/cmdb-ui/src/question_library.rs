@@ -54,7 +54,11 @@ impl QuestionPanel {
             .iter_mut()
             .find(|present| present.subject == entry.subject && present.question == entry.question)
         {
-            Some(slot) => *slot = entry,
+            Some(slot) => {
+                if entry.generation > slot.generation {
+                    *slot = entry;
+                }
+            }
             None => self.entries.push(entry),
         }
         self.refresh(cx);
@@ -110,7 +114,7 @@ impl QuestionPanel {
                 },
             );
         }
-        if let Some(selected) = self.selected {
+        if let Some(selected) = self.selected.filter(|selected| self.matches.contains(selected)) {
             if let Some(entry) = self.entries.get(selected) {
                 self.view
                     .label(cx, ids!(question_detail))
@@ -186,7 +190,7 @@ impl QuestionPanel {
                 &entry
                     .answer
                     .as_ref()
-                    .map_or_else(|| "—".to_owned(), |answer| number(answer.row_count())),
+                    .map_or_else(|| "—".to_owned(), |answer| format!("{} rows", number(answer.row_count()))),
             );
             let button = item.widget(cx, ids!(question_open));
             button.set_action_data((self.generation, position));

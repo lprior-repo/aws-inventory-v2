@@ -275,6 +275,7 @@ impl WorkerContext {
                 run.state,
                 subject,
                 question,
+                revision,
             )));
         event.is_some_and(|item_event| self.emit(revision, item_event))
     }
