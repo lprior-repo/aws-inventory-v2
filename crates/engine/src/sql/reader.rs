@@ -3,7 +3,7 @@ use sqlx::{Connection, PgConnection, postgres::PgConnectOptions};
 use std::str::FromStr;
 use tokio_util::task::TaskTracker;
 
-mod policy;
+pub(crate) mod policy;
 
 const READER_CHECK: &str = r"
 SELECT (EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1::pg_catalog.text)
@@ -77,8 +77,8 @@ impl ReaderUrl {
 
     #[tracing::instrument(skip_all)]
     async fn establish_in(url: &str, namespace: Namespace) -> Result<Self, SqlError> {
-        policy::validate_url(url)?;
-        let options = PgConnectOptions::from_str(url).map_err(|_| SqlError::InvalidUrl)?;
+        policy::validate_url(url).map_err(SqlError::from)?;
+        let options = PgConnectOptions::from_str(url).map_err(|_| policy::ReaderPolicyError::InvalidUrl).map_err(SqlError::from)?;
         let reader = Self {
             options,
             cleanup: TaskTracker::new(),
@@ -111,13 +111,13 @@ impl ReaderUrl {
             .bind(policy::PRODUCT_SCHEMAS.to_vec())
             .fetch_one(&mut connection)
             .await?;
-        let backend = policy::checked_backend(reader, pid, started)?;
+        let backend = policy::checked_backend(reader, pid, started).map_err(SqlError::from)?;
         let standard = sqlx::query_scalar::<_, bool>(
             "SELECT pg_catalog.current_setting('standard_conforming_strings') = 'on'",
         )
         .fetch_one(&mut connection)
         .await?;
-        policy::require_standard_strings(standard)?;
+        policy::require_standard_strings(standard).map_err(SqlError::from)?;
         Ok((connection, backend))
     }
 

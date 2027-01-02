@@ -1,4 +1,4 @@
-use inventory_engine::sql::{SqlError, SqlResult, SqlValue};
+use inventory_engine::sql::{BinaryError, BoundsError, SqlError, SqlResult, SqlValue};
 use std::fmt::Write;
 use std::io::{Cursor, Write as IoWrite};
 use unicode_width::UnicodeWidthStr;
@@ -48,19 +48,19 @@ pub(crate) fn render(result: &SqlResult, max_bytes: usize) -> anyhow::Result<Str
         .try_fold(0usize, |total, width| total.checked_add(*width))
         .and_then(|total| total.checked_add(widths.len().saturating_sub(1).saturating_mul(3)))
         .and_then(|total| total.checked_add(1))
-        .ok_or(SqlError::ResultTooLarge { bound: "bytes" })?;
+        .ok_or(BoundsError::ResultTooLarge { bound: "bytes" })?;
     let unicode = headers
         .iter()
         .chain(rows.iter().flatten())
         .try_fold(0usize, |total, cell| {
             total.checked_add(cell.len().saturating_sub(cell.width()))
         })
-        .ok_or(SqlError::ResultTooLarge { bound: "bytes" })?;
+        .ok_or(BoundsError::ResultTooLarge { bound: "bytes" })?;
     let size = line
         .checked_mul(rows.len().saturating_add(2))
         .and_then(|size| size.checked_add(unicode))
         .filter(|size| *size <= max_bytes)
-        .ok_or(SqlError::ResultTooLarge { bound: "bytes" })?;
+        .ok_or(BoundsError::ResultTooLarge { bound: "bytes" })?;
     let mut output = String::new();
     output
         .try_reserve_exact(size)
@@ -121,18 +121,18 @@ fn cell(value: &SqlValue, remaining: &mut usize) -> anyhow::Result<String> {
         SqlValue::Timestamp { seconds, micros } => {
             *remaining = remaining
                 .checked_sub(27)
-                .ok_or(SqlError::ResultTooLarge { bound: "bytes" })?;
+                .ok_or(BoundsError::ResultTooLarge { bound: "bytes" })?;
             return timestamp(*seconds, *micros);
         }
     }
     let length = usize::try_from(buffer.position())?;
     *remaining = remaining
         .checked_sub(length)
-        .ok_or(SqlError::ResultTooLarge { bound: "bytes" })?;
+        .ok_or(BoundsError::ResultTooLarge { bound: "bytes" })?;
     let bytes = buffer
         .get_ref()
         .get(..length)
-        .ok_or(SqlError::InvalidValue("formatted scalar length"))?;
+        .ok_or(BinaryError::InvalidValue("formatted scalar length"))?;
     let text = std::str::from_utf8(bytes)?;
     let mut owned = String::new();
     owned
@@ -152,10 +152,10 @@ fn escape(value: &str, remaining: &mut usize) -> anyhow::Result<String> {
         let width = character.len_utf8();
         *remaining = remaining
             .checked_sub(width)
-            .ok_or(SqlError::ResultTooLarge { bound: "bytes" })?;
+            .ok_or(BoundsError::ResultTooLarge { bound: "bytes" })?;
         bytes
             .checked_add(width)
-            .ok_or(SqlError::ResultTooLarge { bound: "bytes" })
+            .ok_or(BoundsError::ResultTooLarge { bound: "bytes" })
     })?;
     let mut text = String::new();
     text.try_reserve_exact(bytes)
@@ -168,7 +168,7 @@ fn timestamp(seconds: i64, micros: u32) -> anyhow::Result<String> {
     let days = seconds
         .div_euclid(86_400)
         .checked_add(719_468)
-        .ok_or(SqlError::InvalidValue("timestamp range; cast to text"))?;
+        .ok_or(BinaryError::InvalidValue("timestamp range; cast to text"))?;
     let era = days.div_euclid(146_097);
     let doe = days.saturating_sub(era.saturating_mul(146_097));
     let yoe = doe
@@ -191,7 +191,7 @@ fn timestamp(seconds: i64, micros: u32) -> anyhow::Result<String> {
         .saturating_add(i64::from(month <= 2));
     if !(0..=9999).contains(&year) || micros >= 1_000_000 {
         return Err(
-            SqlError::InvalidValue("timestamp outside RFC 3339 range; cast to text").into(),
+            BinaryError::InvalidValue("timestamp outside RFC 3339 range; cast to text").into(),
         );
     }
     let clock = seconds.rem_euclid(86_400);

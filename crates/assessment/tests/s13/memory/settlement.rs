@@ -2,8 +2,10 @@ use super::{
     CHILD_BINDINGS, FIRST_DIGEST, QUEUE_BYTES, QUEUE_SCOPES, QUEUE_TOKENS, SECOND_DIGEST,
     TestResult, continuation, memory, observation, scope, terminal_page,
 };
+use inventory_core::inventory::page_charge::PageChargeError;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
 use inventory_core::record::{FieldId, Key, Record, Value};
+use inventory_engine::inventory::PageAdmissionError;
 use inventory_engine::inventory::{
     ChangeStats, CommitResult, DatabaseUrl, InventoryStore, MemorySweep, MemorySweepLimits,
     MemoryTrace, PgStore, PgWriteConfig, ProjectionStore, SchemaRegistry, StageLimits, StoreError,
@@ -171,9 +173,9 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
     token_only.continuation_digest = None;
     assert!(matches!(
         store.commit_page(token_only).await,
-        Err(StoreError::Invalid(
-            "page continuation token and digest are inconsistent or out of bounds"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Continuation
+        )))
     ));
     assert_eq!(store.sweep_summary(&sweep).await?, accepted_summary);
 
@@ -192,9 +194,9 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
     digest_only.next_token = None;
     assert!(matches!(
         store.commit_page(digest_only).await,
-        Err(StoreError::Invalid(
-            "page continuation token and digest are inconsistent or out of bounds"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Continuation
+        )))
     ));
     assert_eq!(store.sweep_summary(&sweep).await?, accepted_summary);
 
@@ -202,9 +204,9 @@ async fn malformed_populated_page_preserves_retained_continuation_and_child() ->
     malformed.continuation_digest = None;
     assert!(matches!(
         store.commit_page(malformed).await,
-        Err(StoreError::Invalid(
-            "page continuation token and digest are inconsistent or out of bounds"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Continuation
+        )))
     ));
     assert_eq!(store.sweep_summary(&sweep).await?, accepted_summary);
 

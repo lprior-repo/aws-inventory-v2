@@ -24,7 +24,9 @@ impl ScopeFinish {
             && (self.outcome != ScopeOutcome::Complete
                 || self.carry_forward.as_ref() == Some(self.lease.sweep()))
         {
-            return Err(StoreError::Invalid("invalid scope carry-forward completion"));
+            return Err(StoreError::Invalid(
+                "invalid scope carry-forward completion",
+            ));
         }
         Ok(())
     }

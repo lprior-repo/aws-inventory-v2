@@ -1,4 +1,4 @@
-use super::{Authority, StoreError, bindings, unreviewed};
+use super::{Authority, PermissionError, bindings, unreviewed};
 use inventory_core::{
     catalog::runtime::{CallablePlan, Emission, ExecutionBranch, PlanPurpose, RuntimeCatalog},
     inventory::ScopeKey,
@@ -34,7 +34,7 @@ impl Stages {
     pub(super) fn compile(
         catalog: &RuntimeCatalog<'_>,
         plan: &CallablePlan<'_>,
-    ) -> Result<Self, StoreError> {
+    ) -> Result<Self, PermissionError> {
         let selection = if plan.branches().is_empty() {
             Selection::Unbranched(stage(plan, None)?)
         } else {
@@ -42,7 +42,7 @@ impl Stages {
                 plan.branches()
                     .iter()
                     .map(|branch| Ok((branch.discriminator.clone(), stage(plan, Some(branch))?)))
-                    .collect::<Result<_, StoreError>>()?,
+                    .collect::<Result<_, PermissionError>>()?,
             )
         };
         let metadata = match &selection {
@@ -69,7 +69,7 @@ impl Stages {
         &self,
         scope: &ScopeKey,
         request: &[u8],
-    ) -> Result<(&Authority, Output), StoreError> {
+    ) -> Result<(&Authority, Output), PermissionError> {
         let stage = match (&self.selection, scope.branch()) {
             (Selection::Unbranched(stage), None) => stage,
             (Selection::Branched(stages), Some(branch)) => {
@@ -87,7 +87,7 @@ fn authorize(
     catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
     authority: &mut Authority,
-) -> Result<(), StoreError> {
+) -> Result<(), PermissionError> {
     for relation in catalog.relationships() {
         if plan.supports_relationship(relation)? {
             authority.relations.push(relation.clone());
@@ -97,7 +97,10 @@ fn authorize(
     Ok(())
 }
 
-fn stage(plan: &CallablePlan<'_>, branch: Option<&ExecutionBranch>) -> Result<Stage, StoreError> {
+fn stage(
+    plan: &CallablePlan<'_>,
+    branch: Option<&ExecutionBranch>,
+) -> Result<Stage, PermissionError> {
     let output = if plan.effective_emission(branch) == Emission::DiscoveryOnly {
         Output::None
     } else {

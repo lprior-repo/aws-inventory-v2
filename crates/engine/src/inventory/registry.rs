@@ -120,11 +120,14 @@ impl SchemaRegistry {
         kind: inventory_core::inventory::Kind,
         path: Vec<inventory_core::record::FieldId>,
         value: inventory_core::inventory::ResourceId,
-    ) -> Result<inventory_core::inventory::ReferenceTarget, StoreError> {
+    ) -> Result<inventory_core::inventory::ReferenceTarget, relation_permissions::PermissionError>
+    {
         if path.is_empty() {
-            let schema = self.schema(kind.as_str()).ok_or(StoreError::Invalid(
-                "reference target kind is absent from schema registry",
-            ))?;
+            let schema = self.schema(kind.as_str()).ok_or(
+                relation_permissions::PermissionError::Invalid(
+                    "reference target kind is absent from schema registry",
+                ),
+            )?;
             Ok(inventory_core::inventory::ReferenceTarget::root_text(
                 account, region, schema, value,
             )?)

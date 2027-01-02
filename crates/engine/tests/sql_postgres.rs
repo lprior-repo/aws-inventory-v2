@@ -16,7 +16,7 @@
 mod postgres_support;
 mod sql_support;
 
-use inventory_engine::sql::{Bounds, ReaderUrl, SqlError, SqlValue, run};
+use inventory_engine::sql::{Bounds, BoundsError, BinaryError, ReaderPolicyError, ReaderUrl, SqlError, SqlValue, run};
 use postgres_support::TestResult;
 use sql_support::Fixture;
 
@@ -306,7 +306,7 @@ async fn types_and_privileges(fixture: &Fixture) -> TestResult {
         owner.to_string(),
         "SQL requires a reader role with no inventory write or administrative privileges"
     );
-    assert!(matches!(owner, SqlError::ReaderRequired));
+    assert!(matches!(owner, SqlError::ReaderPolicy(ReaderPolicyError::ReaderRequired)));
     let verified = ReaderUrl::establish(&fixture.reader_url).await?;
     assert_eq!(
         run(&verified, "SHOW search_path", Bounds::default())
@@ -590,10 +590,10 @@ async fn nonstandard_strings(fixture: &Fixture) -> TestResult {
         );
         assert!(matches!(
             error,
-            SqlError::SettingRequired {
+            SqlError::ReaderPolicy(ReaderPolicyError::SettingRequired {
                 name: "standard_conforming_strings",
                 required: "on"
-            }
+            })
         ));
     }
     sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -669,7 +669,7 @@ async fn assert_reader_refused(fixture: &Fixture) -> TestResult {
         .err()
         .ok_or("expected an error")?;
     for error in [established, executed] {
-        if !matches!(error, SqlError::ReaderRequired) {
+        if !matches!(error, SqlError::ReaderPolicy(ReaderPolicyError::ReaderRequired)) {
             return Err(format!("expected reader refusal, received: {error}").into());
         }
     }
@@ -690,7 +690,7 @@ async fn pending_rows_bound(fixture: &Fixture) -> TestResult {
         Bounds { rows: 1, ..Bounds::default() },
     ).await.err().ok_or("expected an error")?;
     assert_eq!(error.to_string(), "SQL result exceeds rows bound");
-    assert!(matches!(error, SqlError::ResultTooLarge { bound: "rows" }));
+    assert!(matches!(error, SqlError::Bounds(inventory_engine::sql::BoundsError::ResultTooLarge { bound: "rows" })));
     Ok(())
 }
 
@@ -733,7 +733,7 @@ async fn unsupported_uuid(fixture: &Fixture) -> TestResult {
     );
     assert!(matches!(
         error,
-        SqlError::UnsupportedType { column, type_name }
+        SqlError::Binary(inventory_engine::sql::BinaryError::UnsupportedType { column, type_name })
             if column == "identifier" && type_name == "UUID"
     ));
     Ok(())

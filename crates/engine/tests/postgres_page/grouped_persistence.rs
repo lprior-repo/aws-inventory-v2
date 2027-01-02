@@ -1,5 +1,7 @@
 use super::{TestResult, pages};
+use inventory_core::inventory::page_charge::PageChargeError;
 use inventory_core::record::Value;
+use inventory_engine::inventory::PageAdmissionError;
 use inventory_engine::inventory::{PgStore, StoreError, SweepId};
 use sqlx::PgPool;
 
@@ -45,7 +47,7 @@ async fn invalid_second_empty_page_leaves_both_parent_scopes_leased() -> TestRes
         let commit = store.commit_pages(batch).await;
         if !matches!(
             &commit,
-            Err(StoreError::Invalid("page exceeds storage bounds"))
+            Err(StoreError::PageAdmission(PageAdmissionError::Charge(PageChargeError::Bounds)))
         ) {
             return Err(format!(
                 "expected page bounds error, got {commit:?}"

@@ -75,18 +75,29 @@ impl Entry {
                 answer.row_count(),
                 answer.columns.len()
             ));
-            text.push_str(&answer.columns.join(" | "));
-            text.push('\n');
-            for row in &answer.rows {
-                text.push_str(&row.join(" | "));
-                text.push('\n');
-            }
-            text.push_str(&answer.provenance);
+            push_rows(&mut text, answer);
         } else {
             text.push_str(&format!("{}: {}\n", self.state.label(), self.missing));
+            if let Some(answer) = &self.answer {
+                text.push_str(&format!(
+                    "First {} rows only, more exist:\n",
+                    answer.row_count()
+                ));
+                push_rows(&mut text, answer);
+            }
         }
         text
     }
+}
+
+fn push_rows(text: &mut String, answer: &Answer) {
+    text.push_str(&answer.columns.join(" | "));
+    text.push('\n');
+    for row in &answer.rows {
+        text.push_str(&row.join(" | "));
+        text.push('\n');
+    }
+    text.push_str(&answer.provenance);
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -635,6 +646,8 @@ mod tests {
         assert!(entry.answer.is_some());
         assert!(entry.detail().contains("Failed: truncated"));
         assert!(!entry.detail().contains("Answered: 1 rows"));
+        assert!(entry.detail().contains("First 1 rows only, more exist:"));
+        assert!(entry.detail().contains("111111111111"));
         let entries = vec![entry];
         let counts = counts(&entries);
         assert_eq!(counts.failed, 1);

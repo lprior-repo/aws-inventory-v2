@@ -10,8 +10,14 @@ pub(super) use transitions::{decode_resource, resource_bytes};
 
 const MAX_SWEEP_ID: usize = 128;
 
+#[derive(Debug, thiserror::Error)]
+pub enum WorkContextError {
+    #[error("schema or stored data is invalid: {0}")]
+    Invalid(&'static str),
+}
+
 pub fn persisted_scope(bytes: &[u8]) -> Result<ScopeKey, StoreError> {
-    decode_scope(bytes)
+    decode_scope(bytes).map_err(StoreError::from)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -114,23 +120,24 @@ impl WorkSpec {
         Ok(self)
     }
 
-    pub(super) fn validate_context(&self) -> Result<(), StoreError> {
+    pub(super) fn validate_context(&self) -> Result<(), WorkContextError> {
         if self.context.len() > 1_048_576 {
-            return Err(StoreError::Invalid("work discovery context exceeds bounds"));
+            return Err(WorkContextError::Invalid(
+                "work discovery context exceeds bounds",
+            ));
         }
-        let digest = if self.context.is_empty() {
-            None
-        } else {
-            let context = inventory_core::inventory::DiscoveryContext::decode(&self.context)
-                .map_err(|_| StoreError::Invalid("invalid work discovery context"))?;
-            Some(
-                context
-                    .discriminator()
-                    .map_err(|_| StoreError::Invalid("invalid work discovery context digest"))?,
-            )
-        };
+        let digest =
+            if self.context.is_empty() {
+                None
+            } else {
+                let context = inventory_core::inventory::DiscoveryContext::decode(&self.context)
+                    .map_err(|_| WorkContextError::Invalid("invalid work discovery context"))?;
+                Some(context.discriminator().map_err(|_| {
+                    WorkContextError::Invalid("invalid work discovery context digest")
+                })?)
+            };
         if self.scope.context() != digest {
-            return Err(StoreError::Invalid(
+            return Err(WorkContextError::Invalid(
                 "work discovery context digest mismatch",
             ));
         }

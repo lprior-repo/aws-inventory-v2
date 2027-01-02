@@ -7,7 +7,9 @@ use inventory_assessment::snapshot::s13::{
     RestoreManifest, ScopeCheckpoint, ScopeIdentity, ScopeState, Seed, SweepError, claim, commit,
     commit_charged_page, commit_with_children, settle_partial,
 };
+use inventory_core::inventory::page_charge::PageChargeError;
 use inventory_core::inventory::{AccountId, DiscoveryContext, ScopeKey, ScopeOutcome};
+use inventory_engine::inventory::PageAdmissionError;
 use inventory_engine::inventory::{
     ChangeStats, CommitResult, InventoryStore, MemorySweep, MemorySweepLimits, MemoryTrace,
     PageCommit, SchemaRegistry, StageLimits, StoreError, SweepId, SweepSummary, WorkCommit,
@@ -251,15 +253,15 @@ async fn reject_foreign_observation(
     );
     assert!(matches!(
         store.admit_page(&page),
-        Err(StoreError::Invalid(
-            "page contains data outside its leased account and region"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Identity
+        )))
     ));
     assert!(matches!(
         store.commit_page(page).await,
-        Err(StoreError::Invalid(
-            "page contains data outside its leased account and region"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Identity
+        )))
     ));
     assert_rejected_page_state(store, queue, sweep, root, lease, digest, bytes, summary).await
 }
@@ -285,15 +287,15 @@ async fn reject_foreign_child(
     );
     assert!(matches!(
         store.admit_page(&page),
-        Err(StoreError::Invalid(
+        Err(StoreError::PageAdmission(PageAdmissionError::Invalid(
             "child work is not in this sweep, account, or bound catalog"
-        ))
+        )))
     ));
     assert!(matches!(
         store.commit_page(page).await,
-        Err(StoreError::Invalid(
+        Err(StoreError::PageAdmission(PageAdmissionError::Invalid(
             "child work is not in this sweep, account, or bound catalog"
-        ))
+        )))
     ));
     assert!(queue.scope(&foreign_child.identity).is_none());
     assert_rejected_page_state(store, queue, sweep, root, lease, digest, bytes, summary).await

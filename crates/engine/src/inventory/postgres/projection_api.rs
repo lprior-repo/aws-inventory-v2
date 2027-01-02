@@ -191,9 +191,7 @@ impl InventoryStore for PgStore {
         .await?;
         let observations = rows
             .into_iter()
-            .map(|(bytes, observed_at)| {
-                decode_scope_key(&bytes).map(|scope| (scope, observed_at))
-            })
+            .map(|(bytes, observed_at)| decode_scope_key(&bytes).map(|scope| (scope, observed_at)))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Some(crate::inventory::CompletedSweep {
             sweep_id,

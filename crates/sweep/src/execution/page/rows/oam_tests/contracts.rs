@@ -1,4 +1,6 @@
 use super::*;
+use inventory_engine::inventory::PageAdmissionError;
+use inventory_engine::inventory::PermissionError;
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_actual_oam_link_in_account_a_when_foreign_sink_arrives_in_either_order_then_only_observed_account_b_resolves()
@@ -92,8 +94,10 @@ async fn given_reviewed_oam_page_when_public_store_receives_forged_relationships
         assert!(
             matches!(
                 store.commit_page(page).await,
-                Err(inventory_engine::inventory::StoreError::Invalid(
-                    "relationship evidence is not permitted by the checked catalog"
+                Err(inventory_engine::inventory::StoreError::PageAdmission(
+                    PageAdmissionError::Permissions(PermissionError::Invalid(
+                        "relationship evidence is not permitted by the checked catalog"
+                    ))
                 ))
             ),
             "{attack}"

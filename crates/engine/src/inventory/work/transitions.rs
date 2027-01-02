@@ -1,12 +1,20 @@
 use super::StoreError;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ScopeKeyError {
+    #[error("schema or stored data is invalid: {0}")]
+    Invalid(&'static str),
+    #[error(transparent)]
+    Domain(#[from] inventory_core::inventory::InventoryError),
+}
 use inventory_core::inventory::{ResourceKey, ScopeKey};
 
-pub(in crate::inventory) fn encode_scope(scope: &ScopeKey) -> Result<Vec<u8>, StoreError> {
+pub(in crate::inventory) fn encode_scope(scope: &ScopeKey) -> Result<Vec<u8>, ScopeKeyError> {
     inventory_core::inventory::page_charge::encode_scope_key(scope)
-        .map_err(|_| StoreError::Invalid("scope key exceeds bounds"))
+        .map_err(|_| ScopeKeyError::Invalid("scope key exceeds bounds"))
 }
 
-pub fn ownership_scope_bytes(scope: &ScopeKey, bindings: &[u8]) -> Result<Vec<u8>, StoreError> {
+pub fn ownership_scope_bytes(scope: &ScopeKey, bindings: &[u8]) -> Result<Vec<u8>, ScopeKeyError> {
     use sha2::Digest;
     let context = if scope.context().is_some() || scope.parent().is_some() {
         let mut hash = sha2::Sha256::new();
@@ -24,7 +32,7 @@ pub fn ownership_scope_bytes(scope: &ScopeKey, bindings: &[u8]) -> Result<Vec<u8
 fn encode_scope_context_legacy(
     scope: &ScopeKey,
     context: &Option<inventory_core::record::ContentHash>,
-) -> Result<Vec<u8>, StoreError> {
+) -> Result<Vec<u8>, ScopeKeyError> {
     let mut bytes = Vec::new();
     put_text(&mut bytes, scope.account().as_str())?;
     put_text(&mut bytes, scope.region().as_str())?;
@@ -49,12 +57,12 @@ fn encode_scope_context_legacy(
         }
     }
     if bytes.len() > 16_384 {
-        return Err(StoreError::Invalid("scope key exceeds bounds"));
+        return Err(ScopeKeyError::Invalid("scope key exceeds bounds"));
     }
     Ok(bytes)
 }
 
-pub(in crate::inventory) fn decode_scope(bytes: &[u8]) -> Result<ScopeKey, StoreError> {
+pub fn decode_scope(bytes: &[u8]) -> Result<ScopeKey, ScopeKeyError> {
     let mut cursor = Cursor::new(bytes);
     let account = inventory_core::inventory::AccountId::parse(cursor.text()?)?;
     let region = inventory_core::inventory::Region::parse(cursor.text()?)?;
@@ -63,12 +71,12 @@ pub(in crate::inventory) fn decode_scope(bytes: &[u8]) -> Result<ScopeKey, Store
     let parent = match cursor.byte()? {
         0 => None,
         1 => Some(decode_resource_from(&mut cursor)?),
-        2..=u8::MAX => return Err(StoreError::Invalid("scope parent marker")),
+        2..=u8::MAX => return Err(ScopeKeyError::Invalid("scope parent marker")),
     };
     let mut scope = ScopeKey::new(account, region, service, operation, parent)?;
     if !cursor.finished() {
         if cursor.byte()? != 1 {
-            return Err(StoreError::Invalid("scope extension version"));
+            return Err(ScopeKeyError::Invalid("scope extension version"));
         }
         let branch = cursor.text()?;
         if !branch.is_empty() {
@@ -80,49 +88,49 @@ pub(in crate::inventory) fn decode_scope(bytes: &[u8]) -> Result<ScopeKey, Store
                 let end = cursor
                     .offset
                     .checked_add(32)
-                    .ok_or(StoreError::Invalid("scope context offset overflow"))?;
+                    .ok_or(ScopeKeyError::Invalid("scope context offset overflow"))?;
                 let digest = cursor
                     .bytes
                     .get(cursor.offset..end)
-                    .ok_or(StoreError::Invalid("truncated scope context"))?
+                    .ok_or(ScopeKeyError::Invalid("truncated scope context"))?
                     .try_into()
-                    .map_err(|_| StoreError::Invalid("invalid scope context digest"))?;
+                    .map_err(|_| ScopeKeyError::Invalid("invalid scope context digest"))?;
                 cursor.offset = end;
                 scope = scope.with_context(inventory_core::record::ContentHash::from_bytes(digest));
             }
-            2..=u8::MAX => return Err(StoreError::Invalid("scope context marker")),
+            2..=u8::MAX => return Err(ScopeKeyError::Invalid("scope context marker")),
         }
         if scope.branch().is_none() && scope.context().is_none() {
-            return Err(StoreError::Invalid("empty scope extension"));
+            return Err(ScopeKeyError::Invalid("empty scope extension"));
         }
     }
     if !cursor.finished() {
-        return Err(StoreError::Invalid("trailing scope bytes"));
+        return Err(ScopeKeyError::Invalid("trailing scope bytes"));
     }
     Ok(scope)
 }
 
-pub(in super::super) fn resource_bytes(key: &ResourceKey) -> Result<Vec<u8>, StoreError> {
+pub(in super::super) fn resource_bytes(key: &ResourceKey) -> Result<Vec<u8>, ScopeKeyError> {
     let mut out = Vec::new();
     put_resource(&mut out, key)?;
     Ok(out)
 }
-fn put_resource(out: &mut Vec<u8>, key: &ResourceKey) -> Result<(), StoreError> {
+fn put_resource(out: &mut Vec<u8>, key: &ResourceKey) -> Result<(), ScopeKeyError> {
     put_text(out, key.account.as_str())?;
     put_text(out, key.region.as_str())?;
     put_text(out, key.kind.as_str())?;
     put_text(out, key.id.as_str())?;
     Ok(())
 }
-pub(in super::super) fn decode_resource(bytes: &[u8]) -> Result<ResourceKey, StoreError> {
+pub(in super::super) fn decode_resource(bytes: &[u8]) -> Result<ResourceKey, ScopeKeyError> {
     let mut cursor = Cursor::new(bytes);
     let key = decode_resource_from(&mut cursor)?;
     if !cursor.finished() {
-        return Err(StoreError::Invalid("trailing resource bytes"));
+        return Err(ScopeKeyError::Invalid("trailing resource bytes"));
     }
     Ok(key)
 }
-fn decode_resource_from(cursor: &mut Cursor<'_>) -> Result<ResourceKey, StoreError> {
+fn decode_resource_from(cursor: &mut Cursor<'_>) -> Result<ResourceKey, ScopeKeyError> {
     Ok(ResourceKey {
         account: inventory_core::inventory::AccountId::parse(cursor.text()?)?,
         region: inventory_core::inventory::Region::parse(cursor.text()?)?,
@@ -130,9 +138,9 @@ fn decode_resource_from(cursor: &mut Cursor<'_>) -> Result<ResourceKey, StoreErr
         id: inventory_core::inventory::ResourceId::parse(cursor.text()?)?,
     })
 }
-pub(in crate::inventory) fn put_text(out: &mut Vec<u8>, text: &str) -> Result<(), StoreError> {
-    let size =
-        u32::try_from(text.len()).map_err(|_| StoreError::Invalid("binary key field too large"))?;
+pub(in crate::inventory) fn put_text(out: &mut Vec<u8>, text: &str) -> Result<(), ScopeKeyError> {
+    let size = u32::try_from(text.len())
+        .map_err(|_| ScopeKeyError::Invalid("binary key field too large"))?;
     out.extend_from_slice(&size.to_be_bytes());
     out.extend_from_slice(text.as_bytes());
     Ok(())
@@ -146,32 +154,32 @@ impl<'a> Cursor<'a> {
     pub(in crate::inventory) fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, offset: 0 }
     }
-    pub(in crate::inventory) fn byte(&mut self) -> Result<u8, StoreError> {
+    pub(in crate::inventory) fn byte(&mut self) -> Result<u8, ScopeKeyError> {
         let byte = self
             .bytes
             .get(self.offset)
             .copied()
-            .ok_or(StoreError::Invalid("truncated binary key"))?;
+            .ok_or(ScopeKeyError::Invalid("truncated binary key"))?;
         self.offset = self
             .offset
             .checked_add(1)
-            .ok_or(StoreError::Invalid("binary offset overflow"))?;
+            .ok_or(ScopeKeyError::Invalid("binary offset overflow"))?;
         Ok(byte)
     }
-    pub(in crate::inventory) fn text(&mut self) -> Result<&'a str, StoreError> {
+    pub(in crate::inventory) fn text(&mut self) -> Result<&'a str, ScopeKeyError> {
         let length = u32::from_be_bytes([self.byte()?, self.byte()?, self.byte()?, self.byte()?]);
-        let size =
-            usize::try_from(length).map_err(|_| StoreError::Invalid("binary length overflow"))?;
+        let size = usize::try_from(length)
+            .map_err(|_| ScopeKeyError::Invalid("binary length overflow"))?;
         let end = self
             .offset
             .checked_add(size)
-            .ok_or(StoreError::Invalid("binary offset overflow"))?;
+            .ok_or(ScopeKeyError::Invalid("binary offset overflow"))?;
         let value = std::str::from_utf8(
             self.bytes
                 .get(self.offset..end)
-                .ok_or(StoreError::Invalid("truncated binary key"))?,
+                .ok_or(ScopeKeyError::Invalid("truncated binary key"))?,
         )
-        .map_err(|_| StoreError::Invalid("invalid UTF-8 in binary key"))?;
+        .map_err(|_| ScopeKeyError::Invalid("invalid UTF-8 in binary key"))?;
         self.offset = end;
         Ok(value)
     }
