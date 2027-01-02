@@ -377,13 +377,13 @@ where
             Err(SavingsInputError::InvalidAmount)
         };
     };
-    if currency != "USD" {
-        return Err(SavingsInputError::InvalidCurrency);
-    }
     let expected =
         monthly_amount_text(monthly_savings).map_err(|_| SavingsInputError::InvalidAmount)?;
     if amount != Some(expected.as_str()) {
         return Err(SavingsInputError::InvalidAmount);
+    }
+    if currency != "USD" {
+        return Err(SavingsInputError::InvalidCurrency);
     }
     SavingsRecommendationInput::new(
         recommendation.finding,
@@ -529,6 +529,118 @@ mod tests {
             assert!(assessment.recommendations().is_empty());
             assert!(assessment.publication().is_empty());
         }
+    }
+
+    #[test]
+    fn savings_input_validates_amount_before_currency_with_monthly_period(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::evidence::fact::{AmountBasis, Eligibility};
+        use crate::evidence::view::{
+            FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+            ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+        };
+        use crate::waste::test_fixtures::{finding_with_reference, resource_key};
+
+        let check = CheckId::UnreferencedPublishedVersion;
+        let key = resource_key("AWS::Lambda::Version", "lambda-savings-order")?;
+        let accepted = input(*key.digest().as_bytes(), check, false);
+        let finding = finding_with_reference(
+            check.as_str().as_bytes(),
+            b"1",
+            key.id.as_str(),
+            b"lambda:ListVersionsByFunction+lambda:ListAliases",
+            AmountBasis::Absent,
+            accepted.evidence_reference,
+            accepted.period,
+        )?;
+        let findings = [&finding];
+        let coverage = [ResourceCoverageEvidence::new(
+            &key,
+            Eligibility::Eligible,
+            true,
+            finding.evidence_source(),
+        )];
+        let finding_resources = [FindingResourceBinding::new(&finding, &key)];
+        let source_links = [(&key, finding.evidence_source())];
+        let mut builder = ViewBuilder::new();
+        builder.add_section_with_finding_resources(
+            SectionInput {
+                id: "lambda-savings-order",
+                status: SectionStatus::Partial,
+                findings: &findings,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 1,
+                    observed: 1,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms: 1_735_689_600_000,
+            },
+            &finding_resources,
+        )?;
+        let view = builder.finish();
+        let (assessment, recommendations, _) = assess_view(&view, &[accepted], 30);
+        let recommendation = recommendations
+            .first()
+            .ok_or_else(|| std::io::Error::other("missing bound recommendation"))?;
+        let priced_classification = Classification::Priced { monthly_savings: 100 };
+        let priced_assessment = LambdaAssessment {
+            results: vec![LambdaResult {
+                subject: accepted.subject,
+                check,
+                classification: priced_classification,
+            }],
+            recommendations: Vec::new(),
+            publication: Vec::new(),
+        };
+        let priced_recommendation = BoundLambdaRecommendation {
+            finding: recommendation.finding,
+            check,
+            classification: priced_classification,
+        };
+
+        assert!(matches!(
+            savings_input(
+                &view,
+                &priced_assessment,
+                &priced_recommendation,
+                Some("0.000100"),
+                "USD"
+            ),
+            Ok(Some(_))
+        ));
+        assert!(matches!(
+            savings_input(
+                &view,
+                &priced_assessment,
+                &priced_recommendation,
+                Some("0.000100"),
+                "EUR"
+            ),
+            Err(SavingsInputError::InvalidCurrency)
+        ));
+        assert!(matches!(
+            savings_input(
+                &view,
+                &priced_assessment,
+                &priced_recommendation,
+                Some("0.000200"),
+                "EUR"
+            ),
+            Err(SavingsInputError::InvalidAmount)
+        ));
+        assert!(matches!(
+            savings_input(&view, &assessment, recommendation, None, "EUR"),
+            Ok(None)
+        ));
+        Ok(())
     }
 
     #[test]
