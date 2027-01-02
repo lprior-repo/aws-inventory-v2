@@ -1,7 +1,7 @@
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 use sha2::{Digest, Sha256};
 
-use super::{decode_scope_key, encode_scope_key};
+use super::encode_scope_key;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SweepPlanError {

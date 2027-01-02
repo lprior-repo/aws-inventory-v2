@@ -1,5 +1,3 @@
-use super::StoreError;
-
 #[derive(Debug, thiserror::Error)]
 pub enum ScopeKeyError {
     #[error("schema or stored data is invalid: scope key exceeds bounds")]

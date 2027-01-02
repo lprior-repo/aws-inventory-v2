@@ -340,9 +340,19 @@ fn window_since_uses_started_at_ms_not_ended_at_ms() {
 
 #[test]
 fn sfn_bare_id_keeps_colon() {
-    let bare = super::canonical_parent("AWS::StepFunctions::StateMachine", "sm-1:2", Some("123456789012"), Some("us-east-1"));
+    let bare = super::canonical_parent(super::CanonicalParentSource {
+        kind: "AWS::StepFunctions::StateMachine",
+        id: "sm-1:2",
+        account: Some("123456789012"),
+        region: Some("us-east-1"),
+    });
     assert_eq!(bare.unwrap().name, "sm-1:2");
-    let lambda = super::canonical_parent("AWS::Lambda::Function", "fn-1:prod", Some("123456789012"), Some("us-east-1"));
+    let lambda = super::canonical_parent(super::CanonicalParentSource {
+        kind: "AWS::Lambda::Function",
+        id: "fn-1:prod",
+        account: Some("123456789012"),
+        region: Some("us-east-1"),
+    });
     assert_eq!(lambda.unwrap().name, "fn-1");
 }
 

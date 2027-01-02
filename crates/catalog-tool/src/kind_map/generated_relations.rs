@@ -49,7 +49,7 @@ impl KindMap {
                 ));
             }
             let key = (row.source_kind.clone(), row.source.clone());
-            if !seen.insert(key.clone())
+            if !seen.insert(key)
                 || self.relations.iter().any(|reviewed| {
                     reviewed.source_kind == row.source_kind && reviewed.source == row.source
                 })

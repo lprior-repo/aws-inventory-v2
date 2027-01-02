@@ -6,7 +6,7 @@ mod stages;
 mod trust;
 
 mod typed;
-use super::{PageCommit, StoreError};
+use super::PageCommit;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PermissionError {
