@@ -1,5 +1,6 @@
 use super::App;
-use crate::question_library::{QuestionPanel, model::Entry};
+use crate::question_library::{QuestionPanel, model::{Entry, from_reason}};
+use inventory_assessment::query::library::capture_decision::Reason;
 use inventory_assessment::query::library::{Question, Subject};
 use makepad_widgets::{Cx, LiveId, TextInputWidgetRefExt, ids};
 
@@ -53,7 +54,9 @@ impl App {
             None => Err("the database is not connected yet".to_owned()),
         };
         if let Err(error) = started {
-            self.apply_question_error(cx, error);
+            let mut entry = from_reason(subject, question, Reason::DbUnavailable);
+            entry.missing = error;
+            self.apply_question_error(cx, entry);
         }
     }
 

@@ -265,6 +265,7 @@ pub(crate) fn from_reason(subject: Subject, question: Question, reason: Reason) 
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct LibraryError {
     pub subject: Subject,
     pub question: Question,
@@ -281,6 +282,7 @@ impl LibraryError {
     }
 }
 
+#[derive(Debug)]
 pub(crate) enum LibraryResult {
     Ok(Entry),
     Err(LibraryError),
@@ -371,7 +373,7 @@ mod tests {
     use inventory_core::record::{FieldId, KeyRef, Record, RecordBuilder, ValueRef};
     use inventory_read::native::NativeReadContract;
     use inventory_read::pg::StoredScopeOutcome;
-    use inventory_read::pg::ScopeOutcome;
+    use inventory_core::inventory::ScopeOutcome;
     use tokio_util::sync::CancellationToken;
 
     fn catalog() -> RuntimeCatalog<'static> {
@@ -408,7 +410,7 @@ mod tests {
         let kind = Kind::parse(Subject::Instances.catalog_kind()).unwrap();
         let planned = planned_roots(&catalog, Subject::Instances).unwrap();
         let observed = captured_coverage(
-            planned.iter().take(1).map(|root| {
+            &planned.iter().take(1).map(|root| {
                 let account = AccountId::parse("111111111111").unwrap();
                 let region = Region::parse("us-east-1").unwrap();
                 let key = inventory_assessment::query::library::capture::planned_key(&account, &region, root).unwrap();
@@ -466,7 +468,7 @@ mod tests {
 
     #[test]
     fn catalog_enumerates_every_subject_and_question() {
-        let entries = catalog();
+        let entries = super::catalog();
         assert_eq!(entries.len(), Subject::ALL.len() * Question::ALL.len());
         assert_eq!(entries.len(), Subject::ALL.len() * Question::ALL.len());
         assert_eq!(entries.first().map(|entry| entry.id.as_str()), Some("Q11"));
@@ -513,7 +515,7 @@ mod tests {
         assert!(entry.missing.starts_with("None found:"));
         assert!(entry.missing.contains("complete capture"));
         assert!(is_answerable(&entry));
-        let counts = counts(vec![entry]);
+        let counts = counts(&vec![entry]);
         assert_eq!(counts.answered, 1);
         assert_eq!(counts.not_assessed, 0);
         assert_eq!(counts.failed, 0);
@@ -593,7 +595,7 @@ mod tests {
 
     #[test]
     fn search_and_state_narrow_the_catalog_together() {
-        let entries = catalog();
+        let entries = super::catalog();
         let all = matching(&entries, "", None).len();
         let identifiers = matching(&entries, "identifiers", None).len();
         assert_eq!(all, Subject::ALL.len() * Question::ALL.len());
@@ -616,7 +618,7 @@ mod tests {
 
     #[test]
     fn detail_says_what_is_missing_when_not_assessed() {
-        let entry = catalog().into_iter().next().expect("first entry");
+        let entry = super::catalog().into_iter().next().expect("first entry");
         assert!(entry.detail().contains("Not assessed"));
         assert!(entry.detail().contains("Missing stored data"));
     }
@@ -646,7 +648,7 @@ mod tests {
 
     #[test]
     fn every_question_is_answerable_or_names_the_missing_data() {
-        for entry in catalog() {
+        for entry in super::catalog() {
             if is_answerable(&entry) {
                 assert!(!entry.missing.is_empty() || entry.answer.is_some());
                 assert!(entry.answer.as_ref().is_some_and(|answer| !answer.rows.is_empty()));

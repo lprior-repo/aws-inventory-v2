@@ -76,7 +76,7 @@ async fn run(
         .map_err(|_| LibraryError::new(subject, question, Reason::UnreadableCatalog))?;
     let registration = subject_registration(&catalog, subject)
         .map_err(|_| LibraryError::new(subject, question, Reason::UnsupportedSchema))?;
-    let kind = Kind::parse(registration.subject.catalog_kind())
+    let kind = Kind::parse(subject.catalog_kind())
         .map_err(|_| LibraryError::new(subject, question, Reason::UnsupportedSchema))?;
     let planned = planned_roots(&catalog, subject)
         .map_err(|reason| LibraryError::new(subject, question, reason))?;

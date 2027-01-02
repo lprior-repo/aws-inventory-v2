@@ -40,7 +40,7 @@ impl<'a> Directory<'a> {
 }
 
 pub(crate) fn library_target(id: u32) -> Option<(Subject, Question)> {
-    let (pack, ordinal) = decision::library_coordinates(id)?;
+    let (pack, ordinal) = capture_decision::library_coordinates(id)?;
     let subject = Subject::ALL
         .into_iter()
         .find(|subject| subject.pack_number() == pack)?;
@@ -63,7 +63,7 @@ pub(crate) fn resolve(
     directory: &Directory<'_>,
 ) -> Result<Target, Reason> {
     let by_id = |id: q07::QueryId| {
-        decision::position_of(&directory.ids, id.get())
+        capture_decision::position_of(&directory.ids, id.get())
             .map(|_| target(id))
             .ok_or(Reason::UnknownId)
     };
@@ -109,7 +109,9 @@ pub(crate) fn selection_message(reason: Reason, selector: &str) -> String {
         | Reason::Rejected
         | Reason::Unavailable
         | Reason::Cancelled
-        | Reason::InvalidStoredData => String::from(reason.as_str()),
+        | Reason::InvalidStoredData
+        | Reason::NoCatalog
+        | Reason::UnreadableCatalog => String::from(reason.as_str()),
     };
     format!("query refused: {}: {detail}", reason.as_str())
 }

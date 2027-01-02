@@ -57,6 +57,7 @@ const fn gate(reason: QueryReason) -> Option<Gate> {
         | QueryReason::Unavailable
         | QueryReason::Cancelled
         | QueryReason::InvalidStoredData => None,
+        QueryReason::NoCatalog | QueryReason::UnreadableCatalog => None,
     }
 }
 
@@ -88,6 +89,7 @@ const fn run_outcome(reason: QueryReason) -> RunOutcome {
         | QueryReason::Rejected
         | QueryReason::Unavailable
         | QueryReason::InvalidStoredData => RunOutcome::Failed,
+        QueryReason::NoCatalog | QueryReason::UnreadableCatalog => RunOutcome::Failed,
     }
 }
 
