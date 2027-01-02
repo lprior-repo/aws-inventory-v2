@@ -153,6 +153,7 @@ impl Resources {
             shutdown_grace: std::time::Duration::from_secs(30),
             _credential_source: std::marker::PhantomData,
             cooperative_pages: false,
+            discovered_regions: std::sync::Mutex::new(None),
         })
     }
 
