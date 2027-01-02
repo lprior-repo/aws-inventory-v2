@@ -150,6 +150,13 @@ fn canonical_parent_normalises_bare_and_arn_forms() {
 }
 
 #[test]
+fn bare_name_event_matches_parent_identity() {
+    let identity = super::ParentIdentity::from_resource_key(&resource("AWS::Lambda::Function", "fn-1"));
+    let event = |id: &str| super::super::super::change_history::ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: id.to_owned() };
+    assert!(identity.matches(super::ChildFamily::Lambda, &event("fn-1")));
+    assert!(!identity.matches(super::ChildFamily::Lambda, &event("fn-2")));
+}
+
 fn parent_identity_matches_qualified_arn_to_bare_name() {
     let bare = super::ParentIdentity::from_resource_key(&resource("AWS::Lambda::Function", "fn-1"));
     let event = |id: &str| super::super::super::change_history::ParentRef {

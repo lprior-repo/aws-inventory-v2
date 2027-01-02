@@ -139,8 +139,8 @@ impl ParentIdentity {
             return ParentMatch::Unresolvable;
         };
         if self_canonical.name == event_canonical.name
-            && (event_canonical.account.as_deref().is_none_or(|account| account == self_canonical.account)
-                || event_canonical.region.as_deref().is_none_or(|region| region == self_canonical.region))
+            && (event_canonical.account.is_empty() || event_canonical.account == self_canonical.account)
+            && (event_canonical.region.is_empty() || event_canonical.region == self_canonical.region)
         {
             ParentMatch::Changed
         } else {
