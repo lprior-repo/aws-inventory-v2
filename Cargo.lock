@@ -1132,6 +1132,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "change-history"
+version = "0.6.0"
+dependencies = [
+ "inventory-core",
+ "inventory-read",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
