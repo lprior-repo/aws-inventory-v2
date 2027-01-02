@@ -252,11 +252,7 @@ fn verify_coverage(
     }
     let mut current = [None; MAX_SCOPES];
     for (slot, scope) in current.iter_mut().zip(&authority.scopes) {
-        let sweep = scope
-            .sweeps
-            .iter()
-            .max_by_key(|s| s.sequence)
-            .ok_or(CodecError::Resolution)?;
+        let sweep = scope.sweeps.iter().max_by_key(|s| s.sequence).ok_or(CodecError::Resolution)?;
         if !sweep.authority_complete
             || sweep.outcome != RecordOutcome::Complete
             || scope.members.iter().any(|member| {
@@ -277,18 +273,10 @@ fn verify_coverage(
     let mut live = CensusMembers::empty();
     for row in &authority.retirement_members {
         let scope = usize::try_from(row.scope).map_err(|_| CodecError::Bound)?;
-        let &(account, sweep) = current
-            .get(scope)
-            .and_then(Option::as_ref)
-            .ok_or(CodecError::Resolution)?;
+        let &(account, sweep) = current.get(scope).and_then(Option::as_ref).ok_or(CodecError::Resolution)?;
         let ordinal = usize::try_from(row.resource).map_err(|_| CodecError::Bound)?;
-        let endpoint = entries
-            .get(ordinal)
-            .ok_or(CodecError::Resolution)?
-            .endpoint();
-        let parent = row
-            .parent_identity
-            .map(|key| decision::EndpointKey(key.account, key.region, key.kind, key.id));
+        let endpoint = entries.get(ordinal).ok_or(CodecError::Resolution)?.endpoint();
+        let parent = row.parent_identity.map(|key| decision::EndpointKey(key.account, key.region, key.kind, key.id));
         if decision::coverage_member(
             &endpoint.parts(),
             &parent,
@@ -296,8 +284,7 @@ fn verify_coverage(
             row.evidence.observed_sweep,
             sweep,
             row.evidence.missing_complete,
-        )
-        .ok_or(CodecError::Resolution)?
+        ).ok_or(CodecError::Resolution)?
         {
             live.insert(row.resource)?;
         }
