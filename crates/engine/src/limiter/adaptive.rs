@@ -9,6 +9,7 @@ struct AdaptiveState {
     successes: u64,
     epoch: u64,
     slow_start: bool,
+    throttle_ceiling: Option<usize>,
 }
 
 impl AdaptiveState {
@@ -19,6 +20,7 @@ impl AdaptiveState {
             successes: 0,
             epoch: 0,
             slow_start,
+            throttle_ceiling: None,
         }
     }
 
@@ -43,6 +45,7 @@ impl AdaptiveState {
             Some(target) => target.min(self.active),
             None => self.active,
         };
+        self.throttle_ceiling = Some(window);
         self.target = Some(throttle_target(window));
         self.reset_successes();
     }
@@ -51,6 +54,11 @@ impl AdaptiveState {
         let Some(target) = self.target else {
             return false;
         };
+        if self.epoch > 0 && self.throttle_ceiling.is_some_and(|ceiling| target < ceiling.saturating_sub(1)) {
+            self.reset_successes();
+            self.target = Some(target.saturating_add(1));
+            return true;
+        }
         self.successes = self.successes.saturating_add(1);
         if self.successes < super::stats::gauge(target) {
             return false;
