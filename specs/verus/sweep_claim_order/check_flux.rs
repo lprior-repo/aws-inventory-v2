@@ -221,13 +221,13 @@ fn main() -> io::Result<()> {
     )?;
 
     let bytes = fs::read_to_string(&source)?;
-    let original = "\n        MAX_CLAIM as u16\n";
+    let original = "\n    } else {\n        256\n";
     require(
         bytes.matches(original).count() == 1,
         "review Flux high-cap mutant anchor",
     )?;
     let mutant = work.0.join("incorrect_high_cap.rs");
-    fs::write(&mutant, bytes.replacen(original, "\n        255\n", 1))?;
+    fs::write(&mutant, bytes.replacen(original, "\n    } else {\n        255\n", 1))?;
     rejected(
         run_flux(
             &rustup_home,
