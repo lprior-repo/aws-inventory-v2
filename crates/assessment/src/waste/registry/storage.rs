@@ -344,6 +344,9 @@ pub fn unused_efs_throughput(
             "ProvisionedThroughputInMibps field present in float form",
         );
     };
+    if !provisioned.is_finite() {
+        return Disposition::NotAssessed("finite ProvisionedThroughputInMibps value");
+    }
     if provisioned <= 0.0 {
         return Disposition::NoFinding;
     }
@@ -714,6 +717,32 @@ mod tests {
             ),
             Disposition::NoFinding
         );
+        for nonfinite in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let nonfinite_record = tag_record(
+                &[
+                    (id, Value::Text(fs.into())),
+                    (mode, Value::Text("provisioned".into())),
+                    (
+                        provisioned,
+                        Value::Float(inventory_core::record::Float::new(nonfinite)),
+                    ),
+                ],
+                tags,
+                tkey,
+                tval,
+                "inventory:waste-protection",
+                "unprotected",
+            )?;
+            assert_eq!(
+                eval(
+                    cat.clone(),
+                    vec![(key(EFS_KIND, fs)?, nonfinite_record)],
+                    true,
+                    unused_efs_throughput
+                ),
+                Disposition::NotAssessed("finite ProvisionedThroughputInMibps value")
+            );
+        }
         let no_tags = record(&[
             (id, Value::Text(fs.into())),
             (mode, Value::Text("provisioned".into())),
