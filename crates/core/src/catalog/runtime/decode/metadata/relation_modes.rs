@@ -6,6 +6,7 @@ use crate::{
     catalog::runtime::{
         JsonDocKind, JsonDocPlan, RelationGuard, RelationPathMode, RelationSource, RelationTargetMode, RelationshipPlan,
     },
+    inventory::Kind,
     record::{FieldId, MapRef, ValueRef},
 };
 

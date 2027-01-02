@@ -3,7 +3,7 @@ use super::{
     optional_choose, relation_modes, selected_path, text, text_value,
 };
 use crate::{
-    catalog::runtime::{JsonDocKind, JsonDocPlan, RelationScope, RelationSource, RelationshipPlan},
+    catalog::runtime::{RelationScope, RelationSource, RelationshipPlan},
     inventory::Kind,
     record::{FieldId, ListRef, MapRef, ValueRef},
 };
@@ -39,7 +39,7 @@ fn relation<'a>(
         owner: super::super::owners::read_owner(fields)?,
     };
     relation_modes::validate(&result)?;
-    only_fields(fields, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])?;
+    only_fields(fields, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])?;
     Ok(result)
 }
 
@@ -89,7 +89,7 @@ fn edge_source(fields: MapRef<'_>) -> Result<crate::inventory::EdgeSource, Runti
     }
 }
 
-fn scope(fields: MapRef<'_>) -> Result<RelationScope, RuntimeCatalogError> {
+pub(super) fn scope(fields: MapRef<'_>) -> Result<RelationScope, RuntimeCatalogError> {
     choose(
         integer(fields, 6)?,
         &[
