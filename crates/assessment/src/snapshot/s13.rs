@@ -122,7 +122,7 @@ pub struct QueueState<'a> {
     scopes: Scopes,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QueueLimits {
     pub max_scopes: usize,
     pub max_tokens: usize,
@@ -1799,6 +1799,17 @@ mod tests {
         assert!(checkpoint.history.capacity() <= 2);
         assert_eq!(checkpoint.claimed_at_ms, Some(100));
         assert_eq!(checkpoint.until_ms, Some(121));
+        Ok(())
+    }
+
+    #[test]
+    fn queue_limits_reused_for_two_queues_by_value() -> Result<(), SweepError> {
+        let limits = QueueLimits::new(1, 0, 32);
+        let first = QueueState::new_with_byte_limit(b"sweep", limits)?;
+        let second = QueueState::new_with_byte_limit(b"sweep", limits)?;
+        assert_eq!(first.max_scopes, second.max_scopes);
+        assert_eq!(first.max_tokens, second.max_tokens);
+        assert_eq!(first.max_bytes, second.max_bytes);
         Ok(())
     }
 }
