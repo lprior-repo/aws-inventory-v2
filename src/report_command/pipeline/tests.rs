@@ -1,5 +1,5 @@
 use super::*;
-use crate::query_command::library_run::LibraryAnswer;
+use inventory_assessment::query::library::run::LibraryAnswer;
 use crate::report_command::{
     decision::Withheld,
     render::{Identity, Outcome},

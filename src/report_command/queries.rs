@@ -1,10 +1,10 @@
 use super::args::QueryTarget;
 use super::decision::{self, Entry, Gate, Refusal, RunOutcome, refuse};
 use super::render::{Outcome, QueryEntry};
-use crate::query_command::{
-    capture, decision::Reason as QueryReason, library_query, library_run,
-    library_run::LibraryAnswer,
-};
+use inventory_assessment::query::library::{capture, capture_decision::Reason as QueryReason};
+use inventory_assessment::query::library::run as library_run;
+use crate::query_command::library_query;
+use inventory_assessment::query::library::run::LibraryAnswer;
 use inventory_assessment::query::{
     library::{InventoryLibrary, inventory_snapshot_schema, subject_fields::subject_registration},
     q03::QueryBudget,
