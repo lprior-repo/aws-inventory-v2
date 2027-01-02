@@ -870,33 +870,6 @@ impl OperationsPanel {
         ] {
             self.view.label(cx, id).set_text(cx, &grouped(count));
         }
-        self.view.label(cx, ids!(ops_incomplete_note)).set_text(
-            cx,
-            if present_summary.incomplete == 0 {
-                "No checks need follow-up."
-            } else {
-                "Some information may be missing."
-            },
-        );
-        self.view.label(cx, ids!(ops_skipped_note)).set_text(
-            cx,
-            if checks.skipped_regions == 0 {
-                "No checks were skipped."
-            } else {
-                "Service unavailable in that region. No action needed."
-            },
-        );
-        self.view.label(cx, ids!(ops_success_note)).set_text(
-            cx,
-            if checks.counts.complete == 0 {
-                "No checks returned a full result."
-            } else {
-                "Results saved. No action needed."
-            },
-        );
-        self.view
-            .widget(cx, ids!(ops_deployed_note))
-            .set_visible(cx, crate::data::deployed_only());
         self.view
             .widget(cx, ids!(ops_next_steps))
             .set_visible(cx, present_summary.incomplete > 0);
@@ -1331,14 +1304,11 @@ fn empty_queue(report: &OperationsReport) -> String {
 
 fn summary_status(summary: Option<&CheckSummary<'_>>) -> String {
     let Some(current) = summary else {
-        return "Reloading reads saved results. It does not start a new scan.".to_owned();
+        return String::new();
     };
     let n = current.checks.total_scopes;
     let unit = if n == 1 { "check" } else { "checks" };
-    format!(
-        "Saved results for {} service {unit}. Reloading does not start a new scan.",
-        grouped(n)
-    )
+    format!("{} {unit}", grouped(n))
 }
 
 fn summary_notice(state: &OperationsState, total: Option<u64>, has_summary: bool) -> &'static str {

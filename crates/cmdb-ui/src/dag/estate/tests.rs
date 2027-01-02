@@ -442,7 +442,7 @@ fn every_service_and_component_is_reachable_after_paging_fit_and_zoom() {
     let services = model.services();
     assert_eq!(services.len(), 121);
     let pages = page_count(services.len());
-    assert_eq!(pages, 11);
+    assert_eq!(pages, 16);
     assert_eq!(page_label(services.len(), pages - 1), "121–121 of 121");
     let mut visited = 0;
     for page in 0..pages {

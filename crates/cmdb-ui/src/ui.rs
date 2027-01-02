@@ -99,7 +99,7 @@ makepad_widgets::script_mod! {
                     CachedView{width: Fill height: 68
                         AppBar{
                             width: Fill height: 68 bar_height: 68
-                            padding: Inset{left: 26 right: 26 top: 0 bottom: 0}
+                            padding: Inset{left: 24 right: 24 top: 0 bottom: 0}
                             gap: 12 middle_align: 0.5
                             draw_bg +: {
                                 color: mod.tokens.surface
@@ -110,7 +110,7 @@ makepad_widgets::script_mod! {
                                 flow: Right spacing: 16
                                 align: Align{y: 0.5}
                                 workspace_back := mod.widgets.InspectorAction{
-                                    height: 30
+                                    height: 30 margin: 0
                                     text: "Back"
                                     icon_walk: Walk{width: 14. height: 14.}
                                     draw_icon +: {svg: crate_resource("makepad_widgets:resources/icons/back.svg")}
@@ -134,13 +134,14 @@ makepad_widgets::script_mod! {
                                 estate_tab := WorkspaceTab{text: "Resource map"}
                                 overview_tab := WorkspaceTab{text: "Overview"}
                                 tags_tab := WorkspaceTab{text: "Tags"}
+                                cost_tab := WorkspaceTab{text: "Cost"}
                                 ontology_tab := WorkspaceTab{text: "Resource types"}
                             }
                             trailing: View{
                                 width: Fit height: Fit flow: Right spacing: 4
                                 align: Align{y: 0.5}
-                                command_search := ViewTab{text: "Commands"}
-                                collection_status := ViewTab{text: "Collection status"}
+                                command_search := ViewTab{height: 30 margin: 0 text: "Commands"}
+                                collection_status := ViewTab{height: 30 margin: 0 text: "Collection status"}
                                 summary := Label{visible: false text: ""}
                             }
                         }
@@ -163,6 +164,11 @@ makepad_widgets::script_mod! {
                         visible: false
                         tags_panel := mod.widgets.TagsPanel{}
                     }
+                    cost_workspace := View{
+                        width: Fill height: Fill
+                        visible: false
+                        cost_panel := mod.widgets.CostPanel{}
+                    }
                     investigation_workspace := View{
                         width: Fill height: Fill
                         visible: false
@@ -180,9 +186,11 @@ makepad_widgets::script_mod! {
                         ontology_toolbar := View{
                             width: Fill height: Fit flow: Right spacing: 8
                             align: Align{y: 0.5}
-                            padding: Inset{left: theme.space_6, right: theme.space_6, top: theme.space_2, bottom: theme.space_2}
+                            padding: Inset{left: 24, right: 24, top: 16, bottom: 12}
+                            mod.widgets.ScreenTitle{text: "Resource types"}
                             ontology_status := Label{
                                 width: Fill height: Fit
+                                margin: Inset{left: 8}
                                 text_overflow: Ellipsis
                                 draw_text.color: mod.tokens.text_secondary
                                 draw_text.text_style: theme.font_body_s
@@ -192,12 +200,12 @@ makepad_widgets::script_mod! {
                                 draw_text.color: mod.tokens.text_muted
                                 draw_text.text_style: theme.font_body_s
                             }
-                            ontology_tag_search := mod.widgets.FilterInput{width: 210 height: 28 visible: false empty_text: "Filter tag key or value"}
-                            ontology_lens := ViewTab{text: "All kinds" visible: false}
-                            ontology_roles := ViewTab{text: "IAM roles" visible: false}
-                            ontology_tags := ViewTab{text: "Shared tags"}
-                            ontology_find := mod.widgets.FilterInput{width: 200 height: 30 empty_text: "Find kind · Enter cycles"}
-                            ontology_fit := ViewTab{text: "Fit"}
+                            ontology_tag_search := mod.widgets.FilterInput{width: 210 height: 32 visible: false empty_text: "Filter tag key or value"}
+                            ontology_lens := ViewTab{height: 32 text: "All types" visible: false}
+                            ontology_roles := ViewTab{height: 32 text: "IAM roles" visible: false}
+                            ontology_tags := ViewTab{height: 32 text: "Shared tags"}
+                            ontology_find := mod.widgets.FilterInput{width: 200 height: 32 empty_text: "Find a type"}
+                            ontology_fit := ViewTab{height: 32 text: "Fit"}
                         }
                         ontology_body := View{
                             width: Fill height: Fill flow: Right spacing: 0
@@ -205,12 +213,10 @@ makepad_widgets::script_mod! {
                                 width: Fill height: Fill new_batch: true
                                 ontology_canvas := mod.widgets.DagView{width: Fill height: Fill}
                             }
-                            ontology_panel := RoundedView{
+                            ontology_panel := SolidView{
                                 width: 320 height: Fill flow: Down spacing: 0
-                                padding: Inset{left: theme.space_3, right: theme.space_3, top: theme.space_3, bottom: theme.space_3}
+                                padding: Inset{left: 20, right: 24, top: 16, bottom: 16}
                                 draw_bg.color: mod.tokens.surface
-                                draw_bg.border_color: mod.tokens.border
-                                draw_bg.border_size: 1.0
                                 ontology_scroll := ScrollYView{
                                     width: Fill height: Fill flow: Down spacing: theme.space_2
                                     ontology_kind_row := View{
@@ -602,20 +608,25 @@ makepad_widgets::script_mod! {
                         facet_rail := SolidView{
                             width: Fill height: Fill
                             flow: Down spacing: theme.space_1
-                            padding: Inset{left: 12 right: 10 top: 14 bottom: 14}
+                            padding: Inset{left: 14 right: 10 top: 16 bottom: 16}
                             draw_bg.color: mod.tokens.surface
                             ScrollYView{
                             width: Fill height: Fill
                             flow: Down spacing: 2
                             padding: Inset{right: 10}
-                            RailRow{
-                                View{width: 3 height: 18 all_mark := RailMark{}}
-                                all_button := FilterChip{text: "All resources"}
+                            View{width: Fill height: 28 flow: Right align: Align{y: 0.5}
+                                Label{
+                                    width: Fill height: Fit padding: Inset{left: 10 right: 0 top: 0 bottom: 0}
+                                    text: "Filters"
+                                    draw_text.color: mod.tokens.text
+                                    draw_text.text_style: theme.font_title_s
+                                }
+                                all_button := RailBrowse{text: "Clear filters"}
                             }
-                            View{width: Fill height: Fit flow: Right
+                            class_heading := View{width: Fill height: Fit flow: Right
                                 RailHeading{text: "SHOW"}
                             }
-                            RailRow{
+                            class_deployed_row := RailRow{
                                 View{width: 3 height: 18 class_deployed_mark := RailMark{}}
                                 class_deployed := FilterChip{text: "Resources"}
                             }
@@ -631,7 +642,7 @@ makepad_widgets::script_mod! {
                                 View{width: 3 height: 18 class_all_mark := RailMark{}}
                                 class_all := FilterChip{text: "All"}
                             }
-                            RailRow{
+                            class_normal_row := RailRow{
                                 View{width: 3 height: 18 class_normal_mark := RailMark{}}
                                 class_normal := FilterChip{text: "Hide awsi-bench-"}
                             }
@@ -669,7 +680,7 @@ makepad_widgets::script_mod! {
                                 facet_count := RailCount{}
                             }
                             View{width: Fill height: Fit flow: Right align: Align{y: 0.5}
-                                kind_heading := RailHeading{width: Fill text: "KINDS"}
+                                kind_heading := RailHeading{width: Fill text: "TYPES"}
                                 kind_browse := RailBrowse{}
                             }
                             kind_option_0_row := RailRow{height: Fit
@@ -713,29 +724,22 @@ makepad_widgets::script_mod! {
                                     changed_30d_mark := mod.widgets.RailMark{width: Fill height: 2}
                                 }
                             }
-                            View{width: Fill height: Fit flow: Right
-                                RailHeading{text: "EXACT FILTERS"}
-                            }
+                            View{width: Fill height: 8}
+                            more_filters := RailBrowse{visible: true margin: Inset{left: 6} text: "More filters"}
+                            more_filters_panel := View{
+                            width: Fill height: Fit visible: false
+                            flow: Down spacing: 6
                             account_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Account ID"}
                             region_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Region"}
-                            kind_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Resource kind"}
-                            View{width: Fill height: Fit flow: Right
-                                RailHeading{text: "EXACT TAG FILTER"}
-                            }
+                            kind_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Resource type"}
                             tag_key_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag key"}
-                            tag_value_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag value · blank ok"}
+                            tag_value_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag value"}
                             tag_value_exact := mod.widgets.RailCheck{text: "Match value"}
+                            }
                             View{width: Fill height: 8}
                             }
                             View{width: Fill height: 8}
                             saved_views := mod.widgets.InspectorAction{text: "Saved views"}
-                            motion_toggle := mod.widgets.RailCheck{text: "Reduce motion"}
-                            key_hint := Label{
-                                width: Fill height: Fit
-                                text: "Right-click for actions\nDouble-click for relationships"
-                                draw_text.color: mod.tokens.text_subtle
-                                draw_text.text_style: theme.font_body_s
-                            }
                         }
                         }
                         b: View{
@@ -763,19 +767,14 @@ makepad_widgets::script_mod! {
                             View{
                                 width: Fill height: Fit
                                 flow: Right spacing: theme.space_2
-                                padding: Inset{left: 28, right: 24, top: theme.space_3, bottom: theme.space_2}
+                                padding: Inset{left: 24, right: 24, top: 16, bottom: 12}
                                 align: Align{y: 0.5}
                                 View{
-                                    width: Fill height: Fit flow: Down spacing: 3
-                                    inventory_workspace_title := Label{
-                                        width: Fill height: Fit padding: 0
-                                        text: "Inventory"
-                                        draw_text.color: mod.tokens.text
-                                        draw_text.text_style: theme.font_title_s
-                                    }
+                                    width: Fill height: 36 flow: Right spacing: 12 align: Align{y: 0.5}
+                                    inventory_workspace_title := mod.widgets.ScreenTitle{text: "Inventory"}
                                     table_status := Label{
                                         width: Fill height: Fit padding: 0
-                                        max_lines: 2 text_overflow: Ellipsis
+                                        max_lines: 1 text_overflow: Ellipsis
                                         text: ""
                                         draw_text.color: mod.tokens.text_secondary
                                         draw_text.text_style: theme.font_body_s
@@ -788,17 +787,17 @@ makepad_widgets::script_mod! {
                                         draw_text.text_style: theme.font_body_s
                                     }
                                 }
-                                estate_tag_search := mod.widgets.FilterInput{width: 210 height: 28 visible: false empty_text: "Filter tag key or value"}
-                                estate_tags := ViewTab{visible: false text: "Shared tags"}
-                                estate_open := mod.widgets.InspectorAction{visible: false text: "Relationships"}
-                                estate_limit := mod.widgets.InspectorAction{visible: false text: "12k view"}
-                                estate_fit := mod.widgets.InspectorAction{visible: false text: "Fit"}
-                                details_toggle := ViewTab{visible: false text: "Details"}
-                                export_csv := ViewTab{visible: false text: "Export CSV"}
-                                refresh_button := mod.widgets.RefreshTab{text: "Refresh"}
-                                sql_toggle := ViewTab{text: "SQL"}
-                                search_box := View{width: 220 height: 30 flow: Overlay align: Align{x: 0.0 y: 0.5}
-                                    search_input := mod.widgets.FilterInput{width: Fill height: 30 padding: Inset{left: 30 right: 8 top: 0 bottom: 0} empty_text: "Name or ID"}
+                                estate_tag_search := mod.widgets.FilterInput{width: 210 height: 32 visible: false empty_text: "Filter tag key or value"}
+                                estate_tags := ViewTab{height: 32 visible: false text: "Shared tags"}
+                                estate_open := ViewTab{height: 32 visible: false text: "Relationships"}
+                                estate_limit := ViewTab{height: 32 visible: false text: "12k view"}
+                                estate_fit := ViewTab{height: 32 visible: false text: "Fit"}
+                                details_toggle := ViewTab{height: 32 visible: false text: "Details"}
+                                export_csv := ViewTab{height: 32 visible: false text: "Export CSV"}
+                                refresh_button := mod.widgets.RefreshTab{height: 32 text: "Refresh"}
+                                sql_toggle := ViewTab{height: 32 visible: false text: "SQL"}
+                                search_box := View{width: 220 height: 32 flow: Overlay align: Align{x: 0.0 y: 0.5}
+                                    search_input := mod.widgets.FilterInput{width: Fill height: 32 padding: Inset{left: 30 right: 8 top: 0 bottom: 0} empty_text: "Name or ID"}
                                     search_icon := mod.widgets.IconSearch{margin: Inset{left: 9}}
                                 }
                             }
@@ -839,7 +838,7 @@ makepad_widgets::script_mod! {
                             active_tags_bar := View{
                                 width: Fill height: Fit visible: false
                                 flow: Right spacing: 8 align: Align{y: 0.5}
-                                padding: Inset{left: 28 right: 24 bottom: 10}
+                                padding: Inset{left: 24 right: 24 bottom: 10}
                                 active_tags_label := Label{
                                     width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: ""
                                     draw_text.color: mod.tokens.text_link
@@ -862,7 +861,7 @@ makepad_widgets::script_mod! {
                                     sort_id := mod.widgets.ColumnSort{width: Fill text: "ID"}
                                 }
                                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
-                                    sort_kind := mod.widgets.ColumnSort{width: Fill text: "KIND"}
+                                    sort_kind := mod.widgets.ColumnSort{width: Fill text: "TYPE"}
                                 }
                                 View{width: mod.widgets.cmdb_col_region height: Fit
                                     sort_region := mod.widgets.ColumnSort{width: Fill text: "REGION"}
@@ -1425,18 +1424,10 @@ makepad_widgets::script_mod! {
                                 width: Fill height: Fill
                                 visible: false
                                 flow: Down spacing: theme.space_1
-                                padding: Inset{left: theme.space_6, right: theme.space_6, top: theme.space_1, bottom: theme.space_6}
-                                estate_scope := Label{
-                                    width: Fill height: Fit
-                                    max_lines: 1
-                                    text_overflow: Ellipsis
-                                    text: "All services"
-                                    draw_text.color: mod.tokens.text_secondary
-                                    draw_text.text_style: theme.font_body_s
-                                }
+                                padding: Inset{left: 24, right: 24, top: 0, bottom: 24}
                                 estate_chips := View{
                                     width: Fill height: Fit
-                                    flow: Flow.Right{wrap: true} spacing: 10
+                                    flow: Flow.Right{wrap: true} spacing: 12
                                     align: Align{y: 0.5}
                                     estate_service_row_0 := View{
                                         width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
@@ -1478,34 +1469,17 @@ makepad_widgets::script_mod! {
                                         estate_swatch_7 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
                                         estate_service_7 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
                                     }
-                                    estate_service_row_8 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_8 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_8 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    View{
+                                        width: Fit height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
+                                        estate_service_prev := mod.widgets.ViewTab{width: 26 height: 26 margin: 0 visible: false text: "‹"}
+                                        estate_service_page := Label{
+                                            width: Fit height: Fit padding: 0 visible: false
+                                            text: ""
+                                            draw_text.color: mod.tokens.text_muted
+                                            draw_text.text_style: theme.font_body_s
+                                        }
+                                        estate_service_next := mod.widgets.ViewTab{width: 26 height: 26 margin: 0 visible: false text: "›"}
                                     }
-                                    estate_service_row_9 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_9 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_9 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
-                                    }
-                                    estate_service_row_10 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_10 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_10 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
-                                    }
-                                    estate_service_row_11 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_11 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_11 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
-                                    }
-                                    estate_service_prev := ButtonFlatter{width: Fit height: 26 visible: false text: "‹"}
-                                    estate_service_page := Label{
-                                        width: Fit height: Fit visible: false
-                                        text: ""
-                                        draw_text.color: mod.tokens.text_muted
-                                        draw_text.text_style: theme.font_body_s
-                                    }
-                                    estate_service_next := ButtonFlatter{width: Fit height: 26 visible: false text: "›"}
                                 }
                                 View{
                                     width: Fill height: Fill new_batch: true

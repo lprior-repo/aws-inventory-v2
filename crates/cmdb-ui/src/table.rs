@@ -2,7 +2,6 @@ pub(crate) mod badge;
 mod csv;
 mod facet_rank;
 mod glide;
-mod row_style;
 mod sort;
 mod state;
 mod widget;
@@ -20,7 +19,7 @@ use state::{
     DisplayChange, apply_filter_enqueue_result, apply_graph_data, apply_selection_enqueue_result,
     apply_snapshot_data, display_change,
 };
-use widget::{draw_empty, item_count, kind_pill_hugs};
+use widget::{draw_empty, item_count};
 
 use makepad_widgets::{
     Actions, Apply, Area, ButtonWidgetRefExt, Cx, Cx2d, DVec2, DrawQuad, LabelWidgetRefExt, LiveId,
@@ -64,7 +63,6 @@ fn row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
     row_group_tip(&cells)
 }
 use glide::{glide, place_bar};
-use row_style::{RowStyle, VisibleStyles};
 use sort::sorted_order;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,40 +129,25 @@ makepad_widgets::script_mod! {
             align: Align{y: 0.5}
             draw_bg.color: theme.color_u_hidden
             cursor: MouseCursor.Hand
-            View{width: 3 height: 36}
-            View{width: 14 height: 36 flow: Right spacing: 0 align: Align{y: 0.5}
-                padding: Inset{left: 4 right: 0 top: 0 bottom: 0}
-                age_dot := RoundedView{width: 6 height: 6
-                    draw_bg.color: theme.color_u_hidden
-                    draw_bg.border_radius: 3.0
-                }
-            }
             View{
                 width: Fill height: Fill
                 flow: Right spacing: 0
                 align: Align{y: 0.5}
-                padding: Inset{left: 7 right: 24 top: 0 bottom: 0}
+                padding: Inset{left: 24 right: 24 top: 0 bottom: 0}
                 View{width: Fill height: Fit padding: Inset{right: 16}
-                    name := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
+                    name := Label{width: Fill height: Fit padding: 0 max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_s}
                 }
                 View{width: Fill height: Fit padding: Inset{right: 16}
-                    res_id := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
+                    res_id := Label{width: Fill height: Fit padding: 0 max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_code}
                 }
                 View{width: mod.widgets.cmdb_col_kind height: Fit padding: Inset{right: 16}
-                    kind_pill := RoundedView{width: Fit height: Fit
-                        padding: Inset{left: 8 right: 8 top: 2 bottom: 2}
-                        draw_bg.color: theme.color_u_hidden
-                        draw_bg.border_color: theme.color_u_hidden
-                        draw_bg.border_size: 1.0
-                        draw_bg.border_radius: 9
-                        kind := Label{width: Fit height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: theme.color_text draw_text.text_style: theme.font_body_s}
-                    }
+                    kind := Label{width: Fill height: Fit padding: 0 max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
                 }
                 View{width: mod.widgets.cmdb_col_region height: Fit
-                    region := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                    region := Label{width: Fill height: Fit padding: 0 max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
                 }
                 account_cell := View{width: mod.widgets.cmdb_col_account height: Fit
-                    account := Label{width: Fill height: Fit max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
+                    account := Label{width: Fill height: Fit padding: 0 max_lines: 1 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
                 }
             }
         }
@@ -250,8 +233,6 @@ pub struct ResourceTable {
     pressed: Option<usize>,
     #[rust]
     row_hits: Vec<(Area, String)>,
-    #[rust]
-    row_styles: VisibleStyles,
 
     #[rust]
     hover: Option<usize>,
@@ -886,7 +867,6 @@ impl ResourceTable {
         list.set_item_range(cx, 0, item_count(visible));
         if visible == 0 {
             self.row_hits.clear();
-            self.row_styles = VisibleStyles::default();
             self.bar_target = None;
             self.bar_y = None;
             let table_height = cx.turtle().size().y;
@@ -908,25 +888,18 @@ impl ResourceTable {
     fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList, scrolled: bool) {
         let accounts = self.data.counts().is_some_and(|counts| counts.accounts > 1);
         let selected_key = self.selected_key();
-        let now = now_ms();
         let mut kind = String::new();
         let mut selected_rect = None;
         let mut hovered_rect = None;
         let mut hits = std::mem::take(&mut self.row_hits);
-        let mut styles = std::mem::take(&mut self.row_styles);
-        styles.begin_draw();
         hits.clear();
         while let Some(item_id) = list.next_visible_item(cx) {
             let Some(row) = self.display_row(item_id) else {
                 continue;
             };
-            let (item, existed) = list.item_with_existed(cx, item_id, id!(Row));
+            let item = list.item(cx, item_id, id!(Row));
             cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
             Self::fill_row(cx, &item, row, &kind, accounts);
-            let style = RowStyle::new(&row.kind, &kind, row_bucket(row, now));
-            if styles.needs_apply(item.widget_uid(), existed, &style) {
-                style.apply(cx, &item);
-            }
             item.draw_all_unscoped(cx);
             hits.push((item.view(cx, ids!(row_head)).area(), row.key.clone()));
             let rect = item.area().rect(cx);
@@ -938,7 +911,6 @@ impl ResourceTable {
             }
         }
         self.row_hits = hits;
-        self.row_styles = styles;
         self.bar_target = selected_rect;
         self.bar_y = match selected_rect {
             None => None,
@@ -976,9 +948,8 @@ impl ResourceTable {
 
     fn fill_row(cx: &mut Cx2d, item: &WidgetRef, row: &Row, kind: &str, accounts: bool) {
         let name = cmdb_ui::naming::short_name(&row.name, &row.id);
-        item.label(cx, ids!(name)).set_text(cx, name);
-        item.label(cx, ids!(res_id))
-            .set_text(cx, if name == row.id { "" } else { &row.id });
+        item.label(cx, ids!(name)).set_text(cx, &name);
+        item.label(cx, ids!(res_id)).set_text(cx, &row.id);
         item.label(cx, ids!(kind)).set_text(cx, kind);
         item.label(cx, ids!(region)).set_text(cx, &row.region);
         item.view(cx, ids!(account_cell)).set_visible(cx, accounts);

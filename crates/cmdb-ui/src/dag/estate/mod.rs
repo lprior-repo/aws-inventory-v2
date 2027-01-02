@@ -427,14 +427,40 @@ impl EstateMap {
     pub fn fit(&mut self, cx: &mut Cx) {
         let home = self.home_view();
         self.at_home = true;
+        self.move_camera(cx, home);
+    }
+
+    pub fn show_key(&mut self, cx: &mut Cx, key: &str) -> bool {
+        let Some([x, y]) = self
+            .model
+            .index_of(key)
+            .and_then(|node| self.model.layout().point(node))
+        else {
+            return false;
+        };
+        let scale = self.view.scale.max(paint::LABEL_SCALE);
+        let centre = ViewTransform {
+            scale,
+            offset: dvec2(
+                self.map_rect.size.x * 0.5 - f64::from(x) * f64::from(scale),
+                self.map_rect.size.y * 0.5 - f64::from(y) * f64::from(scale),
+            ),
+        };
+        self.at_home = false;
+        let target = self.bounded(&centre);
+        self.move_camera(cx, target);
+        true
+    }
+
+    fn move_camera(&mut self, cx: &mut Cx, target: ViewTransform) {
         self.tip_changed(cx);
         if self.reduced_motion || self.map_rect.size.x < 1.0 {
             self.camera.stop();
-            self.view = home;
+            self.view = target;
             self.hover_at_pointer();
             self.redraw(cx);
         } else {
-            self.camera.glide_to(self.view, home);
+            self.camera.glide_to(self.view, target);
             self.kick(cx);
         }
     }

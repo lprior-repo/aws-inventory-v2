@@ -267,8 +267,8 @@ pub(crate) struct Accumulators {
 }
 
 impl Accumulators {
-    pub(crate) fn record_scope_phase(&self, scope: Key<'_>, phase: PhaseKind, elapsed_ns: u64) {
-        self.update_scope(&scope, |totals| {
+    pub(crate) fn record_scope_phase(&self, scope: &Key<'_>, phase: PhaseKind, elapsed_ns: u64) {
+        self.update_scope(scope, |totals| {
             let Some(present_totals) = totals.phases.get_mut(phase_index(phase)) else {
                 return;
             };
@@ -344,8 +344,14 @@ impl Accumulators {
         }
     }
 
-    pub(crate) fn record_scope_call(&self, scope: Key<'_>, wall_ns: u64, pages: u64, retries: u64) {
-        self.update_scope(&scope, |totals| {
+    pub(crate) fn record_scope_call(
+        &self,
+        scope: &Key<'_>,
+        wall_ns: u64,
+        pages: u64,
+        retries: u64,
+    ) {
+        self.update_scope(scope, |totals| {
             totals.wall_ns = totals.wall_ns.saturating_add(wall_ns);
             totals.pages = totals.pages.saturating_add(pages);
             totals.retries = totals.retries.saturating_add(retries);
@@ -364,7 +370,7 @@ impl Accumulators {
         }
     }
 
-    pub(crate) fn committed_scope(&self, scope: Key<'_>, started: Instant, succeeded: bool) {
+    pub(crate) fn committed_scope(&self, scope: &Key<'_>, started: Instant, succeeded: bool) {
         self.committed(started, succeeded);
         self.record_scope_phase(
             scope,
@@ -680,11 +686,8 @@ fn bucket_percentile(buckets: &[u64; 64], samples: u64, numerator: u64, denomina
     let rank = samples
         .saturating_mul(numerator)
         .saturating_add(denominator.saturating_sub(1))
-        .checked_div(denominator);
-    let rank = match rank {
-        Some(rank) => rank.max(1),
-        None => u64::MAX,
-    };
+        .checked_div(denominator)
+        .map_or(u64::MAX, |value| value.max(1));
     let mut seen = 0_u64;
     let found = buckets.iter().enumerate().find_map(|(bucket, count)| {
         seen = seen.saturating_add(*count);
@@ -831,13 +834,13 @@ mod scope_timing_tests {
         let metrics = Accumulators::default();
         (0_u64..12).for_each(|index| {
             metrics.record_scope_call(
-                super::Key("ec2", &format!("operation-{index}"), "us-east-1"),
+                &super::Key("ec2", &format!("operation-{index}"), "us-east-1"),
                 index.saturating_mul(100),
                 1,
                 index,
             );
         });
-        metrics.record_scope_call(super::Key("ec2", "operation-11", "us-east-1"), 50, 1, 1);
+        metrics.record_scope_call(&super::Key("ec2", "operation-11", "us-east-1"), 50, 1, 1);
         let slowest = slowest_scopes(&metrics.scope_calls);
         assert_eq!(slowest.len(), 10);
         assert_eq!(

@@ -40,7 +40,7 @@ struct ScopeTimingObserver<'a> {
 impl ScopeTimingObserver<'_> {
     fn record(&self, phase: crate::metrics::PhaseKind, elapsed: std::time::Duration) {
         self.metrics
-            .record_scope_phase(self.scope, phase, crate::metrics::duration_ns(elapsed));
+            .record_scope_phase(&self.scope, phase, crate::metrics::duration_ns(elapsed));
     }
 }
 
@@ -351,7 +351,7 @@ impl Call<'_, '_> {
 
     fn record_call(&self, started: Instant, attempts: u64, pages: u64) {
         self.metrics.record_scope_call(
-            crate::lookup::Key(
+            &crate::lookup::Key(
                 self.plan.service_name(),
                 self.plan.operation_name(),
                 self.scope.as_str(),

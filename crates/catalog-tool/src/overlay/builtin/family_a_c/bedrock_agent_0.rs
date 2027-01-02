@@ -2,7 +2,7 @@ service_policy! { "bedrock-agent";
     calls plans [
         ("GetAgent", denied(DenyReason::Content)),
         ("GetFlow", denied(DenyReason::Content)),
-        ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], key_query_options(None, &Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId"))))?),
+        ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], &key_query_options(None, &Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId"))))?),
         ("GetPrompt", denied(DenyReason::Content)),
         ("ListAgentActionGroups", project!(
                 read("actionGroupSummaries", correlated(&["agentId", "agentVersion"], &["actionGroupId"])?, Scope::Region, same_token("nextToken")?)?, ["actionGroupId"],

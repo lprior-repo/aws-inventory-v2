@@ -123,6 +123,14 @@ fn requests_reject_hidden_fields_excess_pages_and_control_labels() -> TestResult
         serde_json::from_str::<Request>("{\"command\":\"drain\"}")?,
         Request::Drain {}
     ));
+    assert!(matches!(
+        serde_json::from_str::<Request>("[\"ping\"]")?,
+        Request::Ping {}
+    ));
+    assert!(matches!(
+        serde_json::from_str::<Request>("[\"drain\"]")?,
+        Request::Drain {}
+    ));
     for request in [
         Request::List {
             after: -1,

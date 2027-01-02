@@ -1,6 +1,6 @@
 use makepad_widgets::{
-    ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, ScriptApply, ScriptMod, ViewWidgetRefExt,
-    WidgetRef, ids, script_apply_eval, script_eval,
+    ButtonRef, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, ScriptApply, ScriptMod,
+    ViewWidgetRefExt, WidgetRef, ids, script_apply_eval, script_eval,
 };
 
 use crate::data::{Counts, Facet, Filter, Row};
@@ -61,7 +61,7 @@ pub(crate) const FACET_CONTROLS: [FacetControls; 3] = [
     FacetControls {
         facet: Facet::Kind,
         browse: ids!(kind_browse),
-        heading: (ids!(kind_heading), "KINDS"),
+        heading: (ids!(kind_heading), "TYPES"),
         input: ids!(kind_filter_input),
         chips: &[
             (ids!(ec2_button), ids!(ec2_mark), ids!(kind_option_0_row)),
@@ -383,6 +383,9 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
         ids!(class_all_row),
         ids!(class_unknown_row),
         ids!(class_excluded_row),
+        ids!(class_deployed_row),
+        ids!(class_normal_row),
+        ids!(class_heading),
     ] {
         ui.widget(cx, row).set_visible(cx, !restricted);
     }
@@ -399,16 +402,7 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     );
     ui.label(cx, ids!(overview_class))
         .set_text(cx, &state.filter.class.label().to_ascii_uppercase());
-    let reset = ui.widget(cx, ids!(all_button));
-    reset.set_text(
-        cx,
-        if unfiltered {
-            "No filters applied"
-        } else {
-            "Clear filters"
-        },
-    );
-    set_chip_selection(reset, ui.widget(cx, ids!(all_mark)), cx, unfiltered);
+    ui.widget(cx, ids!(all_button)).set_visible(cx, !unfiltered);
 }
 
 pub(crate) fn chip_value(
@@ -424,6 +418,30 @@ pub(crate) fn chip_value(
     )
     .into_iter()
     .nth(index)
+}
+
+pub(crate) fn style_scope_chip(cx: &mut Cx, mut chip: ButtonRef, active: bool) {
+    if active {
+        script_apply_eval!(cx, chip, {
+            draw_bg +: {
+                color: mod.tokens.surface_selected, color_hover: mod.tokens.surface_selected,
+                color_focus: mod.tokens.surface_selected,
+                border_color: mod.tokens.selection, border_color_hover: mod.tokens.selection,
+                border_color_focus: mod.tokens.selection
+            }
+            draw_text +: {color: mod.tokens.text_strong, color_focus: mod.tokens.text_strong}
+        });
+    } else {
+        script_apply_eval!(cx, chip, {
+            draw_bg +: {
+                color: mod.tokens.surface, color_hover: mod.tokens.surface_raised,
+                color_focus: mod.tokens.surface,
+                border_color: mod.tokens.border_subtle, border_color_hover: mod.tokens.border_strong,
+                border_color_focus: mod.tokens.border_subtle
+            }
+            draw_text +: {color: mod.tokens.text_secondary, color_focus: mod.tokens.text_secondary}
+        });
+    }
 }
 
 fn set_chip_selection(mut button: WidgetRef, mark: WidgetRef, cx: &mut Cx, selected: bool) {
@@ -475,7 +493,7 @@ fn show_details(ui: &WidgetRef, cx: &mut Cx, row: Row, expanded: bool) {
     let detail = ui.widget(cx, ids!(detail_body));
     detail
         .label(cx, ids!(detail_name))
-        .set_text(cx, cmdb_ui::naming::short_name(&row.name, &row.id));
+        .set_text(cx, &cmdb_ui::naming::short_name(&row.name, &row.id));
     detail
         .button(cx, ids!(detail_account))
         .set_text(cx, &row.account);
@@ -487,7 +505,7 @@ fn show_details(ui: &WidgetRef, cx: &mut Cx, row: Row, expanded: bool) {
     detail.button(cx, ids!(detail_kind)).set_text(cx, &kind);
     detail.label(cx, ids!(detail_id)).set_text(cx, &row.id);
     let record = row.record_bytes.map_or_else(
-        || "Graph neighbor · record not loaded".to_owned(),
+        || "not loaded".to_owned(),
         |bytes| {
             let unit = if bytes == 1 { "byte" } else { "bytes" };
             format!("{bytes} {unit}")
@@ -501,7 +519,7 @@ fn show_details(ui: &WidgetRef, cx: &mut Cx, row: Row, expanded: bool) {
     detail.label(cx, ids!(detail_first_seen)).set_text(
         cx,
         &row.first_seen_ms
-            .map_or_else(|| "not recorded".to_owned(), format_utc_millis),
+            .map_or_else(|| "not recorded".to_owned(), format_utc_minute),
     );
     detail
         .label(cx, ids!(detail_last_changed))
@@ -525,11 +543,27 @@ fn last_changed_text(last_changed_ms: Option<i64>, now_ms: i64) -> String {
     match last_changed_ms {
         Some(changed) => format!(
             "{} · {}",
-            format_utc_millis(changed),
+            format_utc_minute(changed),
             relative_age(now_ms, changed)
         ),
         None => "not recorded".to_owned(),
     }
+}
+
+fn format_utc_minute(milliseconds: i64) -> String {
+    let nanoseconds = i128::from(milliseconds).saturating_mul(1_000_000);
+    let Ok(datetime) = time::OffsetDateTime::from_unix_timestamp_nanos(nanoseconds) else {
+        return format_utc_millis(milliseconds);
+    };
+    let month = datetime.month().to_string();
+    format!(
+        "{} {} {}, {:02}:{:02} UTC",
+        datetime.day(),
+        month.get(..3).unwrap_or(&month),
+        datetime.year(),
+        datetime.hour(),
+        datetime.minute()
+    )
 }
 
 pub(crate) fn format_utc_millis(milliseconds: i64) -> String {
@@ -551,25 +585,27 @@ fn hide_details(ui: &WidgetRef, cx: &mut Cx) {
 }
 
 fn tag_summary(row: &Row, expanded: bool) -> String {
-    use std::fmt::Write;
-
     if row.record_bytes.is_none() {
-        return "Tags not loaded from inventory source".to_owned();
+        return "Tags not loaded".to_owned();
     }
-    let mut text = tag_observation_summary(row);
+    let note = tag_observation_note(row);
     if row.tags.is_empty() && !row.tags_truncated {
-        text.push_str("\nNo known persisted tag associations");
-        return text;
+        return note.unwrap_or_else(|| "No tags".to_owned());
     }
-    text.push('\n');
+    let mut text = note.unwrap_or_default();
+    if !text.is_empty() {
+        text.push('\n');
+    }
     let limit = if expanded { row.tags.len() } else { 8 };
-    let result = row
-        .tags
-        .iter()
-        .take(limit)
-        .try_for_each(|tag| writeln!(&mut text, "{:?} = {:?}", tag.key, tag.value));
-    if let Err(error) = result {
-        return format!("Tag display unavailable · {error}");
+    for tag in row.tags.iter().take(limit) {
+        push_visible(&mut text, &tag.key);
+        text.push_str(" = ");
+        if tag.value.is_empty() {
+            text.push_str("(empty)");
+        } else {
+            push_visible(&mut text, &tag.value);
+        }
+        text.push('\n');
     }
     let remaining = row.tags.len().saturating_sub(limit);
     if remaining > 0 {
@@ -577,14 +613,31 @@ fn tag_summary(row: &Row, expanded: bool) -> String {
         text.push_str(&format!("… {remaining} more {noun}\n"));
     }
     if row.tags_truncated {
-        text.push_str("Tag list truncated by read limit\n");
+        text.push_str("More tags exist than can be shown\n");
     }
     text
 }
 
-fn tag_observation_summary(row: &Row) -> String {
+fn push_visible(text: &mut String, value: &str) {
+    for character in value.chars() {
+        if character.is_control() {
+            text.extend(character.escape_default());
+        } else {
+            text.push(character);
+        }
+    }
+}
+
+fn tag_observation_note(row: &Row) -> Option<String> {
     let Some(observation) = row.tag_observation.as_ref() else {
-        return "Observation completeness unknown".to_owned();
+        return Some(
+            if row.tags.is_empty() {
+                "Tags not collected"
+            } else {
+                "Some tags may be missing"
+            }
+            .to_owned(),
+        );
     };
     use inventory_assessment::experience::x05::{
         PortableTagCoverage, TagEvidenceVisibility, failed_tag_read_visible,
@@ -598,35 +651,34 @@ fn tag_observation_summary(row: &Row) -> String {
     };
     let visibility = tag_evidence_visibility(Some(portable));
     let coverage = if failed_tag_read_visible(visibility) {
-        "Failed observation · retained known tags"
+        "Last tag read failed"
     } else {
         match visibility {
-            TagEvidenceVisibility::Verified => "Complete tag observation",
-            TagEvidenceVisibility::Incomplete => "Partial observation · retained known tags",
-            TagEvidenceVisibility::Unobserved => "Not observed · retained known tags",
-            TagEvidenceVisibility::FailedVisible => "Failed observation · retained known tags",
+            TagEvidenceVisibility::Verified => return None,
+            TagEvidenceVisibility::Incomplete => "Some tags may be missing",
+            TagEvidenceVisibility::Unobserved => "Tags not collected",
+            TagEvidenceVisibility::FailedVisible => "Last tag read failed",
         }
     };
     let mut text = format!(
-        "{coverage} · at {}",
-        format_utc_millis(observation.observed_at_ms)
+        "{coverage} · {}",
+        format_utc_minute(observation.observed_at_ms)
     );
     if observation.coverage != cmdb_view::TagCoverage::Complete
         && let Some(last_complete) = observation.last_complete_at_ms
     {
         text.push_str(&format!(
-            "\nLast complete at {}",
-            format_utc_millis(last_complete)
+            "\nLast complete read · {}",
+            format_utc_minute(last_complete)
         ));
     }
-    text
+    Some(text)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        displayed_options, format_utc_millis, last_changed_text, tag_observation_summary,
-        tag_summary,
+        displayed_options, format_utc_millis, last_changed_text, tag_observation_note, tag_summary,
     };
     use crate::data::Row;
 
@@ -676,9 +728,30 @@ mod tests {
             }),
             ..Row::default()
         };
-        let summary = tag_observation_summary(&row);
-        assert!(summary.contains("Failed observation"));
-        assert!(!summary.contains("Complete tag observation"));
+        assert_eq!(
+            tag_observation_note(&row).as_deref(),
+            Some("Last tag read failed · 1 Jan 1970, 00:00 UTC")
+        );
+    }
+
+    #[test]
+    fn a_missing_tag_read_is_never_shown_as_having_no_tags() {
+        let unread = Row {
+            record_bytes: Some(1),
+            ..Row::default()
+        };
+        assert_eq!(tag_summary(&unread, false), "Tags not collected");
+        let complete = Row {
+            tag_observation: Some(inventory_read::model::StoredTagObservation {
+                coverage: cmdb_view::TagCoverage::Complete,
+                observed_at_ms: 0,
+                last_complete_at_ms: Some(0),
+                sweep_id: String::new(),
+                scope_key: None,
+            }),
+            ..unread
+        };
+        assert_eq!(tag_summary(&complete, false), "No tags");
     }
 
     fn options() -> Vec<String> {
@@ -713,7 +786,7 @@ mod tests {
         let now = 1_709_164_800_123 + 3 * 3_600_000;
         assert_eq!(
             last_changed_text(Some(1_709_164_800_123), now),
-            "2024-02-29T00:00:00.123Z · 3 hours ago"
+            "29 Feb 2024, 00:00 UTC · 3 hours ago"
         );
         assert_eq!(last_changed_text(None, now), "not recorded");
     }

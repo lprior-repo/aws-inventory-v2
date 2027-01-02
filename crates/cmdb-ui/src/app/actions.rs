@@ -19,7 +19,7 @@ struct FacetChip<'a> {
 const SORT_HEADS: [(&[LiveId], SortKey, &str); 5] = [
     (ids!(sort_name), SortKey::Name, "NAME"),
     (ids!(sort_id), SortKey::Id, "ID"),
-    (ids!(sort_kind), SortKey::Kind, "KIND"),
+    (ids!(sort_kind), SortKey::Kind, "TYPE"),
     (ids!(sort_region), SortKey::Region, "REGION"),
     (ids!(sort_account), SortKey::Account, "ACCOUNT"),
 ];
@@ -155,8 +155,27 @@ impl App {
     }
 
     fn handle_inspector_actions(&mut self, cx: &mut Cx, actions: &Actions) {
-        if let Some(reduced) = self.ui.check_box(cx, ids!(motion_toggle)).changed(actions) {
-            self.apply_reduced_motion(cx, reduced);
+        for (toggle, panel, open_text, closed_text) in [
+            (
+                ids!(more_filters),
+                ids!(more_filters_panel),
+                "Fewer filters",
+                "More filters",
+            ),
+            (
+                ids!(detail_technical_toggle),
+                ids!(detail_technical),
+                "Hide technical details",
+                "Technical details",
+            ),
+        ] {
+            let button = self.ui.button(cx, toggle);
+            if button.clicked(actions) {
+                let panel = self.ui.widget(cx, panel);
+                let open = !panel.visible();
+                panel.set_visible(cx, open);
+                button.set_text(cx, if open { open_text } else { closed_text });
+            }
         }
         if self
             .ui
@@ -390,6 +409,7 @@ impl App {
             self.estate_reload_pending = true;
             self.reset_filters(cx);
             self.refresh_ontology(cx);
+            self.refresh_cost(cx);
         } else {
             self.refresh_estate(cx);
         }
@@ -399,6 +419,7 @@ impl App {
         self.estate_reload_pending = true;
         self.request_page(cx);
         self.refresh_ontology(cx);
+        self.refresh_cost(cx);
         if let Some(mut operations) = self
             .ui
             .widget(cx, ids!(ops_panel))
@@ -574,6 +595,7 @@ impl AppMain for App {
         crate::operations::script_mod(vm);
         crate::overview::script_mod(vm);
         crate::tags::script_mod(vm);
+        crate::cost::script_mod(vm);
         crate::palette::script_mod(vm);
         crate::investigate::script_mod(vm);
         crate::workflows::script_mod(vm);
@@ -665,6 +687,14 @@ impl App {
         }
         if self.view_mode == ViewMode::Tags {
             self.handle_tag_key(
+                cx,
+                key.key_code,
+                key.modifiers.control || key.modifiers.logo,
+            );
+            return;
+        }
+        if self.view_mode == ViewMode::Cost {
+            self.handle_cost_key(
                 cx,
                 key.key_code,
                 key.modifiers.control || key.modifiers.logo,

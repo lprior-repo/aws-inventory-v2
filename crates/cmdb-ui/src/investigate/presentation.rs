@@ -7,7 +7,7 @@ pub(super) fn state_message(state: PanelState, error: &str) -> &str {
         PanelState::Ready => "",
         PanelState::Missing => "The resource no longer exists in the current snapshot.",
         PanelState::Oversized => {
-            "Metadata and hash are available; record value exceeds the 256 KiB detail limit."
+            "Identity, lifecycle and size are available; record value exceeds the 256 KiB detail limit."
         }
         PanelState::Failed => error,
     }

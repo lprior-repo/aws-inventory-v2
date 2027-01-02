@@ -24,7 +24,7 @@ makepad_widgets::script_mod! {
     }
     let RowLayout = RoundedView{
         width: Fill height: Fit flow: Right spacing: 18
-        padding: Inset{left: 16 right: 20 top: 9 bottom: 9}
+        padding: Inset{left: 20 right: 20 top: 9 bottom: 9}
         align: Align{y: 0.5}
         draw_bg.color: mod.tokens.surface
         draw_bg.border_radius: theme.radius_s
@@ -49,33 +49,27 @@ makepad_widgets::script_mod! {
 
     mod.widgets.TagsPanelBase = #(TagsPanel::register_widget(vm))
     mod.widgets.TagsPanel = set_type_default() do mod.widgets.TagsPanelBase{
-        width: Fill height: Fill flow: Down spacing: 12
-        padding: Inset{left: 24 right: 24 top: 16 bottom: 16}
+        width: Fill height: Fill flow: Down spacing: 16
+        padding: Inset{left: 24 right: 24 top: 16 bottom: 24}
         draw_bg.color: mod.tokens.bg
-        View{
-            width: Fill height: Fit flow: Right spacing: 16 align: Align{y: 0.5}
-            Label{width: Fit height: Fit text: "Tags" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_title_m}
+        mod.widgets.ScreenHeader{
+            mod.widgets.ScreenTitle{text: "Tags"}
             tags_summary := Note{text: ""}
-            tags_show_all := mod.widgets.InspectorAction{visible: false height: 30 text: "Show all resources"}
+            tags_show_all := mod.widgets.InspectorAction{visible: false height: 32 text: "Show all resources"}
         }
-        Note{text: "Tags are labels on resources. Search by name, value or both. Choose View resources to see each match in Inventory."}
         View{
             width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
-            find_tag_name := mod.widgets.FilterInput{width: Fill height: 36 empty_text: "Find a tag name"}
-            find_tag_value := mod.widgets.FilterInput{width: Fill height: 36 empty_text: "Find a value"}
+            find_tag_name := mod.widgets.FilterInput{width: Fill height: 32 empty_text: "Find a tag name"}
+            find_tag_value := mod.widgets.FilterInput{width: Fill height: 32 empty_text: "Find a value"}
             tags_blank := mod.widgets.RailCheck{width: Fit text: "No value"}
-            tags_clear := mod.widgets.InspectorAction{height: 34 text: "Clear search"}
+            tags_clear := mod.widgets.InspectorAction{height: 32 text: "Clear search"}
         }
-        View{
-            width: Fill height: Fit flow: Right align: Align{y: 0.5} spacing: 10
-            tags_results := Note{draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
-            tags_enter_hint := Note{width: Fit text: "Enter opens the first match"}
-        }
+        tags_results := Note{padding: 0}
         tags_empty := Note{visible: false align: Align{x: 0.5 y: 0.5} height: 100}
         tags_table := View{
             width: Fill height: Fill flow: Down spacing: 10
             RowLayout{
-                padding: Inset{left: 16 right: 20 top: 2 bottom: 2}
+                padding: Inset{left: 20 right: 20 top: 2 bottom: 2}
                 draw_bg.color: mod.tokens.surface_raised
                 tags_by_name := TagColumn{text: "Tag name"}
                 tags_by_value := TagColumn{text: "Value"}

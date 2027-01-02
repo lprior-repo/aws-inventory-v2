@@ -25,6 +25,8 @@ pub const GRAPH_UNAVAILABLE: &str =
 pub const ONTOLOGY_UNAVAILABLE: &str =
     "Relationship ontology requires the database backend; portable records exports are offline";
 
+pub const COST_UNAVAILABLE: &str = "Cost checks need a database. This file is an offline copy.";
+
 pub struct PortableSnapshot {
     pub selected_rows: Vec<Row>,
     pub deployed: PortableDeployment,

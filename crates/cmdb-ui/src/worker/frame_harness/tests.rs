@@ -1,4 +1,4 @@
-use crate::worker::tests::isolation::supervised_async;
+use crate::worker::tests::isolation::postgres_supervised_async;
 use crate::worker::tests::real::fixtures::everything_deployed;
 use crate::worker::tests::real::fixtures::{ACCOUNT, Fixture, REGION, TestResult, edge, root};
 use crate::worker::{WorkerConfig, WorkerEvent};
@@ -24,7 +24,7 @@ async fn fixture() -> TestResult<Fixture> {
 
 #[test]
 fn given_inventory_database_when_harness_starts_then_real_rows_and_edges_reach_dag() -> TestResult {
-    supervised_async(|| async {
+    postgres_supervised_async(|| async {
         let fixture = fixture().await?;
         let config = WorkerConfig {
             database: Some(fixture.url().to_owned()),

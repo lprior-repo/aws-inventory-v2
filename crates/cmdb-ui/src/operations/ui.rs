@@ -360,65 +360,43 @@ makepad_widgets::script_mod! {
         }
     }
 
-    let CheckCard = RoundedView{
-        width: Fill height: Fit
-        flow: Down spacing: 7
-        padding: Inset{left: 18 right: 14 top: 16 bottom: 14}
-        draw_bg.color: mod.tokens.surface
-        draw_bg.border_color: mod.tokens.border
-        draw_bg.border_radius: theme.radius_s
-    }
     let CheckCaption = Label{
         width: Fill height: Fit padding: 0
-        draw_text.color: mod.tokens.text
-        draw_text.text_style: theme.font_bold{font_size: 13}
-    }
-    let CheckValue = Label{
-        width: Fill height: Fit padding: 0
-        text: "—"
-        draw_text.text_style: theme.font_bold{font_size: 23}
+        draw_text.color: mod.tokens.text_muted
+        draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}
     }
     let CheckNote = Label{
-        width: Fill height: Fit
+        width: Fill height: Fit padding: 0
         draw_text.color: mod.tokens.text_secondary
-        draw_text.text_style: theme.font_body_m
-    }
-    let CheckExplanation = CheckNote{
-        padding: 0 height: 48
+        draw_text.text_style: theme.font_body_s
     }
     let StepRow = View{
-        width: Fill height: Fit flow: Right spacing: 16
-        padding: Inset{top: 10 bottom: 10}
+        width: Fill height: 44 flow: Right spacing: 16
         align: Align{y: 0.5}
     }
     let StepCount = Label{
-        width: 92 height: Fit
-        draw_text.color: mod.tokens.warning
-        draw_text.text_style: theme.font_bold{font_size: 13}
-    }
-    let StepReason = Label{
-        width: 204 height: Fit
+        width: 72 height: Fit padding: 0
         draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_bold
+    }
+    let StepReason = Label{
+        width: 220 height: Fit padding: 0
+        draw_text.color: mod.tokens.text
+        draw_text.text_style: theme.font_body_s
     }
 
     mod.widgets.OperationsPanelBase = #(OperationsPanel::register_widget(vm))
     mod.widgets.OperationsPanel = set_type_default() do mod.widgets.OperationsPanelBase{
         width: Fill height: Fill
-        flow: Down spacing: 12
-        padding: Inset{left: 24 right: 24 top: 16 bottom: 14}
+        flow: Down spacing: 16
+        padding: Inset{left: 24 right: 24 top: 16 bottom: 0}
         draw_bg.color: mod.tokens.bg
         View{
-            width: Fill height: Fit flow: Down spacing: 5
-            View{
-                width: Fill height: Fit flow: Right spacing: 10
-                align: Align{y: 0.5}
-                collection_title := Label{
-                    width: Fill height: Fit
-                    text: "Collection status"
-                    draw_text.color: mod.tokens.text
-                    draw_text.text_style: theme.font_title_m
-                }
+            width: Fill height: Fit flow: Down spacing: 4
+            mod.widgets.ScreenHeader{
+                collection_title := mod.widgets.ScreenTitle{text: "Collection status"}
+                ops_summary_status := CheckNote{width: Fit}
+                Filler{}
                 refresh_busy := Label{
                     width: Fit height: Fit visible: false
                     text: "Reloading…"
@@ -426,16 +404,16 @@ makepad_widgets::script_mod! {
                     draw_text.text_style: theme.font_body_s
                 }
                 ops_technical_details := mod.widgets.InspectorAction{
-                    height: 34 text: "Technical details"
+                    height: 32 text: "Technical details"
                 }
                 ops_back_to_summary := mod.widgets.InspectorAction{
-                    height: 34 visible: false text: "Back to summary"
+                    height: 32 visible: false text: "Back to summary"
                     icon_walk: Walk{width: 14. height: 14.}
                     draw_icon +: {svg: crate_resource("makepad_widgets:resources/icons/back.svg")}
                 }
                 refresh_ops := mod.widgets.RefreshTab{
-                    width: Fit height: 34
-                    text: "Reload results"
+                    width: Fit height: 32
+                    text: "Reload"
                     padding: Inset{left: 14 right: 14 top: 0 bottom: 0}
                     draw_bg +: {
                         color: mod.tokens.surface_raised
@@ -455,8 +433,7 @@ makepad_widgets::script_mod! {
                 }
             }
             ops_summary_header := View{
-                width: Fill height: Fit flow: Down spacing: 5
-                ops_summary_status := CheckNote{}
+                width: Fill height: Fit flow: Down spacing: 0
                 ops_summary_notice := CheckNote{
                     text: "Waiting for saved results…"
                     draw_text.color: mod.tokens.warning
@@ -469,45 +446,38 @@ makepad_widgets::script_mod! {
             }
         }
         ops_summary := ScrollYView{
-            width: Fill height: Fill flow: Down spacing: 12
-            padding: Inset{right: 8 bottom: 8}
+            width: Fill height: Fill flow: Down spacing: 16
+            padding: Inset{bottom: 24}
             ops_summary_data := View{
                 width: Fill height: Fit visible: false
                 flow: Down spacing: 16
                 View{
-                    width: Fill height: Fit flow: Right spacing: 12
-                    CheckCard{
-                        CheckCaption{text: "Incomplete"}
-                        ops_incomplete_count := CheckValue{draw_text.color: mod.tokens.warning}
-                        ops_incomplete_note := CheckExplanation{}
+                    width: Fill height: Fit flow: Right spacing: 16
+                    mod.widgets.Figure{
+                        CheckCaption{text: "CHECKED"}
+                        ops_success_count := mod.widgets.FigureValue{}
                     }
-                    CheckCard{
-                        CheckCaption{text: "Skipped on purpose"}
-                        ops_skipped_count := CheckValue{draw_text.color: mod.tokens.info}
-                        ops_skipped_note := CheckExplanation{}
+                    mod.widgets.Figure{
+                        CheckCaption{text: "INCOMPLETE"}
+                        ops_incomplete_count := mod.widgets.FigureValue{}
                     }
-                    CheckCard{
-                        CheckCaption{text: "Checked successfully"}
-                        ops_success_count := CheckValue{draw_text.color: mod.tokens.accent}
-                        ops_success_note := CheckExplanation{}
+                    mod.widgets.Figure{
+                        CheckCaption{text: "NOT OFFERED IN REGION"}
+                        ops_skipped_count := mod.widgets.FigureValue{}
                     }
                 }
-                ops_next_steps := RoundedView{
-                    width: Fill height: Fit flow: Down spacing: 2
-                    padding: Inset{left: 18 right: 18 top: 6 bottom: 8}
-                    draw_bg.color: mod.tokens.surface
-                    draw_bg.border_color: mod.tokens.border
-                    draw_bg.border_radius: theme.radius_s
+                ops_next_steps := mod.widgets.Card{
+                    flow: Down spacing: 0
+                    padding: Inset{left: 20 right: 20 top: 6 bottom: 6}
                     StepRow{
-                        CheckCaption{width: 92 padding: theme.mspace_1 text: "Checks"}
-                        CheckCaption{width: 204 padding: theme.mspace_1 text: "Why they’re incomplete"}
-                        CheckCaption{padding: theme.mspace_1 text: "What to do"}
+                        CheckCaption{width: 72 text: "CHECKS"}
+                        CheckCaption{width: 220 text: "INCOMPLETE BECAUSE"}
+                        CheckCaption{text: "WHAT TO DO"}
                     }
-                    SolidView{width: Fill height: 1 draw_bg.color: mod.tokens.border}
                     ops_denied := StepRow{
                         ops_denied_count := StepCount{}
-                        StepReason{text: "Access denied"}
-                        CheckNote{text: "Ask an administrator to check the inventory’s read permissions."}
+                        StepReason{text: "Refused by AWS"}
+                        CheckNote{text: "Nothing, if you don’t use the service. Otherwise check it is switched on and the inventory may read it."}
                     }
                     ops_setup := StepRow{
                         ops_setup_count := StepCount{}
@@ -539,10 +509,6 @@ makepad_widgets::script_mod! {
                         StepReason{text: "No result available"}
                         CheckNote{text: "Ask the inventory owner why these checks returned no information."}
                     }
-                }
-                ops_deployed_note := CheckNote{
-                    visible: false
-                    text: "Inventory only shows deployed resources. Checks can also cover services with no deployed resources."
                 }
             }
         }

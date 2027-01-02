@@ -24,20 +24,16 @@ pub fn toggle(current: Option<&str>, clicked: &str) -> Option<String> {
 }
 
 #[must_use]
-pub fn scope_line(scope: Option<&str>) -> String {
-    match scope {
-        None => "All services".to_owned(),
-        Some(service) => format!("All services › {service}"),
-    }
-}
-
-#[must_use]
 pub fn service_chips(window: &[ServiceEntry]) -> Vec<ServiceChip> {
     window
         .iter()
         .map(|service| {
             let mut text = if service.count > 0 {
-                format!("{} · {}", service.name, service.count)
+                format!(
+                    "{} · {}",
+                    service.name,
+                    crate::naming::grouped(u64::try_from(service.count).unwrap_or(u64::MAX))
+                )
             } else {
                 service.name.clone()
             };
@@ -125,27 +121,27 @@ mod tests {
     }
 
     #[test]
-    fn given_no_scope_when_its_line_is_written_then_it_reads_all_services() {
-        assert_eq!(scope_line(None), "All services");
-    }
-
-    #[test]
-    fn given_a_scope_when_its_line_is_written_then_it_names_the_service_after_a_chevron() {
-        assert_eq!(scope_line(Some("EC2")), "All services › EC2");
+    fn given_thousands_of_resources_when_a_chip_is_listed_then_the_count_is_grouped() {
+        assert_eq!(
+            service_chips(&[service("Lambda", 2_560)])
+                .first()
+                .map(|chip| chip.text.as_str()),
+            Some("Lambda · 2,560")
+        );
     }
 
     #[test]
     fn given_a_full_first_page_when_chips_are_listed_then_each_has_its_name_and_count() {
-        let all = services(12);
+        let all = services(8);
         let chips = service_chips(page_services(&all, 0));
-        assert_eq!(chips.len(), 12);
+        assert_eq!(chips.len(), 8);
         assert_eq!(
             chips.first().map(|chip| chip.text.as_str()),
             Some("Svc00 · 200")
         );
         assert_eq!(
             chips.last().map(|chip| chip.text.as_str()),
-            Some("Svc11 · 189")
+            Some("Svc07 · 193")
         );
     }
 
@@ -162,11 +158,11 @@ mod tests {
     }
 
     #[test]
-    fn given_fourteen_services_when_page_two_is_listed_then_it_shows_the_last_two() {
-        let all = services(14);
+    fn given_ten_services_when_page_two_is_listed_then_it_shows_the_last_two() {
+        let all = services(10);
         let page = page_services(&all, 1);
         assert_eq!(page.len(), 2);
-        assert_eq!(page.first().map(|s| s.name.as_str()), Some("Svc12"));
+        assert_eq!(page.first().map(|s| s.name.as_str()), Some("Svc08"));
         assert_eq!(service_chips(page).len(), 2);
     }
 
@@ -190,16 +186,16 @@ mod tests {
 
     #[test]
     fn given_a_page_when_its_label_is_written_then_it_reads_first_to_last_of_total() {
-        assert_eq!(page_label(37, 0), "1\u{2013}12 of 37");
-        assert_eq!(page_label(37, 1), "13\u{2013}24 of 37");
-        assert_eq!(page_label(37, 3), "37\u{2013}37 of 37");
-        assert_eq!(page_label(12, 0), "1\u{2013}12 of 12");
+        assert_eq!(page_label(37, 0), "1\u{2013}8 of 37");
+        assert_eq!(page_label(37, 1), "9\u{2013}16 of 37");
+        assert_eq!(page_label(37, 4), "33\u{2013}37 of 37");
+        assert_eq!(page_label(8, 0), "1\u{2013}8 of 8");
         assert_eq!(page_label(1, 0), "1\u{2013}1 of 1");
     }
 
     #[test]
     fn given_a_page_past_the_last_when_labelled_then_the_label_is_the_last_page() {
-        assert_eq!(page_label(37, 99), page_label(37, 3));
+        assert_eq!(page_label(37, 99), page_label(37, 4));
     }
 
     #[test]
@@ -212,7 +208,7 @@ mod tests {
 
     #[test]
     fn given_the_page_when_clamped_then_it_stays_within_the_pages() {
-        assert_eq!(clamp_page(37, 99), 3);
+        assert_eq!(clamp_page(37, 99), 4);
         assert_eq!(clamp_page(37, 2), 2);
         assert_eq!(clamp_page(0, 5), 0);
     }

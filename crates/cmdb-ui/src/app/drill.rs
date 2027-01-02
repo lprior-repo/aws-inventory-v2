@@ -280,7 +280,8 @@ impl App {
             | ViewMode::Investigation
             | ViewMode::Saved
             | ViewMode::Overview
-            | ViewMode::Tags => None,
+            | ViewMode::Tags
+            | ViewMode::Cost => None,
         };
         key.map(Target::Resource)
     }

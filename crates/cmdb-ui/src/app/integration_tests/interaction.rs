@@ -772,27 +772,15 @@ fn reset_control_reflects_active_filters_and_clears_them_together() -> TestResul
         let (mut cx, mut app) = app()?;
         let selected = selected_row(&mut app, &mut cx)?;
         load_matching_rows(&mut app, &mut cx, &selected)?;
-        assert!(app.ui.widget(&mut cx, ids!(all_mark)).visible());
-        assert_eq!(
-            app.ui.button(&mut cx, ids!(all_button)).text(),
-            "No filters applied"
-        );
+        assert!(!app.ui.widget(&mut cx, ids!(all_button)).visible());
         click(&mut app, &mut cx, ids!(detail_kind));
         click(&mut app, &mut cx, ids!(detail_region));
-        assert!(!app.ui.widget(&mut cx, ids!(all_mark)).visible());
-        assert_eq!(
-            app.ui.button(&mut cx, ids!(all_button)).text(),
-            "Clear filters"
-        );
+        assert!(app.ui.widget(&mut cx, ids!(all_button)).visible());
         assert!(app.ui.widget(&mut cx, ids!(ec2_mark)).visible());
         assert!(app.ui.widget(&mut cx, ids!(useast_mark)).visible());
         click(&mut app, &mut cx, ids!(all_button));
         assert_eq!(app.filter(&mut cx), Filter::default());
-        assert!(app.ui.widget(&mut cx, ids!(all_mark)).visible());
-        assert_eq!(
-            app.ui.button(&mut cx, ids!(all_button)).text(),
-            "No filters applied"
-        );
+        assert!(!app.ui.widget(&mut cx, ids!(all_button)).visible());
         for mark in [ids!(ec2_mark), ids!(useast_mark)] {
             assert!(!app.ui.widget(&mut cx, mark).visible());
         }
@@ -945,8 +933,8 @@ fn show_all_tags_expands_and_collapses_only_the_selected_row() -> TestResult {
         let (mut cx, mut app) = app()?;
         let first = selected_row(&mut app, &mut cx)?;
         let collapsed = app.ui.label(&mut cx, ids!(detail_tags)).text();
-        assert!(collapsed.contains("\"key7\" = \"value7\""), "{collapsed}");
-        assert!(!collapsed.contains("\"key8\""), "{collapsed}");
+        assert!(collapsed.contains("key7 = value7"), "{collapsed}");
+        assert!(!collapsed.contains("key8"), "{collapsed}");
         assert!(collapsed.contains("… 2 more tags"), "{collapsed}");
         assert_eq!(
             app.ui.button(&mut cx, ids!(detail_all_tags)).text(),
@@ -955,7 +943,7 @@ fn show_all_tags_expands_and_collapses_only_the_selected_row() -> TestResult {
 
         click(&mut app, &mut cx, ids!(detail_all_tags));
         let expanded = app.ui.label(&mut cx, ids!(detail_tags)).text();
-        assert!(expanded.contains("\"key9\" = \"value9\""), "{expanded}");
+        assert!(expanded.contains("key9 = value9"), "{expanded}");
         assert!(!expanded.contains("more tags"), "{expanded}");
         assert_eq!(
             app.ui.button(&mut cx, ids!(detail_all_tags)).text(),
@@ -997,7 +985,7 @@ fn show_all_tags_expands_and_collapses_only_the_selected_row() -> TestResult {
             app.ui
                 .label(&mut cx, ids!(detail_tags))
                 .text()
-                .contains("\"key9\" = \"value9\"")
+                .contains("key9 = value9")
         );
         assert_eq!(
             app.ui.button(&mut cx, ids!(detail_all_tags)).text(),
@@ -1013,15 +1001,9 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
     supervised(|| {
         let (mut cx, mut app) = app()?;
         assert!(!app.reduced_motion);
-        let toggle = app.ui.check_box(&cx, ids!(motion_toggle));
-
         app.scene_frame = cx.new_next_frame();
 
-        toggle.set_active(&mut cx, true, Animate::No);
-        let actions = cx.capture_actions(|inner_cx| {
-            inner_cx.widget_action(toggle.widget_uid(), CheckBoxAction::Change(true))
-        });
-        app.handle_event(&mut cx, &Event::Actions(actions));
+        app.run_palette_action(&mut cx, crate::palette::PaletteAction::ToggleReduceMotion);
 
         assert!(app.reduced_motion);
         assert!(
@@ -1040,11 +1022,7 @@ fn reduced_motion_toggle_reaches_every_animated_surface() -> TestResult {
         assert!(app.palette_fade_snaps);
         assert_eq!(app.scene_frame, NextFrame::default());
 
-        toggle.set_active(&mut cx, false, Animate::No);
-        let next_actions = cx.capture_actions(|inner_cx| {
-            inner_cx.widget_action(toggle.widget_uid(), CheckBoxAction::Change(false))
-        });
-        app.handle_event(&mut cx, &Event::Actions(next_actions));
+        app.run_palette_action(&mut cx, crate::palette::PaletteAction::ToggleReduceMotion);
         assert!(!app.reduced_motion);
         assert!(
             !app.ui

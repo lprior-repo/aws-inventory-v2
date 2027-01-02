@@ -16,7 +16,7 @@
 use super::real::fixtures::TestResult;
 use std::{
     fs::OpenOptions,
-    io::Write,
+    io::{Read, Seek, SeekFrom, Write},
     path::Path,
     process::{Child, Command, ExitStatus},
     time::{Duration, Instant},
@@ -64,6 +64,60 @@ fn await_child(child: &mut ChildOwner) -> TestResult<ExitStatus> {
     Err("App case exceeded its 45-second process deadline; child terminated and reaped".into())
 }
 
+fn stdout_tail(mut file: std::fs::File) -> std::io::Result<String> {
+    const LIMIT: u64 = 4096;
+    let start = file.metadata()?.len().saturating_sub(LIMIT);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.take(LIMIT).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+pub(crate) fn postgres_supervised(job: impl FnOnce() -> TestResult) -> TestResult {
+    with_postgres(|| supervised(job))
+}
+
+pub(crate) fn postgres_supervised_async<F: Future<Output = TestResult>>(
+    job: impl FnOnce() -> F,
+) -> TestResult {
+    with_postgres(|| supervised_async(job))
+}
+
+fn with_postgres(job: impl FnOnce() -> TestResult) -> TestResult {
+    #[cfg(unix)]
+    if std::env::var_os("INVENTORY_POSTGRES_URL").is_none() {
+        return postgres_child();
+    }
+    job()
+}
+
+#[cfg(unix)]
+fn postgres_child() -> TestResult {
+    const OWNED: &str = "CMDB_UI_OWNED_FIXTURE";
+    if std::env::var_os(OWNED).is_some() {
+        return Err("owned PostgreSQL fixture did not provide a database URL".into());
+    }
+    let current = std::thread::current();
+    let name = current.name().ok_or("missing database test name")?;
+    let stdout = tempfile::tempfile()?;
+    let mut child = tokio::process::Command::new(std::env::current_exe()?);
+    child
+        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        .env(OWNED, "1")
+        .stdout(stdout.try_clone()?);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let code = runtime.block_on(inventory_harness::postgres::run_fixture_command(child))?;
+    let summary = stdout_tail(stdout)?;
+    if code != std::process::ExitCode::SUCCESS
+        || !summary.contains("test result: ok. 1 passed; 0 failed;")
+    {
+        return Err(format!("database test {name} exited with {code:?}: {summary:?}").into());
+    }
+    Ok(())
+}
+
 pub(crate) fn supervised(job: impl FnOnce() -> TestResult) -> TestResult {
     let current = std::thread::current();
     let name = current
@@ -74,6 +128,7 @@ pub(crate) fn supervised(job: impl FnOnce() -> TestResult) -> TestResult {
     }
     let directory = tempfile::tempdir()?;
     let ledger = directory.path().join("owned-graphs");
+    let stdout = tempfile::tempfile()?;
     let mut child = ChildOwner(
         Command::new(std::env::current_exe()?)
             .args([
@@ -85,18 +140,28 @@ pub(crate) fn supervised(job: impl FnOnce() -> TestResult) -> TestResult {
             ])
             .env(CHILD_CASE, name)
             .env(GRAPH_LEDGER, &ledger)
+            .stdout(stdout.try_clone()?)
             .spawn()?,
     );
-    let result = await_child(&mut child);
+    let result = await_child(&mut child).and_then(|status| -> TestResult {
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("isolated UI test {name} exited with {status}").into())
+        }
+    });
     drop(child);
     let cleanup = cleanup_ledger(&ledger);
-    match (result, cleanup) {
-        (Ok(status), Ok(())) if status.success() => Ok(()),
-        (Ok(status), Ok(())) => Err(format!("isolated UI test {name} exited with {status}").into()),
-        (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
+    let error = match (result, cleanup) {
+        (Ok(()), Ok(())) => return Ok(()),
+        (Err(error), Ok(())) | (Ok(()), Err(error)) => error,
         (Err(error), Err(failed_cleanup)) => {
-            Err(format!("{error}; owned graph cleanup also failed: {failed_cleanup}").into())
+            format!("{error}; owned graph cleanup also failed: {failed_cleanup}").into()
         }
+    };
+    match stdout_tail(stdout) {
+        Ok(tail) if !tail.is_empty() => Err(format!("{error}; child stdout tail: {tail:?}").into()),
+        _ => Err(error),
     }
 }
 

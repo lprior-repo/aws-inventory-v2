@@ -73,7 +73,6 @@ pub(crate) struct OverviewModel {
     pub kinds_folded: bool,
     pub untagged: usize,
     pub unknown_tags: usize,
-    pub tagged_fraction: f32,
     pub first_seen: [usize; FIRST_SEEN_BUCKETS],
     pub changed: [usize; CHANGED_BUCKETS],
 }
@@ -142,10 +141,6 @@ pub(crate) fn overview_model(rows: &[Row], now_ms: i64) -> OverviewModel {
         kinds_folded,
         untagged,
         unknown_tags,
-        tagged_fraction: share(
-            total.saturating_sub(untagged).saturating_sub(unknown_tags),
-            total,
-        ),
         first_seen,
         changed,
     }
@@ -220,28 +215,6 @@ pub(crate) fn can_drill(value: &str, folded: bool) -> bool {
     !folded && !value.is_empty()
 }
 
-pub(crate) fn coverage_label(tagged: usize, total: usize) -> String {
-    if total == 0 {
-        return NO_FIGURE.to_owned();
-    }
-    if tagged >= total {
-        return "100%".to_owned();
-    }
-    if tagged == 0 {
-        return "0%".to_owned();
-    }
-    let converted_tagged = u128::from(u64::try_from(tagged).unwrap_or(u64::MAX));
-    let converted_total = u128::from(u64::try_from(total).unwrap_or(u64::MAX));
-    let tenths = converted_tagged
-        .checked_mul(1000)
-        .and_then(|scaled| scaled.checked_div(converted_total))
-        .unwrap_or(0);
-    if tenths == 0 {
-        return "<0.1%".to_owned();
-    }
-    format!("{}.{}%", tenths / 10, tenths % 10)
-}
-
 fn first_seen_bucket(now_ms: i64, first_ms: i64) -> usize {
     let age = now_ms.saturating_sub(first_ms);
     FIRST_SEEN_LIMIT_DAYS
@@ -314,11 +287,10 @@ mod tests {
     }
 
     #[test]
-    fn given_no_rows_then_the_model_is_all_zero_and_fraction_is_zero() {
+    fn given_no_rows_then_the_model_is_all_zero() {
         let model = overview_model(&[], NOW);
         assert_eq!(model, OverviewModel::default());
         assert_eq!(model.total, 0);
-        assert_eq!(model.tagged_fraction, 0.0);
         assert!(model.kinds.is_empty() && model.accounts.is_empty() && model.regions.is_empty());
     }
 
@@ -397,7 +369,6 @@ mod tests {
         let model = overview_model(&[confirmed_empty, failed_read], NOW);
         assert_eq!(model.untagged, 1);
         assert_eq!(model.unknown_tags, 1);
-        assert_eq!(model.tagged_fraction, 0.0);
     }
 
     #[test]
@@ -429,11 +400,10 @@ mod tests {
         let model = overview_model(&rows, NOW);
         assert_eq!(model.untagged, 1);
         assert_eq!(model.unknown_tags, 1);
-        assert!((model.tagged_fraction - 1.0 / 3.0).abs() < 1e-6);
     }
 
     #[test]
-    fn given_rows_with_and_without_tags_then_untagged_and_fraction_agree() {
+    fn given_rows_with_and_without_tags_then_untagged_counts_only_confirmed_rows() {
         let rows = [
             row("prod", "us-east-1", "AWS::S3::Bucket", true),
             row("prod", "us-east-1", "AWS::S3::Bucket", true),
@@ -452,11 +422,6 @@ mod tests {
         let model = overview_model(&rows, NOW);
         assert_eq!(model.untagged, 1);
         assert_eq!(model.unknown_tags, 0);
-        assert!(
-            (model.tagged_fraction - 0.75).abs() < 1e-6,
-            "{}",
-            model.tagged_fraction
-        );
     }
 
     #[test]
@@ -521,41 +486,6 @@ mod tests {
             len
         ));
         assert!(!is_folded_entry(next_model.kinds_folded, 0, len));
-    }
-
-    #[test]
-    fn given_no_rows_then_the_coverage_label_is_a_dash() {
-        assert_eq!(coverage_label(0, 0), "—");
-    }
-
-    #[test]
-    fn given_every_row_tagged_then_the_coverage_label_reads_100_percent() {
-        assert_eq!(coverage_label(1_206, 1_206), "100%");
-    }
-
-    #[test]
-    fn given_no_row_tagged_then_the_coverage_label_reads_0_percent() {
-        assert_eq!(coverage_label(0, 1_206), "0%");
-    }
-
-    #[test]
-    fn given_1201_of_1206_tagged_then_the_coverage_label_truncates_to_99_5_percent() {
-        assert_eq!(coverage_label(1_201, 1_206), "99.5%");
-    }
-
-    #[test]
-    fn given_1_of_100000_tagged_then_the_coverage_label_is_below_a_tenth() {
-        assert_eq!(coverage_label(1, 100_000), "<0.1%");
-    }
-
-    #[test]
-    fn given_99999_of_100000_tagged_then_the_coverage_label_is_99_9_percent_not_100() {
-        assert_eq!(coverage_label(99_999, 100_000), "99.9%");
-    }
-
-    #[test]
-    fn coverage_label_preserves_ratio_at_maximum_count() {
-        assert_eq!(coverage_label(usize::MAX - 1, usize::MAX), "99.9%");
     }
 
     #[cfg(target_pointer_width = "64")]

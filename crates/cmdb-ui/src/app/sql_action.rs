@@ -46,6 +46,12 @@ impl SqlAction {
         ui.view(cx, ids!(table_pane)).set_visible(cx, !self.open);
         ui.button(cx, ids!(sql_toggle))
             .set_text(cx, if self.open { "Close SQL" } else { "SQL" });
+        self.sync_toggle(cx, ui);
+    }
+
+    pub(super) fn sync_toggle(&self, cx: &mut Cx, ui: &WidgetRef) {
+        ui.button(cx, ids!(sql_toggle))
+            .set_visible(cx, self.open || !crate::data::deployed_only());
     }
 
     pub(super) fn start(&mut self, database: Option<&str>, sql: &str) {

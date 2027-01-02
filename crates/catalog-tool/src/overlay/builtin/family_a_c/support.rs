@@ -176,7 +176,7 @@ pub(super) struct ExpandedTagged<'a> {
     tag_member: &'a str,
 }
 
-pub(super) fn expanded_tagged<'a>(
+pub(super) const fn expanded_tagged<'a>(
     binding: &'a BindingSpec,
     tag_member: &'a str,
 ) -> ExpandedTagged<'a> {
@@ -191,7 +191,7 @@ pub(super) fn arn_expanded_tagged(
     member: &str,
     tokens: &Option<(&str, &str)>,
     query: &[&str],
-    options: ExpandedTagged<'_>,
+    options: &ExpandedTagged<'_>,
 ) -> Result<OperationOverlay, NameError> {
     let mut plan = arn_expanded(items, member, tokens, query, *options.binding)?;
     plan.tags = Some(path(options.tag_member)?);
@@ -203,7 +203,7 @@ pub(super) struct KeyQueryOptions<'a> {
     binding: &'a Option<BindingSpec>,
 }
 
-pub(super) fn key_query_options<'a>(
+pub(super) const fn key_query_options<'a>(
     tag_member: Option<&'a str>,
     binding: &'a Option<BindingSpec>,
 ) -> KeyQueryOptions<'a> {
@@ -218,7 +218,7 @@ pub(super) fn key_query_cursor(
     keys: &[&str],
     paginator: Paginator,
     query: &[&str],
-    options: KeyQueryOptions<'_>,
+    options: &KeyQueryOptions<'_>,
 ) -> Result<OperationOverlay, NameError> {
     let mut plan = read(items, lowering::keys(keys)?, Scope::Region, paginator)?;
     plan.queryable = lowering::members(path, query)?;

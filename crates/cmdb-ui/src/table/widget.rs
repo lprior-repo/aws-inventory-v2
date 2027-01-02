@@ -9,12 +9,6 @@ pub(super) fn item_count(visible_len: usize) -> usize {
     visible_len.max(1)
 }
 
-const KIND_HUG_MAX_CHARS: usize = 18;
-
-pub(super) fn kind_pill_hugs(friendly: &str) -> bool {
-    friendly.chars().count() <= KIND_HUG_MAX_CHARS
-}
-
 const EMPTY_BLOCK_HEIGHT: f64 = 118.0;
 const LOADING_BLOCK_HEIGHT: f64 = 20.0;
 
@@ -113,16 +107,6 @@ mod tests {
     fn empty_title_distinguishes_inventory_failure_from_no_matches() {
         assert_eq!(empty_title(true), "Inventory unavailable");
         assert_eq!(empty_title(false), "No matching items");
-    }
-
-    #[test]
-    fn given_a_short_kind_then_the_pill_hugs_it() {
-        assert!(kind_pill_hugs("EC2 · Instance"));
-    }
-
-    #[test]
-    fn given_an_over_wide_kind_then_the_pill_is_capped_and_ellipsized() {
-        assert!(!kind_pill_hugs("EC2 · Network interface"));
     }
 
     #[test]

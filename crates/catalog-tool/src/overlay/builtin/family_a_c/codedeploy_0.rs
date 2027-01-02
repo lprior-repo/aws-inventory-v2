@@ -1,7 +1,7 @@
 service_policy! { "codedeploy";
     calls plans [
-        ("GetApplication", key_query_cursor("application", &["applicationName"], Paginator::None, &["applicationName"], key_query_options(None, &Some(("applicationName", "ListApplications", "$"))))?),
-        ("GetDeploymentConfig", key_query_cursor("deploymentConfigInfo", &["deploymentConfigName"], Paginator::None, &["deploymentConfigName"], key_query_options(None, &Some(("deploymentConfigName", "ListDeploymentConfigs", "$"))))?),
+        ("GetApplication", key_query_cursor("application", &["applicationName"], Paginator::None, &["applicationName"], &key_query_options(None, &Some(("applicationName", "ListApplications", "$"))))?),
+        ("GetDeploymentConfig", key_query_cursor("deploymentConfigInfo", &["deploymentConfigName"], Paginator::None, &["deploymentConfigName"], &key_query_options(None, &Some(("deploymentConfigName", "ListDeploymentConfigs", "$"))))?),
         ("ListApplications", list_string_items("applications")?),
         ("ListDeploymentConfigs", list_string_items("deploymentConfigsList")?),
         ("ListDeploymentGroups", project!(

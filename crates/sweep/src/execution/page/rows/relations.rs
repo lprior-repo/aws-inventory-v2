@@ -26,13 +26,14 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         plan: &CallablePlan<'_>,
         output: &mut Vec<UnresolvedReference>,
         limit: usize,
-        supported: &mut Vec<&'a RelationshipPlan>,
-    ) -> Result<(), SweepError> {
+    ) -> Result<Vec<&'a RelationshipPlan>, SweepError> {
+        let mut supported = Vec::new();
         self.walk_plan(catalog, plan, output, limit, |relation| {
             supported.try_reserve(1)?;
             supported.push(relation);
             Ok(())
-        })
+        })?;
+        Ok(supported)
     }
 
     pub(super) fn append_supported_plan(

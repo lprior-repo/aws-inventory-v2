@@ -820,7 +820,7 @@ fn record_commit_timing(
             asked_to_keep = keep, repeated_token = committed.repeated_token);
     }
     context.bootstrap.metrics.committed_scope(
-        crate::lookup::Key(
+        &crate::lookup::Key(
             lease.scope().service().as_str(),
             lease.scope().operation().as_str(),
             lease.scope().region().as_str(),

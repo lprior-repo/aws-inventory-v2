@@ -576,7 +576,7 @@ impl App {
         }
     }
 
-    fn explore_seed_row(&mut self, cx: &mut Cx, row: Row) {
+    pub(super) fn explore_seed_row(&mut self, cx: &mut Cx, row: Row) {
         self.clear_explorer_cache();
         self.explore_failed = None;
         self.enqueue_explorer_seed(cx, row);
@@ -1150,7 +1150,7 @@ impl App {
                 Some(entry) => {
                     let name = self.explore.name(entry);
                     let label = cmdb_ui::naming::short_name(name, entry);
-                    button.set_text(cx, &canvas::crumb_text(label, max));
+                    button.set_text(cx, &canvas::crumb_text(&label, max));
                     button.set_visible(cx, true);
                 }
                 None => button.set_visible(cx, false),
@@ -1308,7 +1308,7 @@ impl App {
             &format!(
                 "{} LEGEND · {} · {}",
                 fold(self.explore_legend_closed),
-                cmdb_ui::naming::items(kinds.len(), "kind", "kinds"),
+                cmdb_ui::naming::items(kinds.len(), "type", "types"),
                 cmdb_ui::naming::items(relations.len(), "relation", "relations")
             ),
         );

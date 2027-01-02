@@ -191,7 +191,7 @@ makepad_widgets::script_mod! {
                     draw_bg.color: mod.tokens.surface_raised
                     draw_bg.border_color: mod.tokens.border
                     draw_bg.border_radius: 12
-                    Label{width: Fit height: Fit text: "KIND" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
+                    Label{width: Fit height: Fit text: "TYPE" draw_text.color: mod.tokens.text_subtle draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     chip_kind_value := Label{width: Fit height: Fit max_lines: 1 text: "" draw_text.color: mod.tokens.text_bright draw_text.text_style: theme.font_body_s}
                 }
                 RoundedView{

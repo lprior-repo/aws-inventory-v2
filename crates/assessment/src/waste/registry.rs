@@ -1,10 +1,12 @@
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::ResourceKey, record::Record};
 use std::num::NonZeroU64;
 
+mod assess;
 mod ebs;
 mod policies;
 mod snapshots;
 
+pub use assess::{Assessment, SCOPE_OPERATIONS, ScopeEvidence, assess, context, reads_kind};
 pub use policies::CHECKS;
 
 mod kinds {

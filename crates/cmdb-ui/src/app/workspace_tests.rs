@@ -1,8 +1,5 @@
 use super::super::*;
-use super::{
-    INSPECTOR_MIN_WIDTH, RAIL_MIN_WIDTH, TopControl, active_top_control, is_active,
-    key_hint_visible,
-};
+use super::{INSPECTOR_MIN_WIDTH, RAIL_MIN_WIDTH, TopControl, active_top_control, is_active};
 use crate::data::{Counts, Estate, Row};
 use crate::topology_path::Endpoint;
 use crate::worker::tests::support::QueuedWorker;
@@ -634,7 +631,7 @@ fn estate_chip_wrappers_follow_visible_services_on_every_page() -> TestResult {
     for (_, _, row_id) in super::ESTATE_CHIPS {
         assert!(!app.ui.widget(&mut cx, row_id).visible());
     }
-    let nodes: Vec<_> = (0..13)
+    let nodes: Vec<_> = (0..9)
         .map(|index| {
             let mut entry = row(&format!("resource-{index}"));
             entry.kind = format!("AWS::Service{index:02}::Thing");
@@ -679,14 +676,17 @@ fn given_a_service_chip_when_clicked_then_the_map_scopes_to_it_and_clicking_it_a
     };
     load_estate(&mut app, &mut cx, estate, None);
     click(&mut app, &mut cx, ids!(estate_tab));
-    assert_eq!(label(&app, &mut cx, ids!(estate_scope)), "All services");
+    let scope = |app: &App, cx: &mut Cx| {
+        app.ui
+            .widget(cx, ids!(estate_canvas))
+            .borrow::<crate::dag::estate::EstateMap>()
+            .and_then(|map| map.scope().map(str::to_owned))
+    };
+    assert_eq!(scope(&app, &mut cx), None);
     click(&mut app, &mut cx, ids!(estate_service_0));
-    assert_eq!(
-        label(&app, &mut cx, ids!(estate_scope)),
-        "All services › Example"
-    );
+    assert_eq!(scope(&app, &mut cx).as_deref(), Some("Example"));
     click(&mut app, &mut cx, ids!(estate_service_0));
-    assert_eq!(label(&app, &mut cx, ids!(estate_scope)), "All services");
+    assert_eq!(scope(&app, &mut cx), None);
     Ok(())
 }
 
@@ -776,11 +776,12 @@ fn given_no_loaded_rows_when_they_are_exported_then_the_panel_says_so() -> TestR
 
 #[test]
 fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_active() {
-    const CONTROLS: [TopControl; 6] = [
+    const CONTROLS: [TopControl; 7] = [
         TopControl::Inventory,
         TopControl::Estate,
         TopControl::Overview,
         TopControl::Tags,
+        TopControl::Cost,
         TopControl::Ontology,
         TopControl::CollectionStatus,
     ];
@@ -792,6 +793,7 @@ fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_act
         (ViewMode::Estate, TopControl::Estate),
         (ViewMode::Overview, TopControl::Overview),
         (ViewMode::Tags, TopControl::Tags),
+        (ViewMode::Cost, TopControl::Cost),
         (ViewMode::Ontology, TopControl::Ontology),
         (ViewMode::Fleet, TopControl::CollectionStatus),
     ];
@@ -802,21 +804,6 @@ fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_act
             .filter(|candidate| is_active(*candidate, mode))
             .count();
         assert_eq!(active, 1, "{mode:?} activates one control");
-    }
-}
-
-#[test]
-fn given_each_view_mode_when_the_key_hint_is_placed_then_only_the_table_shows_it() {
-    for mode in [
-        ViewMode::Table,
-        ViewMode::Graph,
-        ViewMode::Estate,
-        ViewMode::Tags,
-        ViewMode::Fleet,
-        ViewMode::Investigation,
-        ViewMode::Saved,
-    ] {
-        assert_eq!(key_hint_visible(mode), mode == ViewMode::Table, "{mode:?}");
     }
 }
 

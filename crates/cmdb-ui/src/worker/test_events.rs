@@ -77,7 +77,8 @@ impl WaitState {
                 event @ WorkerEvent::PortableRejected { .. }
                 | event @ WorkerEvent::ExploreAnswer { .. }
                 | event @ WorkerEvent::HarnessGraph { .. }
-                | event @ WorkerEvent::Ontology { .. } => {
+                | event @ WorkerEvent::Ontology { .. }
+                | event @ WorkerEvent::Waste { .. } => {
                     return Err(format!("unexpected real worker event: {event:?}"));
                 }
                 WorkerEvent::GraphStatus { .. }
@@ -104,7 +105,8 @@ impl WaitState {
                 | WorkerEvent::ExploreAnswer { .. }
                 | WorkerEvent::HarnessGraph { .. }
                 | WorkerEvent::Estate { .. }
-                | WorkerEvent::Ontology { .. } => {}
+                | WorkerEvent::Ontology { .. }
+                | WorkerEvent::Waste { .. } => {}
             }
             self.pending.push(output.event);
         }
@@ -161,7 +163,8 @@ impl WaitState {
                 | WorkerEvent::ExploreAnswer { .. }
                 | WorkerEvent::HarnessGraph { .. }
                 | WorkerEvent::Estate { .. }
-                | WorkerEvent::Ontology { .. } => {}
+                | WorkerEvent::Ontology { .. }
+                | WorkerEvent::Waste { .. } => {}
             }
         }
         events

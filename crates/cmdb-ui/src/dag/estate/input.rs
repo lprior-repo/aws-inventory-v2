@@ -14,6 +14,8 @@ use crate::dag::view::{ViewTransform, f32_of};
 pub(super) const CLICK_SLOP: f64 = 4.0;
 const VELOCITY_BLEND: f64 = 0.6;
 const HIT_SLOP: f64 = 4.0;
+const KEY_PAN: f64 = 80.0;
+const KEY_ZOOM: f32 = 1.25;
 
 pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
     let area = map.draw_bg.area();
@@ -44,10 +46,9 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
             map.set_hover(cx, None);
         }
         Hit::FingerScroll(fs) => scroll(map, cx, event, fs.scroll, fs.abs),
-        Hit::KeyDown(ke) if ke.key_code == KeyCode::Escape => select(map, cx, None),
+        Hit::KeyDown(ke) => key_down(map, cx, ke.key_code),
         Hit::KeyFocus(_)
         | Hit::KeyFocusLost(_)
-        | Hit::KeyDown(_)
         | Hit::KeyUp(_)
         | Hit::Trigger(_)
         | Hit::TextInput(_)
@@ -61,6 +62,31 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
         | Hit::SelectionHandleDrag(_)
         | Hit::Nothing => {}
     }
+}
+
+fn key_down(map: &mut EstateMap, cx: &mut Cx, key: KeyCode) {
+    let pan = match key {
+        KeyCode::Escape => return select(map, cx, None),
+        KeyCode::Equals | KeyCode::NumpadAdd => return key_zoom(map, cx, KEY_ZOOM),
+        KeyCode::Minus | KeyCode::NumpadSubtract => return key_zoom(map, cx, KEY_ZOOM.recip()),
+        KeyCode::Key0 | KeyCode::Numpad0 | KeyCode::Home => return map.fit(cx),
+        KeyCode::ArrowLeft => dvec2(KEY_PAN, 0.0),
+        KeyCode::ArrowRight => dvec2(-KEY_PAN, 0.0),
+        KeyCode::ArrowUp => dvec2(0.0, KEY_PAN),
+        KeyCode::ArrowDown => dvec2(0.0, -KEY_PAN),
+        _ => return,
+    };
+    map.camera.stop();
+    map.view = map.bounded(&map.view.panned(pan));
+    map.at_home = false;
+    map.hover_at_pointer();
+    map.redraw(cx);
+}
+
+fn key_zoom(map: &mut EstateMap, cx: &mut Cx, factor: f32) {
+    let Rect { pos, size } = map.map_rect;
+    let centre = dvec2(size.x.mul_add(0.5, pos.x), size.y.mul_add(0.5, pos.y));
+    zoom(map, cx, factor, centre);
 }
 
 fn moved(map: &mut EstateMap, cx: &mut Cx, abs: DVec2, time: f64) {
@@ -176,15 +202,19 @@ fn scroll(
         return;
     };
     map.pointer = Some(*abs);
+    zoom(map, cx, factor, *abs);
+}
+
+fn zoom(map: &mut EstateMap, cx: &mut Cx, factor: f32, anchor: DVec2) {
     map.tip_changed(cx);
     map.at_home = false;
     let floor = map.min_scale();
     if map.reduced_motion {
-        map.view = map.bounded(&map.view.zoomed_within(factor, *abs, map.map_rect, floor));
+        map.view = map.bounded(&map.view.zoomed_within(factor, anchor, map.map_rect, floor));
         map.hover_at_pointer();
         map.redraw(cx);
     } else {
-        map.camera.zoom_within(map.view, factor, *abs, floor);
+        map.camera.zoom_within(map.view, factor, anchor, floor);
         map.kick(cx);
     }
 }

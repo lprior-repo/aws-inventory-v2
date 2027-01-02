@@ -6,6 +6,7 @@ mod graph_tasks;
 mod lifecycle;
 mod ontology;
 mod supplement;
+mod waste;
 pub(crate) use cmdb_ui::portable::{projection, reader as portable};
 mod protocol;
 mod queries;
@@ -291,6 +292,10 @@ pub enum WorkerEvent {
         samples: Vec<crate::ontology::model::RelationSample>,
         error: Option<String>,
     },
+
+    Waste {
+        report: Result<crate::cost::model::CostReport, String>,
+    },
 }
 
 pub struct DataWorker {
@@ -452,6 +457,13 @@ impl DataWorker {
         Ok(())
     }
 
+    pub fn waste(&self) -> Result<(), WorkerError> {
+        let permit = self.commands.try_reserve().map_err(command_error)?;
+        let revision = self.revisions.waste()?;
+        permit.send(Command::Waste { revision });
+        Ok(())
+    }
+
     pub fn is_closed(&self) -> bool {
         self.commands.is_closed()
     }
@@ -514,7 +526,8 @@ fn is_terminal_error(event: &WorkerEvent) -> bool {
         | WorkerEvent::ExploreAnswer { .. }
         | WorkerEvent::HarnessGraph { .. }
         | WorkerEvent::Estate { .. }
-        | WorkerEvent::Ontology { .. } => false,
+        | WorkerEvent::Ontology { .. }
+        | WorkerEvent::Waste { .. } => false,
     }
 }
 

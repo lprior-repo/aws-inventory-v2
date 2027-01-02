@@ -10,6 +10,7 @@ pub(crate) enum PaletteAction {
     GoEstate,
     GoOverview,
     GoTags,
+    GoCost,
     GoOntology,
     GoCollectionStatus,
     GoSavedViews,
@@ -18,14 +19,16 @@ pub(crate) enum PaletteAction {
     ClearFilters,
     ExportCsv,
     FitMap,
+    OpenSql,
 }
 
 impl PaletteAction {
-    pub(crate) const ALL: [PaletteAction; 12] = [
+    pub(crate) const ALL: [PaletteAction; 14] = [
         PaletteAction::GoInventory,
         PaletteAction::GoEstate,
         PaletteAction::GoOverview,
         PaletteAction::GoTags,
+        PaletteAction::GoCost,
         PaletteAction::GoOntology,
         PaletteAction::GoCollectionStatus,
         PaletteAction::GoSavedViews,
@@ -33,6 +36,7 @@ impl PaletteAction {
         PaletteAction::ToggleReduceMotion,
         PaletteAction::ClearFilters,
         PaletteAction::ExportCsv,
+        PaletteAction::OpenSql,
         PaletteAction::FitMap,
     ];
 
@@ -42,6 +46,7 @@ impl PaletteAction {
             | PaletteAction::GoEstate
             | PaletteAction::GoOverview
             | PaletteAction::GoTags
+            | PaletteAction::GoCost
             | PaletteAction::GoOntology
             | PaletteAction::GoCollectionStatus
             | PaletteAction::GoSavedViews => "View",
@@ -49,7 +54,8 @@ impl PaletteAction {
             | PaletteAction::ToggleReduceMotion
             | PaletteAction::ClearFilters
             | PaletteAction::ExportCsv
-            | PaletteAction::FitMap => "Action",
+            | PaletteAction::FitMap
+            | PaletteAction::OpenSql => "Action",
         }
     }
 
@@ -59,6 +65,7 @@ impl PaletteAction {
             PaletteAction::GoEstate => "Go to Resource map",
             PaletteAction::GoOverview => "Go to Overview",
             PaletteAction::GoTags => "Go to Tags",
+            PaletteAction::GoCost => "Go to Cost",
             PaletteAction::GoOntology => "Go to Resource types",
             PaletteAction::GoCollectionStatus => "Go to Collection status",
             PaletteAction::GoSavedViews => "Go to Saved views",
@@ -67,6 +74,7 @@ impl PaletteAction {
             PaletteAction::ClearFilters => "Clear filters",
             PaletteAction::ExportCsv => "Export CSV",
             PaletteAction::FitMap => "Fit map",
+            PaletteAction::OpenSql => "Run SQL query",
         }
     }
 }
@@ -97,7 +105,7 @@ impl PaletteItem {
             PaletteItem::Filter { facet, .. } => match facet {
                 crate::data::Facet::Region => "Region",
                 crate::data::Facet::Account => "Account",
-                crate::data::Facet::Kind => "Kind",
+                crate::data::Facet::Kind => "Type",
             },
             PaletteItem::Resource { .. } => "Resource",
         }

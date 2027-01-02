@@ -7,9 +7,8 @@ use crate::palette::{
     retake_palette_focus,
 };
 use makepad_widgets::{
-    Actions, Animate, Area, ButtonRef, ButtonWidgetRefExt, CheckBoxWidgetRefExt, Cx, KeyCode,
-    LabelWidgetRefExt, LiveId, ModalWidgetRefExt, ScriptApply, ScriptMod, TextInputWidgetRefExt,
-    ids, script_apply_eval,
+    Actions, Area, ButtonRef, ButtonWidgetRefExt, Cx, KeyCode, LabelWidgetRefExt, LiveId,
+    ModalWidgetRefExt, ScriptApply, ScriptMod, TextInputWidgetRefExt, ids, script_apply_eval,
 };
 
 const PALETTE_FOCUS_ATTEMPTS: u8 = 8;
@@ -333,22 +332,19 @@ impl App {
         }
     }
 
-    fn run_palette_action(&mut self, cx: &mut Cx, action: PaletteAction) {
+    pub(super) fn run_palette_action(&mut self, cx: &mut Cx, action: PaletteAction) {
         match action {
             PaletteAction::GoInventory => self.set_view_mode(cx, ViewMode::Table),
             PaletteAction::GoEstate => self.set_view_mode(cx, ViewMode::Estate),
             PaletteAction::GoOverview => self.set_view_mode(cx, ViewMode::Overview),
             PaletteAction::GoTags => self.set_view_mode(cx, ViewMode::Tags),
+            PaletteAction::GoCost => self.set_view_mode(cx, ViewMode::Cost),
             PaletteAction::GoOntology => self.set_view_mode(cx, ViewMode::Ontology),
             PaletteAction::GoCollectionStatus => self.set_view_mode(cx, ViewMode::Fleet),
             PaletteAction::GoSavedViews => self.set_view_mode(cx, ViewMode::Saved),
             PaletteAction::Refresh => self.refresh_current_view(cx),
             PaletteAction::ToggleReduceMotion => {
-                let reduced = !self.reduced_motion;
-                self.apply_reduced_motion(cx, reduced);
-                self.ui
-                    .check_box(cx, ids!(motion_toggle))
-                    .set_active(cx, reduced, Animate::No);
+                self.apply_reduced_motion(cx, !self.reduced_motion);
             }
             PaletteAction::ClearFilters => self.reset_filters(cx),
             PaletteAction::ExportCsv => {
@@ -356,6 +352,12 @@ impl App {
                 self.export_table_csv(cx);
             }
             PaletteAction::FitMap => self.fit_active_map(cx),
+            PaletteAction::OpenSql => {
+                self.set_view_mode(cx, ViewMode::Table);
+                if !self.sql_action.is_open() {
+                    self.sql_action.toggle(cx, &self.ui);
+                }
+            }
         }
     }
 
@@ -365,6 +367,7 @@ impl App {
             | ViewMode::Table
             | ViewMode::Overview
             | ViewMode::Tags
+            | ViewMode::Cost
             | ViewMode::Fleet
             | ViewMode::Investigation
             | ViewMode::Saved => {
@@ -401,6 +404,14 @@ impl App {
         let Some(present_row) = row else {
             return;
         };
+        if self.view_mode == ViewMode::Graph && self.explore_active() {
+            self.explore_seed_row(cx, present_row);
+            return;
+        }
+        if self.view_mode == ViewMode::Estate && self.show_on_map(cx, key) {
+            self.request_selection(cx, present_row);
+            return;
+        }
         self.set_view_mode(cx, ViewMode::Table);
         let key_copy = present_row.key.clone();
         if self.display_position(cx, &key_copy).is_none() {
@@ -413,6 +424,13 @@ impl App {
             table.record_selected_visible_index(position);
             table.scroll_selection_into_view(cx, position, self.reduced_motion);
         }
+    }
+
+    fn show_on_map(&self, cx: &mut Cx, key: &str) -> bool {
+        self.ui
+            .widget(cx, ids!(estate_canvas))
+            .borrow_mut::<EstateMap>()
+            .is_some_and(|mut map| map.show_key(cx, key))
     }
 
     fn display_position(&self, cx: &mut Cx, key: &str) -> Option<usize> {

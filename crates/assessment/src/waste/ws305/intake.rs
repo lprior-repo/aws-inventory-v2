@@ -91,20 +91,20 @@ pub struct BucketEvidenceRecord<'a> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct BucketEvidenceInput<'a> {
+pub struct BucketEvidenceInput<'resource, 'record> {
     pub source: BucketEvidenceSource,
-    pub resource: &'a ResourceKey,
+    pub resource: &'resource ResourceKey,
     pub period: u64,
     pub observed_at_ms: u64,
     pub evidence: BucketEvidence,
     pub measurement: TransitionMeasurement,
     pub expected_scopes: u32,
     pub observed_scopes: u32,
-    pub source_record_id: &'a [u8],
+    pub source_record_id: &'record [u8],
 }
 
 impl<'a> BucketEvidenceRecord<'a> {
-    pub fn new(input: &BucketEvidenceInput<'a>) -> Result<Self, BucketIntakeError> {
+    pub fn new(input: &BucketEvidenceInput<'a, '_>) -> Result<Self, BucketIntakeError> {
         let BucketEvidenceInput {
             source,
             resource,

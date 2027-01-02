@@ -240,7 +240,7 @@ fn compact_resource_name(row: &Row) -> String {
         return if label.chars().count() <= 40 {
             label
         } else {
-            name.to_owned()
+            name.into_owned()
         };
     }
     let prefix: String = name.chars().take(15).collect();
@@ -516,7 +516,7 @@ impl App {
                 .count();
             return format!(
                 "{} · {} · {}",
-                cmdb_ui::naming::items(model.kinds.len().saturating_sub(tags), "kind", "kinds"),
+                cmdb_ui::naming::items(model.kinds.len().saturating_sub(tags), "type", "types"),
                 cmdb_ui::naming::items(tags, "tag", "tags"),
                 cmdb_ui::naming::items(model.edges_scanned, "membership", "memberships")
             );
@@ -529,7 +529,7 @@ impl App {
                 "relationship types",
             );
             let suffix = incomplete_suffix(model.truncated);
-            return format!("{name} · {types} · Double-click to focus{suffix}");
+            return format!("{name} · {types}{suffix}");
         }
         status_text(model)
     }
@@ -805,9 +805,9 @@ impl App {
             text.push('\n');
             text.push_str(&line);
         }
-        self.ui
-            .label(cx, ids!(ontology_relation_title))
-            .set_text(cx, &text);
+        let caption = self.ui.label(cx, ids!(ontology_relation_title));
+        caption.set_text(cx, &text);
+        caption.set_visible(cx, true);
         if self.deployed_ontology_rows(cx, kind, Some(relation)) {
             return;
         }
@@ -837,9 +837,9 @@ impl App {
         }
         self.show_kind_relation_list(cx, context, &related, members);
         let description = self.kind_panel_description(members, resources, &details, &related);
-        self.ui
-            .label(cx, ids!(ontology_relation_title))
-            .set_text(cx, description);
+        let caption = self.ui.label(cx, ids!(ontology_relation_title));
+        caption.set_text(cx, description);
+        caption.set_visible(cx, !description.is_empty());
         if self.deployed_ontology_rows(cx, kind, None) {
             return;
         }
@@ -898,9 +898,9 @@ impl App {
             return "No relationships observed in this scope.";
         }
         if self.tag_mode {
-            return "Choose a tag or kind to see its members.";
+            return "Choose a tag or type to see its members.";
         }
-        "Select a connection to explore both endpoints."
+        ""
     }
 
     fn show_kind_resource_rows(&mut self, cx: &mut Cx, kind: &str, resources: usize) {

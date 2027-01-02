@@ -249,21 +249,20 @@ impl<'a> MatchWalk<'a> {
         }) {
             return Err(());
         }
-        values
-            .iter()
-            .try_for_each(|(name, value)| self.structure_member(model, members, name, value, depth))
+        values.iter().try_for_each(|(name, value)| {
+            text_bound(name.len(), &mut self.bytes)?;
+            let edge = members.get(name).ok_or(())?;
+            self.structure_member(model, edge, value, depth)
+        })
     }
 
     fn structure_member(
         &mut self,
         model: &Model<'a>,
-        members: &'a serde_json::Map<String, serde_json::Value>,
-        name: &str,
+        edge: &'a serde_json::Value,
         value: &'a FixedValue,
         depth: usize,
     ) -> Result<(), ()> {
-        text_bound(name.len(), &mut self.bytes)?;
-        let edge = members.get(name).ok_or(())?;
         let child_shape = target(edge).and_then(|id| model.shape(id)).ok_or(())?;
         self.pending
             .push((edge, child_shape, value, depth.saturating_add(1)));
