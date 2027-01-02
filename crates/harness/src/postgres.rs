@@ -14,6 +14,8 @@ pub(crate) mod worker;
 
 pub use cleanup::{CleanupFailure, CleanupFailures};
 pub use creation::application_name as creation_application_name;
+#[cfg(unix)]
+pub use fixture::run_fixture_command;
 
 pub use database::{TestDatabase, url_with_credentials};
 pub use prune::prune;

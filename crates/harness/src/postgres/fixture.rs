@@ -37,6 +37,12 @@ fn fixture_options() -> Result<(Option<u16>, bool), HarnessError> {
 }
 
 pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, HarnessError> {
+    let mut command = Command::new(program);
+    command.args(args);
+    run_fixture_command(command).await
+}
+
+pub async fn run_fixture_command(mut command: Command) -> Result<ExitCode, HarnessError> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
     let stopped = async {
@@ -57,7 +63,7 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
     let result = async {
         let port = start_server(root.path(), &data, requested_port).await?;
         let (mut url, ca) = fixture_address(root.path(), &password, port)?;
-        let mut command = fixture_command(program, args, port, &ca, &password);
+        configure_fixture(&mut command, port, &ca, &password);
         tokio::select! {
             biased;
             code = &mut stopped => return Ok(ExitCode::from(code)),
@@ -80,16 +86,8 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
     result
 }
 
-fn fixture_command(
-    program: &str,
-    args: &[String],
-    port: u16,
-    ca: &Path,
-    password: &str,
-) -> Command {
-    let mut command = Command::new(program);
+fn configure_fixture(command: &mut Command, port: u16, ca: &Path, password: &str) {
     command
-        .args(args)
         .env_remove("PGSERVICE")
         .env("PGHOST", "127.0.0.1")
         .env("PGHOSTADDR", "127.0.0.1")
@@ -99,7 +97,6 @@ fn fixture_command(
         .env("PGSSLMODE", "verify-full")
         .env("PGSSLROOTCERT", ca)
         .env("PGPASSWORD", password);
-    command
 }
 
 async fn run_child(

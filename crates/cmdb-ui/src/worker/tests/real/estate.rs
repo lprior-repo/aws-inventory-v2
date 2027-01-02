@@ -1101,7 +1101,7 @@ fn given_a_record_the_rule_cannot_read_when_estate_is_built_then_it_is_counted_u
 #[test]
 fn given_only_the_reviewed_catalog_changed_when_refreshed_then_the_inventory_is_reclassified()
 -> TestResult {
-    supervised_async(|| async {
+    crate::worker::tests::isolation::postgres_supervised_async(|| async {
         let fixture = Fixture::new().await?;
         seed(&fixture).await?;
         let worker = start(&fixture, deployed_unless_hidden);
