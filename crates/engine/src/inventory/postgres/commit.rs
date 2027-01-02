@@ -516,9 +516,11 @@ async fn persist_one(
             }
         }
         batching::Item::Finish(item) => {
-            if let Some(previous_sweep) = &item.carry_forward {
-                carry::persist(tx, item, previous_sweep).await?;
-            }
+            let carried_at = if let Some(previous_sweep) = &item.carry_forward {
+                Some(carry::persist(tx, item, previous_sweep).await?)
+            } else {
+                None
+            };
             if let Some((owner, coverage)) = input.tag_finish {
                 tags::finish(tx, owner, coverage, item).await?;
             }
@@ -527,7 +529,7 @@ async fn persist_one(
                     tx,
                     &item.lease,
                     item.outcome,
-                    item.observed_at_ms,
+                    carried_at.unwrap_or(item.observed_at_ms),
                     item.detail.as_deref(),
                 )
                 .await?;

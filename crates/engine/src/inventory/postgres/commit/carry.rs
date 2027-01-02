@@ -9,13 +9,13 @@ pub(super) async fn persist(
     tx: &mut Transaction<'_, Postgres>,
     item: &ScopeFinish,
     previous_sweep: &SweepId,
-) -> Result<(), StoreError> {
+) -> Result<i64, StoreError> {
     let lease = &item.lease;
     let current_scope = encode_scope(lease.scope())?;
     let parent_scope = encode_scope(lease.scope().parent().ok_or(StoreError::Invalid("carried scope has no parent"))?)?;
     let source = ownership_scope_bytes(lease.scope(), lease.bindings())?;
-    let previous = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, String)>(
-        "SELECT w.bindings,w.context,o.outcome FROM inventory.work_queue w JOIN inventory.scope_outcomes o ON o.sweep_id=w.sweep_id AND o.scope_key=w.scope_key JOIN inventory.sweeps s ON s.sweep_id=w.sweep_id JOIN inventory.sweep_plans p ON p.sweep_id=w.sweep_id JOIN inventory.sweep_plans current_plan ON current_plan.sweep_id=$2 WHERE w.sweep_id=$1 AND w.scope_key=$3 AND s.account=$4 AND s.completed=1 AND w.state=2 AND w.generation>0 AND w.authority_generation=w.generation AND w.last_complete>=0 AND o.outcome='complete' AND p.selection_mode='full' AND p.plan_complete AND p.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=p.sweep_id) AND current_plan.selection_mode='full' AND current_plan.plan_complete AND current_plan.authority_fingerprint=p.authority_fingerprint AND EXISTS(SELECT 1 FROM inventory.scope_members member WHERE member.child_scope=$6 AND member.work_scope_key=w.scope_key AND member.observed_sweep=w.sweep_id AND member.missing_complete=0 AND member.completed_sweep='') AND NOT EXISTS(SELECT 1 FROM inventory.work_queue incomplete WHERE incomplete.sweep_id=w.sweep_id AND incomplete.generation>0 AND (incomplete.state<>2 OR incomplete.authority_generation<>incomplete.generation OR NOT EXISTS(SELECT 1 FROM inventory.scope_outcomes done WHERE done.sweep_id=incomplete.sweep_id AND done.scope_key=incomplete.scope_key AND (done.outcome='complete' OR (done.outcome='unobserved' AND done.detail=$5)))))",
+    let previous = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, String, i64)>(
+        "SELECT w.bindings,w.context,o.outcome,o.observed_at FROM inventory.work_queue w JOIN inventory.scope_outcomes o ON o.sweep_id=w.sweep_id AND o.scope_key=w.scope_key JOIN inventory.sweeps s ON s.sweep_id=w.sweep_id JOIN inventory.sweep_plans p ON p.sweep_id=w.sweep_id JOIN inventory.sweep_plans current_plan ON current_plan.sweep_id=$2 WHERE w.sweep_id=$1 AND w.scope_key=$3 AND s.account=$4 AND s.completed=1 AND w.state=2 AND w.generation>0 AND w.authority_generation=w.generation AND w.last_complete>=0 AND o.outcome='complete' AND p.selection_mode='full' AND p.plan_complete AND p.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=p.sweep_id) AND current_plan.selection_mode='full' AND current_plan.plan_complete AND current_plan.authority_fingerprint=p.authority_fingerprint AND EXISTS(SELECT 1 FROM inventory.scope_members member WHERE member.child_scope=$6 AND member.work_scope_key=w.scope_key AND member.observed_sweep=w.sweep_id AND member.missing_complete=0 AND member.completed_sweep='') AND NOT EXISTS(SELECT 1 FROM inventory.work_queue incomplete WHERE incomplete.sweep_id=w.sweep_id AND incomplete.generation>0 AND (incomplete.state<>2 OR incomplete.authority_generation<>incomplete.generation OR NOT EXISTS(SELECT 1 FROM inventory.scope_outcomes done WHERE done.sweep_id=incomplete.sweep_id AND done.scope_key=incomplete.scope_key AND (done.outcome='complete' OR (done.outcome='unobserved' AND done.detail=$5)))))",
     )
     .bind(previous_sweep.as_str())
     .bind(lease.sweep().as_str())
@@ -103,5 +103,174 @@ pub(super) async fn persist(
     .bind(previous_sweep.as_str())
     .execute(&mut **tx)
     .await?;
-    Ok(())
+    Ok(previous.3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inventory::{
+        CompleteCatalog, DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId,
+        SweepPlan, SweepSelection, SweepSelectionMode, SweepPartition, WorkSpec,
+    };
+    use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
+    use inventory_harness::postgres::{TestDatabase, admin_url};
+    use sqlx::Row;
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    async fn store() -> TestResult<(TestDatabase, PgStore)> {
+        let database = TestDatabase::create(&admin_url()?).await?;
+        let catalog_path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
+        let catalog_bytes = std::fs::read(catalog_path)?;
+        let catalog = CompleteCatalog::from_bytes(&catalog_bytes)?;
+        let registry = SchemaRegistry::from_complete(&catalog)?;
+        let store = PgStore::create_fresh(
+            &DatabaseUrl::parse(database.url())?,
+            registry,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        Ok((database, store))
+    }
+
+    fn account() -> AccountId {
+        AccountId::parse("123456789012").unwrap()
+    }
+
+    fn child_scope() -> ScopeKey {
+        ScopeKey::new(
+            account(),
+            Region::parse("us-east-1").unwrap(),
+            ServiceId::parse("lambda").unwrap(),
+            OperationId::parse("ListAliases").unwrap(),
+            Some(inventory_core::inventory::ResourceKey {
+                account: account(),
+                region: Region::parse("us-east-1").unwrap(),
+                kind: inventory_core::inventory::Kind::parse("AWS::Lambda::Function").unwrap(),
+                id: inventory_core::inventory::ResourceId::parse("fn-1").unwrap(),
+            }),
+        )
+        .unwrap()
+    }
+
+    fn plan_for(store: &PgStore, sweep: &SweepId, scope: &ScopeKey) -> TestResult<SweepPlan> {
+        let selection = SweepSelection::from_dimensions(
+            SweepSelectionMode::Full,
+            account(),
+            SweepPartition::Aws,
+            Vec::new(),
+            &[],
+        )?;
+        Ok(SweepPlan::new(selection, *store.registry().digest(), [scope.clone()])?)
+    }
+
+    async fn seed_previous(store: &PgStore, sweep: &SweepId, observed_at: i64) -> TestResult {
+        let scope = child_scope();
+        let encoded = encode_scope(&scope)?;
+        let mut tx = store.pool.begin().await?;
+        store.create_sweep_manifest_with_plan(sweep, &account(), &plan_for(store, sweep, &scope)?).await?;
+        sqlx::query("INSERT INTO inventory.sweeps(sweep_id,account,started_at,ended_at,completed) VALUES($1,$2,$3,$4,TRUE) ON CONFLICT(sweep_id) DO UPDATE SET completed=TRUE")
+            .bind(sweep.as_str()).bind(account().as_str()).bind(observed_at).bind(observed_at + 10)
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO inventory.work_queue(sweep_id,scope_key,token,bindings,context,state,generation,authority_generation,authority_complete,lease_until,last_complete) VALUES($1,$2,NULL,$3,'',2,1,1,1,0,$4)")
+            .bind(sweep.as_str()).bind(&encoded).bind(vec![1u8; 32]).bind(observed_at)
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) VALUES($1,$2,'complete',$3)")
+            .bind(sweep.as_str()).bind(&encoded).bind(observed_at)
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO inventory.resources(account,region,kind,id,content_hash,first_seen,last_changed) VALUES($1,$2,$3,$4,$5,$6,$6) ON CONFLICT DO NOTHING")
+            .bind(account().as_str()).bind("us-east-1").bind("AWS::Lambda::Function").bind("fn-1").bind(vec![9u8; 32]).bind(observed_at)
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO inventory.resource_scopes(account,region,kind,id,scope_key,work_scope_key,planned_root_scope_key,authority_fingerprint,last_seen,missing_complete,observed_sweep) VALUES($1,$2,$3,$4,$5,$5,$5,$6,$7,0,$8)")
+            .bind(account().as_str()).bind("us-east-1").bind("AWS::Lambda::Function").bind("fn-1").bind(&encoded).bind([7u8; 32]).bind(observed_at).bind(sweep.as_str())
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO inventory.scope_members(account,region,scope_key,child_scope,member_id,work_scope_key,planned_root_scope_key,authority_fingerprint,missing_complete,observed_sweep) VALUES($1,$2,$3,$4,'alias-1',$5,$5,$6,0,$7)")
+            .bind(account().as_str()).bind("us-east-1").bind(&encoded).bind(&encoded).bind(&encoded).bind([7u8; 32]).bind(sweep.as_str())
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn claim_current(store: &PgStore, sweep: &SweepId) -> TestResult<crate::inventory::WorkLease> {
+        let scope = child_scope();
+        let work = WorkSpec::new(sweep.clone(), scope, None, vec![1u8; 32])?;
+        store.seed_works(&[work]).await?;
+        let lease = store.claim(sweep, 100_000, 60_000).await?.expect("lease");
+        Ok(lease)
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn carried_scope_matches_full_read_and_keeps_original_time() -> TestResult {
+        let (_db, store) = store().await?;
+        let previous = SweepId::new("carry-prev".to_owned())?;
+        let current = SweepId::new("carry-cur".to_owned())?;
+        seed_previous(&store, &previous, 42_000).await?;
+        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        let lease = claim_current(&store, &current).await?;
+        store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await?;
+        let row: (i64, String) = sqlx::query_as(
+            "SELECT observed_at,observed_sweep FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2",
+        )
+        .bind(current.as_str())
+        .bind(encode_scope(&child_scope())?)
+        .fetch_one(&store.pool)
+        .await?;
+        assert_eq!(row.0, 42_000);
+        assert_eq!(row.1, current.as_str());
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn carried_scope_refused_when_previous_sweep_partial() -> TestResult {
+        let (_db, store) = store().await?;
+        let previous = SweepId::new("carry-partial".to_owned())?;
+        let current = SweepId::new("carry-partial-cur".to_owned())?;
+        seed_previous(&store, &previous, 42_000).await?;
+        sqlx::query("UPDATE inventory.sweeps SET completed=FALSE WHERE sweep_id=$1")
+            .bind(previous.as_str()).execute(&store.pool).await?;
+        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        let lease = claim_current(&store, &current).await?;
+        assert!(store.carry_forward_scope(lease, &previous, 99_000, None).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn carried_scope_refused_when_bindings_differ() -> TestResult {
+        let (_db, store) = store().await?;
+        let previous = SweepId::new("carry-bind".to_owned())?;
+        let current = SweepId::new("carry-bind-cur".to_owned())?;
+        seed_previous(&store, &previous, 42_000).await?;
+        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        let scope = child_scope();
+        let work = WorkSpec::new(current.clone(), scope, None, vec![2u8; 32])?;
+        store.seed_works(&[work]).await?;
+        let lease = store.claim(&current, 100_000, 60_000).await?.expect("lease");
+        assert!(store.carry_forward_scope(lease, &previous, 99_000, None).await.is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn third_scan_after_carried_second_scan_still_reads_changed_parent() -> TestResult {
+        let (_db, store) = store().await?;
+        let first = SweepId::new("carry-first".to_owned())?;
+        let second = SweepId::new("carry-second".to_owned())?;
+        let third = SweepId::new("carry-third".to_owned())?;
+        seed_previous(&store, &first, 42_000).await?;
+        store.create_sweep_manifest_with_plan(&second, &account(), &plan_for(&store, &second, &child_scope())?).await?;
+        let lease = claim_current(&store, &second).await?;
+        store.carry_forward_scope(lease, &first, 99_000, Some("carry")).await?;
+        store.create_sweep_manifest_with_plan(&third, &account(), &plan_for(&store, &third, &child_scope())?).await?;
+        let lease = claim_current(&store, &third).await?;
+        store.carry_forward_scope(lease, &second, 150_000, Some("carry")).await?;
+        let row: i64 = sqlx::query_scalar("SELECT observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2")
+            .bind(third.as_str()).bind(encode_scope(&child_scope())?).fetch_one(&store.pool).await?;
+        assert_eq!(row, 42_000);
+        Ok(())
+    }
 }
