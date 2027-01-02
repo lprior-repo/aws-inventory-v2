@@ -602,7 +602,7 @@ mod tests {
 
     fn tags_plan(cat: &RuntimeCatalog<'_>, svc: &str, op: &str) -> Result<(FieldId, FieldId, FieldId), String> {
         let plan = cat.lookup(svc, op).ok_or_else(|| format!("{svc} {op}"))?;
-        let TagPlan::List { path, key, value } = plan.resource_emissions().iter().find_map(|e| e.tags()).ok_or("tags plan")? else {
+        let TagPlan::List { path, key, value } = plan.resource_emissions().iter().find_map(|e| e.tags()).ok_or_else(|| format!("tags plan {svc} {op}"))? else {
             return Err("tags plan not List".into());
         };
         let [tags] = &**path else { return Err("tags path".into()) };
