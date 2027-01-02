@@ -66,7 +66,7 @@ impl Evidence {
         }
     }
 
-    pub(super) fn signal(    fn signal(&self, scope: &ScopeKey) -> Option<Signal> {self, scope: &ScopeKey) -> Option<Signal> {
+    pub(super) fn signal(&self, scope: &ScopeKey) -> Option<Signal> {
         let parent = scope.parent()?;
         if parent.kind.as_str() != "AWS::StepFunctions::StateMachine"
             || &parent.region != scope.region()
