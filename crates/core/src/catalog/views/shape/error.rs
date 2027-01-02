@@ -62,7 +62,7 @@ fn optional_text<'a>(
     match get(key)? {
         None => Ok(None),
         Some(ValueRef::Text(value)) => Ok(Some(value)),
-        _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
     }
 }
 
@@ -73,7 +73,7 @@ fn optional_status<'a>(
     let value = match get(key)? {
         None => return Ok(None),
         Some(ValueRef::Int(value)) => value,
-        _ => return Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(CatalogError::Field(key)),
     };
     let converted_value = u16::try_from(value).map_err(|_| CatalogError::Field(key))?;
     if (100..=599).contains(&converted_value) {
@@ -90,6 +90,6 @@ fn optional_flag<'a>(
     match get(key)? {
         None => Ok(false),
         Some(ValueRef::Bool(value)) => Ok(value),
-        _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
     }
 }

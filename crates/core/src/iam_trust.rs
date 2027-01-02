@@ -104,7 +104,7 @@ fn string_values(value: Option<&Value>, limit: usize) -> Result<Vec<&str>, Trust
                     .and_then(checked_text)
             })
             .collect(),
-        _ => Err(TrustSummaryError::Reference),
+        Some(Value::Bool(_)) | Some(Value::Bytes(_)) | Some(Value::Float(_)) | Some(Value::Int(_)) | Some(Value::List(_)) | Some(Value::Map(_)) | Some(Value::Null) | Some(Value::Text(_)) | Some(Value::Time(_)) | None => Err(TrustSummaryError::Reference),
     }
 }
 
@@ -131,7 +131,7 @@ fn principals(value: Option<&Value>) -> Result<BTreeMap<&str, Vec<&str>>, TrustS
                 Ok(result)
             }),
         None => Ok(BTreeMap::new()),
-        _ => Err(TrustSummaryError::Principal),
+        Some(Value::Bool(_)) | Some(Value::Bytes(_)) | Some(Value::Float(_)) | Some(Value::Int(_)) | Some(Value::List(_)) | Some(Value::Map(_)) | Some(Value::Null) | Some(Value::Text(_)) | Some(Value::Time(_)) | None => Err(TrustSummaryError::Principal),
     }
 }
 

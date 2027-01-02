@@ -12,7 +12,7 @@ pub(super) fn first<'a>(map: MapRef<'a>, kind: &str) -> Result<Option<ValueRef<'
     validate(map, kind)?;
     match map.get_field(CatalogKey::EnumValues.field()?)? {
         Some(ValueRef::List(values)) => Ok(values.try_iter()?.next().transpose()?),
-        _ => Ok(None),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Ok(None),
     }
 }
 
@@ -140,7 +140,7 @@ mod tests {
         )])))?;
         let text = match super::first(record.root(), "enum")? {
             Some(ValueRef::Text(text)) => Some(text),
-            _ => None,
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => None,
         };
         assert_eq!(text, Some("second"));
         let converted_record = Record::encode(&Value::Map(BTreeMap::from([(
@@ -149,7 +149,7 @@ mod tests {
         )])))?;
         let integer = match super::first(converted_record.root(), "intEnum")? {
             Some(ValueRef::Int(integer)) => Some(integer),
-            _ => None,
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => None,
         };
         assert_eq!(integer, Some(7));
         let resolved_record = Record::encode(&Value::Map(BTreeMap::new()))?;

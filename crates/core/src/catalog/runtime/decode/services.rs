@@ -40,11 +40,11 @@ impl<'a> Services<'a> {
         let entry = match equal_run(&self.0, |entry| entry.name, service_name) {
             [entry] => entry,
             [] => return Err(RuntimeCatalogError::Capability),
-            _ => return Err(CatalogError::Reference.into()),
+        [..] => return Err(CatalogError::Reference.into()),
         };
         match equal_run(&entry.operations, |(name, _)| *name, operation_name) {
             [(_, operation)] => Ok((entry.service, *operation)),
-            _ => Err(RuntimeCatalogError::Capability),
+        [..] => Err(RuntimeCatalogError::Capability),
         }
     }
 }

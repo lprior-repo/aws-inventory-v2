@@ -65,7 +65,7 @@ impl CallablePlan<'_> {
                         | IdentityPart::Region => true,
                     })
             }
-            _ => false,
+        IdentityPart::Account(_) | IdentityPart::Field(_) | IdentityPart::Literal(_) | IdentityPart::Partition(_) | IdentityPart::Region(_) => false,
         }
     }
 

@@ -105,7 +105,7 @@ fn placement(map_value: crate::record::MapRef<'_>) -> Result<TokenPlacement, Run
         1 => TokenPlacement::Query(metadata::text(map_value, 2)?),
         2 => TokenPlacement::Header(metadata::text(map_value, 2)?),
         3 => TokenPlacement::Body(metadata::id_path(metadata::list(map_value, 2)?)?),
-        _ => return Err(RuntimeCatalogError::Capability),
+        4.. => return Err(RuntimeCatalogError::Capability),
     };
     metadata::only_fields(map_value, &[1, 2])?;
     Ok(placement)

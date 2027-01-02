@@ -53,7 +53,7 @@ pub(super) fn service_namespace(
             uri: super::text(map, CatalogKey::XmlUri)?,
             prefix: super::optional_text(map, CatalogKey::XmlPrefix)?,
         })),
-        _ => Err(CatalogError::Field(CatalogKey::XmlNamespace)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(CatalogKey::XmlNamespace)),
     }
 }
 
@@ -66,7 +66,7 @@ pub(super) fn timestamp(
         Some(ValueRef::Text("date-time")) => Ok(Some(TimestampFormat::DateTime)),
         Some(ValueRef::Text("http-date")) => Ok(Some(TimestampFormat::HttpDate)),
         Some(ValueRef::Text("epoch-seconds")) => Ok(Some(TimestampFormat::EpochSeconds)),
-        _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
     }
 }
 
@@ -103,7 +103,7 @@ impl<'a> WireTraits<'a> {
         match map.get_field(key.field()?)? {
             None => Ok(Self::empty()),
             Some(ValueRef::Map(map_map)) => Ok(Self::member(map_map)),
-            _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
         }
     }
 
@@ -135,7 +135,7 @@ impl<'a> WireTraits<'a> {
                 {
                     None => Ok(false),
                     Some(ValueRef::Bool(value)) => Ok(value),
-                    _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
                 }
             }
         }
@@ -183,12 +183,12 @@ impl<'a> WireTraits<'a> {
         let uri = match map.get_field(uri_key.field()?)? {
             None => return Ok(None),
             Some(ValueRef::Text(uri)) => uri,
-            _ => return Err(CatalogError::Field(uri_key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(CatalogError::Field(uri_key)),
         };
         let prefix = match map.get_field(prefix_key.field()?)? {
             None => None,
             Some(ValueRef::Text(prefix)) => Some(prefix),
-            _ => return Err(CatalogError::Field(prefix_key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(CatalogError::Field(prefix_key)),
         };
         Ok(Some(XmlNamespace { uri, prefix }))
     }

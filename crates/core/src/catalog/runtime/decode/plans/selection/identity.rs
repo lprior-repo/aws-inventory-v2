@@ -61,7 +61,7 @@ pub(in crate::catalog::runtime::decode::plans) fn read(
                 request_url,
             })
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        7.. => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -94,7 +94,7 @@ fn leaf(fields: MapRef<'_>) -> Result<IdentityLeafPlan, RuntimeCatalogError> {
                 resource_kind,
             })
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        IdentityPlan::Arn(_) | IdentityPlan::Choice(_) | IdentityPlan::CorrelatedKey(_) | IdentityPlan::Key(_) | IdentityPlan::Template(_) => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -121,7 +121,7 @@ fn predicate(fields: MapRef<'_>) -> Result<IdentityPredicatePlan, RuntimeCatalog
             path,
             value: bounded_text(fields, 3, 4096)?,
         }),
-        _ => Err(RuntimeCatalogError::Capability),
+        3.. => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -182,7 +182,7 @@ fn field(value: &ValueRef<'_>) -> Result<IdentityFieldPlan, RuntimeCatalogError>
             })
         }
         5..=7 => bounded_field(fields, tag),
-        _ => Err(RuntimeCatalogError::Capability),
+        IdentityFieldPlan::Request(_) | IdentityFieldPlan::RequestArn(_) | IdentityFieldPlan::Selected(_) | IdentityFieldPlan::SelectedArn(_) | IdentityFieldPlan::SelectedDigest(_) => Err(RuntimeCatalogError::Capability),
     }
 }
 

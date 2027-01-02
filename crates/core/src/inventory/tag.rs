@@ -126,7 +126,7 @@ impl TagObservation {
         tags.sort_unstable_by(|left, right| left.key.cmp(&right.key));
         if tags.windows(2).any(|pair| match pair {
             [left, right] => left.key == right.key,
-            _ => false,
+        [..] => false,
         }) {
             return Err(InventoryError::DuplicateTag);
         }

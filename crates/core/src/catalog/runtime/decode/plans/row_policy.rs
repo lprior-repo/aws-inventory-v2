@@ -107,7 +107,7 @@ fn predicate(value: &ValueRef<'_>) -> Result<RowPredicatePlan, RuntimeCatalogErr
                 values: values.into_boxed_slice(),
             })
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        5.. => Err(RuntimeCatalogError::Capability),
     }
 }
 

@@ -42,7 +42,7 @@ pub(super) fn nested(
 ) -> Result<ValueConstraints<'_>, CatalogError> {
     match map.get_field(key.field()?)? {
         Some(ValueRef::Map(fields)) => read(fields),
-        _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
     }
 }
 
@@ -51,7 +51,7 @@ pub(super) fn validate_nested(map: MapRef<'_>, key: CatalogKey) -> Result<(), Ca
     match map.get_field(key.field()?)? {
         Some(ValueRef::Map(fields)) => validate(fields),
         None => Ok(()),
-        _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
     }
 }
 
@@ -82,14 +82,14 @@ fn parse(value: ValueRef<'_>) -> Result<ValueConstraints<'_>, CatalogError> {
         Some(ValueRef::Text(text_value)) if text_value.len() <= MAX_PATTERN_BYTES => {
             Some(text_value)
         }
-        _ => return Err(invalid()),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(invalid()),
     };
     let min_integer = integer(fields, 4)?;
     let max_integer = integer(fields, 5)?;
     let integer_range_unrepresentable = match fields.get_field(FieldId::new(6)?)? {
         None => false,
         Some(ValueRef::Bool(bool_value)) => bool_value,
-        _ => return Err(invalid()),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(invalid()),
     };
     Ok(ValueConstraints {
         min_length,
@@ -105,7 +105,7 @@ fn integer(fields: MapRef<'_>, id: u32) -> Result<Option<i64>, CatalogError> {
     match fields.get_field(FieldId::new(id)?)? {
         None => Ok(None),
         Some(ValueRef::Int(value)) => Ok(Some(value)),
-        _ => Err(invalid()),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(invalid()),
     }
 }
 
@@ -113,7 +113,7 @@ fn length(fields: MapRef<'_>, id: u32) -> Result<Option<usize>, CatalogError> {
     match fields.get_field(FieldId::new(id)?)? {
         None => Ok(None),
         Some(ValueRef::Int(value)) => usize::try_from(value).map(Some).map_err(|_| invalid()),
-        _ => Err(invalid()),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(invalid()),
     }
 }
 

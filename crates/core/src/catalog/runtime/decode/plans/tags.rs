@@ -57,7 +57,7 @@ fn parse(fields: MapRef<'_>) -> Result<TagPlan, RuntimeCatalogError> {
             metadata::only_fields(fields, &[1, 2])?;
             Ok(TagPlan::Map { path })
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        2.. => Err(RuntimeCatalogError::Capability),
     }
 }
 

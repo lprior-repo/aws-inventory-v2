@@ -349,7 +349,7 @@ fn placement(
                 |name| Ok(name == actual),
             )?
         }
-        _ => false,
+        TokenPlacement::Body(_) | TokenPlacement::Header(_) | TokenPlacement::Path(_) | TokenPlacement::Query(_) => false,
     };
     if valid {
         Ok(())

@@ -27,7 +27,7 @@ fn alternative(value: &ValueRef<'_>) -> Result<BindingAlternativePlan, RuntimeCa
         0 => ContextSource::SelectedItem,
         1 => ContextSource::Response,
         2 => ContextSource::Request,
-        _ => return Err(RuntimeCatalogError::Capability),
+        3.. => return Err(RuntimeCatalogError::Capability),
     };
     Ok(BindingAlternativePlan {
         service: metadata::text(fields, 1)?.into_boxed_str(),

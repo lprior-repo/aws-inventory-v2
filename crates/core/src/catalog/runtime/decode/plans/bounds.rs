@@ -8,7 +8,7 @@ pub(super) fn optional_u32(
     match map_value.get_field(crate::record::FieldId::new(key)?)? {
         Some(ValueRef::Int(value)) => Ok(Some(positive_u32(value)?)),
         Some(ValueRef::Null) | None => Ok(None),
-        _ => Err(RuntimeCatalogError::Capability),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(RuntimeCatalogError::Capability),
     }
 }
 

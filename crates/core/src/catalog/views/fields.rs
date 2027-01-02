@@ -75,7 +75,7 @@ impl<'a> Fields<'a> {
         match self.get(key)? {
             None => Ok(None),
             Some(ValueRef::Text(value)) => Ok(Some(value)),
-            _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
         }
     }
 
@@ -87,7 +87,7 @@ impl<'a> Fields<'a> {
         match self.get(key)? {
             None => Ok(false),
             Some(ValueRef::Bool(value)) => Ok(value),
-            _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
         }
     }
 
@@ -120,7 +120,7 @@ impl<'a> Fields<'a> {
         match self.get(key)? {
             None => Ok(None),
             Some(ValueRef::List(value)) => Ok(Some(value)),
-            _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
         }
     }
 
@@ -128,7 +128,7 @@ impl<'a> Fields<'a> {
         match self.get(key)? {
             None => Ok(None),
             Some(ValueRef::Map(value)) => Ok(Some(value)),
-            _ => Err(CatalogError::Field(key)),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(CatalogError::Field(key)),
         }
     }
 

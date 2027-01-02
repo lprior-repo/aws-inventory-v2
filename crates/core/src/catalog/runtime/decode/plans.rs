@@ -148,7 +148,7 @@ fn parallel_plans<'a>(
         match slot.into_inner() {
             Some(Ok(plan)) if first_err.is_none() => plans.push(plan),
             Some(Err(err)) if first_err.is_none() => first_err = Some(err),
-            _ => {}
+        Some(Ok(_)) | Some(Err(_)) | None => {}
         }
     }
     if let Some(err) = first_err {
@@ -197,7 +197,7 @@ fn decode_plan<'a>(
     let effective_emission = match fields.get(25)? {
         None | Some(ValueRef::Int(0)) => emission,
         Some(ValueRef::Int(1)) => super::super::Emission::WorkOnly,
-        _ => return Err(RuntimeCatalogError::Capability),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => return Err(RuntimeCatalogError::Capability),
     };
     let (purpose, identity, exclusions) =
         plan_base(fields, service, operation, &items, effective_emission)?;
@@ -392,7 +392,7 @@ fn item_plan(
             resolved_map_value.only_fields(&[1])?;
             Ok(ItemPlan::Root)
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        1.. => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -425,7 +425,7 @@ fn identity(map_value: crate::record::MapRef<'_>) -> Result<IdentityPlan, Runtim
             }
             Ok(IdentityPlan::Key(paths.into_boxed_slice()))
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        3.. => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -451,10 +451,10 @@ fn identity_part<'a>(
             match kind {
                 2 => Ok(IdentityPart::Partition),
                 3 => Ok(IdentityPart::Account),
-                _ => Ok(IdentityPart::Region),
+        4.. => Ok(IdentityPart::Region),
             }
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        4.. => Err(RuntimeCatalogError::Capability),
     }
 }
 

@@ -153,7 +153,7 @@ pub(super) fn optional_bool(map_value: MapRef<'_>, key: u32) -> Result<bool, Run
     match map_value.get_field(FieldId::new(key)?)? {
         None => Ok(false),
         Some(ValueRef::Bool(value)) => Ok(value),
-        _ => Err(RuntimeCatalogError::Capability),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -166,7 +166,7 @@ pub(super) fn optional_choose<T: Copy>(
     match map_value.get_field(FieldId::new(key)?)? {
         None => Ok(default),
         Some(ValueRef::Int(value)) => choose(value, choices),
-        _ => Err(RuntimeCatalogError::Capability),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -177,7 +177,7 @@ pub(super) fn optional_id_list(
     match map_value.get_field(FieldId::new(key)?)? {
         Some(ValueRef::List(path)) => Ok(Some(id_path(path)?)),
         Some(ValueRef::Null) | None => Ok(None),
-        _ => Err(RuntimeCatalogError::Capability),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(RuntimeCatalogError::Capability),
     }
 }
 pub(super) fn bounded<T>(
@@ -349,7 +349,7 @@ fn decision<'a>(
             reason: reason.ok_or(RuntimeCatalogError::Capability)?,
         },
         3 if reason.is_none() => ReviewDisposition::Unclassified,
-        _ => return Err(RuntimeCatalogError::Capability),
+        4.. => return Err(RuntimeCatalogError::Capability),
     };
     Ok(ReviewDecision {
         service: fields.text(1)?,
@@ -368,7 +368,7 @@ fn optional_text(map_value: &MapRef<'_>, key: u32) -> Result<Option<String>, Run
 fn boolean(map_value: &MapRef<'_>, key: u32) -> Result<bool, RuntimeCatalogError> {
     match map_value.get_field(FieldId::new(key)?)? {
         Some(ValueRef::Bool(value)) => Ok(value),
-        _ => Err(RuntimeCatalogError::Capability),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(RuntimeCatalogError::Capability),
     }
 }
 #[cfg(test)]

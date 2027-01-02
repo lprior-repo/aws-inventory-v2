@@ -53,7 +53,7 @@ fn path_value<'a>(
             match item_current.get_field(*field)? {
                 Some(ValueRef::Map(map)) => Ok(Some(map)),
                 None | Some(ValueRef::Null) => Ok(None),
-                _ => Err(RuntimeCatalogError::Capability),
+        Some(ValueRef::Bool(_)) | Some(ValueRef::Bytes(_)) | Some(ValueRef::Float(_)) | Some(ValueRef::Int(_)) | Some(ValueRef::List(_)) | Some(ValueRef::Map(_)) | Some(ValueRef::Null) | Some(ValueRef::Text(_)) | Some(ValueRef::Time(_)) | None => Err(RuntimeCatalogError::Capability),
             }
         })
     })?;
@@ -120,7 +120,7 @@ impl ArnOwnerRule {
             (ArnRegionRule::Source, Region::Regional(expected)) if region == expected.as_str() => {
                 Region::Regional(RegionId::parse(region)?)
             }
-            _ => return Err(RuntimeCatalogError::Capability),
+        Region::Global(_) | Region::Regional(_) => return Err(RuntimeCatalogError::Capability),
         };
         Ok((account, inner_region))
     }
