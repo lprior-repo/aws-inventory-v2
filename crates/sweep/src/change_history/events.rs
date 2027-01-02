@@ -19,7 +19,6 @@ pub struct EventName(pub String);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HistoryError {
-    Gap,
     Throttled,
     Truncated,
     UnknownEvent(String),
@@ -31,7 +30,6 @@ pub enum HistoryError {
 impl std::fmt::Display for HistoryError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Gap => formatter.write_str("event history has a gap"),
             Self::Throttled => formatter.write_str("event history was throttled"),
             Self::Truncated => formatter.write_str("event history was truncated"),
             Self::UnknownEvent(name) => write!(formatter, "unknown event name: {name}"),

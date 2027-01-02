@@ -229,7 +229,7 @@ mod tests {
     #[test]
     fn force_full_read_needs_full_read() {
         let prev = previous();
-        let outcome = HistoryOutcome::ForceFullRead(HistoryError::Gap);
+        let outcome = HistoryOutcome::ForceFullRead(HistoryError::Truncated);
         assert!(needs_full_read(&prev, &outcome, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
     }
     #[test]

@@ -67,9 +67,16 @@ fn event_before_overlap_window_is_ignored() {
 }
 
 #[test]
-fn event_after_until_is_ignored() {
+fn event_after_until_marks_only_its_parent_changed() {
     let outcome = complete(vec![event("CreateBucket", "s3", "bucket-a", T0 + HOUR + 1)]);
-    assert!(matches!(outcome, HistoryOutcome::Complete(changed) if changed.is_empty()));
+    assert!(matches!(outcome, HistoryOutcome::Complete(changed) if changed.len() == 1 && changed.contains(&parent("s3", "bucket-a"))));
+}
+
+#[test]
+fn event_forty_minutes_before_previous_start_is_still_seen() {
+    let wide = ChangeWindow { since_ms: T0, until_ms: T0 + HOUR, overlap_ms: 3_600_000 };
+    let outcome = evaluate_history(wide, vec![event("CreateBucket", "s3", "bucket-a", T0 - 2_400_000)], &known());
+    assert!(matches!(outcome, HistoryOutcome::Complete(changed) if changed.contains(&parent("s3", "bucket-a"))));
 }
 
 #[test]
@@ -85,9 +92,9 @@ fn unknown_event_forces_full_read() {
 }
 
 #[test]
-fn gap_forces_full_read() {
-    let outcome = HistoryOutcome::ForceFullRead(HistoryError::Gap);
-    assert!(matches!(outcome, HistoryOutcome::ForceFullRead(HistoryError::Gap)));
+fn truncated_forces_full_read() {
+    let outcome = HistoryOutcome::ForceFullRead(HistoryError::Truncated);
+    assert!(matches!(outcome, HistoryOutcome::ForceFullRead(HistoryError::Truncated)));
 }
 
 #[test]

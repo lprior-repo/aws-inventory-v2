@@ -3,7 +3,7 @@ use inventory_core::inventory::{ResourceKey, ScopeKey};
 use inventory_engine::inventory::{CompletedSweep, SweepId};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const HISTORY_OVERLAP_MS: i64 = 900_000;
+pub const HISTORY_OVERLAP_MS: i64 = 3_600_000;
 pub const MAX_AGE_MS: i64 = 86_400_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
