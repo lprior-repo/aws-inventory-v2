@@ -46,6 +46,7 @@ pub(crate) struct Entry {
     pub answer: Option<Answer>,
     pub missing: String,
     pub documentation: QuestionDocumentation,
+    pub generation: u64,
 }
 
 impl Entry {
@@ -60,24 +61,22 @@ impl Entry {
         text.push_str(&format!("Subject: {}\n", self.subject_label));
         text.push_str(&format!("Eligibility: {}\n", self.documentation.eligibility));
         text.push_str(&format!("Input units: {}\n", self.documentation.input_units));
-        match &self.answer {
-            Some(answer) => {
-                text.push_str(&format!(
-                    "Answered: {} rows, {} columns\n",
-                    answer.row_count(),
-                    answer.columns.len()
-                ));
-                text.push_str(&answer.columns.join(" | "));
+        if is_answerable(self) {
+            let answer = self.answer.as_ref().expect("is_answerable implies answer");
+            text.push_str(&format!(
+                "Answered: {} rows, {} columns\n",
+                answer.row_count(),
+                answer.columns.len()
+            ));
+            text.push_str(&answer.columns.join(" | "));
+            text.push('\n');
+            for row in &answer.rows {
+                text.push_str(&row.join(" | "));
                 text.push('\n');
-                for row in &answer.rows {
-                    text.push_str(&row.join(" | "));
-                    text.push('\n');
-                }
-                text.push_str(&answer.provenance);
             }
-            None => {
-                text.push_str(&format!("{}: {}\n", self.state.label(), self.missing));
-            }
+            text.push_str(&answer.provenance);
+        } else {
+            text.push_str(&format!("{}: {}\n", self.state.label(), self.missing));
         }
         text
     }
@@ -127,6 +126,7 @@ fn unrun(subject: Subject, question: Question) -> Entry {
         answer: None,
         missing: missing_data_reason(subject, question),
         documentation: question.documentation_for(subject),
+        generation: 0,
     }
 }
 
@@ -328,8 +328,8 @@ pub(crate) fn counts(entries: &[Entry]) -> Counts {
             State::NotAssessed => counts.not_assessed = counts.not_assessed.saturating_add(1),
             State::Failed => counts.failed = counts.failed.saturating_add(1),
         }
-        if let Some(answer) = &entry.answer {
-            counts.rows = counts.rows.saturating_add(answer.row_count());
+        if is_answerable(entry) {
+            counts.rows = counts.rows.saturating_add(entry.answer.as_ref().expect("is_answerable implies answer").row_count());
         }
     }
     counts
@@ -612,6 +612,28 @@ mod tests {
         let entry = catalog().into_iter().next().expect("first entry");
         assert!(entry.detail().contains("Not assessed"));
         assert!(entry.detail().contains("Missing stored data"));
+    }
+
+    #[test]
+    fn truncated_answer_detail_shows_failed_not_answered() {
+        let entry = from_outcome(
+            Subject::Instances,
+            Question::Identifiers,
+            QueryOutcome::Truncated {
+                columns: vec![ColumnSchema::new("account_id", inventory_assessment::query::q03::ScalarType::Text, false)],
+                rows: vec![EvalRow(vec![Scalar::Text(std::sync::Arc::from("111111111111"))])],
+                reason: inventory_assessment::query::q03::TruncationReason::RowLimit,
+                provenance: inventory_assessment::query::q03::QueryProvenance::new("rev-1", 1, [1; 32]),
+            },
+        );
+        assert_eq!(entry.state, State::Failed);
+        assert!(entry.answer.is_some());
+        assert!(entry.detail().contains("Failed: truncated"));
+        assert!(!entry.detail().contains("Answered: 1 rows"));
+        let counts = counts(vec![entry]);
+        assert_eq!(counts.failed, 1);
+        assert_eq!(counts.answered, 0);
+        assert_eq!(counts.rows, 0);
     }
 
     #[test]
