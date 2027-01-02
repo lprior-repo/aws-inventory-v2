@@ -24,17 +24,28 @@ struct BoundRow<'a> {
     producer: Option<StageId>,
 }
 
-pub(in crate::execution::page) fn work_with_row_children(
-    context: &Context<'_, '_>,
-    rows: &[impl RecordRead],
-    batch: WorkBatch<'_, impl AsRef<ResourceKey>>,
-    budget: &mut PageContextBudget,
-    mut observe: impl FnMut(
-        &dyn RecordRead,
-        &DiscoveryContext,
-        &mut [WorkSpec],
-    ) -> Result<(), SweepError>,
-) -> Result<(Vec<WorkSpec>, Vec<ScopeKey>), SweepError> {
+pub(in crate::execution::page) struct ChildWorkContext<'a, R, B, F>
+where
+    R: RecordRead,
+    B: AsRef<ResourceKey>,
+{
+    context: &'a Context<'a, 'a>,
+    rows: &'a [R],
+    batch: WorkBatch<'a, B>,
+    budget: &'a mut PageContextBudget,
+    observe: F,
+}
+
+pub(in crate::execution::page) fn work_with_row_children<R, B, F>(
+    work: ChildWorkContext<'_, R, B, F>,
+) -> Result<(Vec<WorkSpec>, Vec<ScopeKey>), SweepError>
+where
+    R: RecordRead,
+    B: AsRef<ResourceKey>,
+    F: FnMut(&dyn RecordRead, &DiscoveryContext, &mut [WorkSpec]) -> Result<(), SweepError>,
+{
+    let ChildWorkContext { context, rows, batch, budget, observe } = work;
+    let mut observe = observe;
     let producer = context.consumers.stage_id(
         context.parent_plan.service_name(),
         context.parent_plan.operation_name(),
@@ -242,7 +253,7 @@ fn append_tags(
             branch.is_some_and(|item_branch| item_branch.discriminator.as_str() == source)
         })
     }) {
-        append_tag_branch(context, child, row, branch, budget, children, expected)?;
+        append_tag_branch(TagBranchContext { context, child, row, branch, budget, children, expected })?;
     }
     Ok(())
 }
@@ -266,15 +277,18 @@ fn target_stage<'a>(child: &CallablePlan<'_>, source: Option<&'a str>) -> Option
     })
 }
 
-fn append_tag_branch(
-    context: &Context<'_, '_>,
-    child: &CallablePlan<'_>,
-    row: &BoundRow<'_>,
-    branch: Option<&ExecutionBranch>,
-    budget: &mut PageContextBudget,
-    children: &mut Vec<WorkSpec>,
-    expected: &mut Vec<ScopeKey>,
-) -> Result<(), SweepError> {
+struct TagBranchContext<'a> {
+    context: &'a Context<'a, 'a>,
+    child: &'a CallablePlan<'a>,
+    row: &'a BoundRow<'a>,
+    branch: Option<&'a ExecutionBranch>,
+    budget: &'a mut PageContextBudget,
+    children: &'a mut Vec<WorkSpec>,
+    expected: &'a mut Vec<ScopeKey>,
+}
+
+fn append_tag_branch(tag: TagBranchContext<'_>) -> Result<(), SweepError> {
+    let TagBranchContext { context, child, row, branch, budget, children, expected } = tag;
     if !selected_tag_row(context, child, row, branch)? {
         return Ok(());
     }

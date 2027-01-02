@@ -66,18 +66,18 @@ pub(crate) fn project_children(
             })
             .collect::<Result<Vec<_>, _>>()?
     };
-    let (children, _) = work_with_row_children(
+    let (children, _) = work_with_row_children(ChildWorkContext {
         context,
-        &items,
-        WorkBatch {
+        rows: &items,
+        batch: WorkBatch {
             observations: &observations,
             request,
             contexts: &contexts,
             scope,
         },
-        &mut budget,
-        |_, _, _| Ok(()),
-    )?;
+        budget: &mut budget,
+        observe: |_, _, _| Ok(()),
+    })?;
     Ok((observations, children))
 }
 
