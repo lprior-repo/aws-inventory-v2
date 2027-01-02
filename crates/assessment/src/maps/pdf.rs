@@ -425,7 +425,7 @@ mod tests {
         push_map_line(&mut lines, "é\\u{E9}\t\\u{0009}".to_owned(), false, None, 1)?;
         let bytes =
             encode_document_with_page_size(&[lines.as_slice()], MAX_MAP_PDF_BYTES, (842, 595))?;
-        let text = pdf_extract::extract_text_from_mem(&bytes)?;
+        let text = crate::report::pdf::extract::extract_text_from_mem(&bytes)?;
         assert!(text.contains(r"\u{E9}\\u{E9}\u{0009}\\u{0009}"));
         Ok(())
     }

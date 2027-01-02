@@ -249,7 +249,7 @@ pub(crate) fn presentation16<'view, 'data>(
 }
 
 pub(crate) fn extract_text16(bytes: &[u8]) -> Result<String, Box<dyn Error>> {
-    Ok(pdf_extract::extract_text_from_mem(bytes)?)
+    Ok(inventory_assessment::report::pdf::extract::extract_text_from_mem(bytes)?)
 }
 
 pub(crate) fn query<'a>(

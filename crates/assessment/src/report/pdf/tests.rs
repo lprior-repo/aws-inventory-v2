@@ -68,7 +68,7 @@ fn ordinary_pdf_text_keeps_literals_distinct_from_generated_escapes()
         ]
     );
     let pdf = encode_document(&[lines.as_slice()], MAX_PDF_BYTES)?;
-    let extracted = pdf_extract::extract_text_from_mem(&pdf)?;
+    let extracted = super::extract::extract_text_from_mem(&pdf)?;
     assert_eq!(extracted.matches(expected).count(), 3);
     Ok(())
 }

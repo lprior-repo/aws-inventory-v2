@@ -588,7 +588,7 @@ fn pdf_consumer_replaces_populated_output_with_empty_filtered_report() -> Result
     let mut valid_file = valid_published.open_file()?;
     let mut valid_bytes = Vec::new();
     valid_file.read_to_end(&mut valid_bytes)?;
-    let valid_text = pdf_extract::extract_text_from_mem(&valid_bytes)?;
+    let valid_text = inventory_assessment::report::pdf::extract::extract_text_from_mem(&valid_bytes)?;
     check!(valid_text.contains("Showing 1 of 1 findings"));
     check!(valid_text.contains("Coverage status: PARTIAL - incomplete or unknown coverage"));
 
@@ -620,7 +620,7 @@ fn pdf_consumer_replaces_populated_output_with_empty_filtered_report() -> Result
     let mut empty_file = empty_published.open_file()?;
     let mut empty_bytes = Vec::new();
     empty_file.read_to_end(&mut empty_bytes)?;
-    let empty_text = pdf_extract::extract_text_from_mem(&empty_bytes)?;
+    let empty_text = inventory_assessment::report::pdf::extract::extract_text_from_mem(&empty_bytes)?;
     check!(empty_text.contains("Coverage status: PARTIAL - incomplete or unknown coverage"));
     check!(empty_text.contains("Filtered result: empty (zero rows)"));
     check!(empty_text.contains("Showing 0 of 0 findings"));
@@ -680,7 +680,7 @@ fn pdf_consumer_does_not_promote_unknown_coverage_to_success() -> Result<(), Box
     let mut file = published.open_file()?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
-    let text = pdf_extract::extract_text_from_mem(&bytes)?;
+    let text = inventory_assessment::report::pdf::extract::extract_text_from_mem(&bytes)?;
     check!(text.contains("Coverage status: PARTIAL - incomplete or unknown coverage"));
     check!(text.contains("Unknown resources: 1; coverage complete: no"));
     check!(text.contains("Resource [redacted]: eligible Unknown; observed no; evidence available"));

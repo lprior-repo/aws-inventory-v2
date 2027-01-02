@@ -25,7 +25,7 @@ inventory-wire = { path = "../wire" }
 minicbor.workspace = true
 num-bigint = "0.5.1"
 num-integer = "0.1.47"
-parquet = { version = "=60.2.0", default-features = false, features = ["snap"] }
+parquet = { version = "=60.3.0", default-features = false, features = ["snap"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
@@ -52,7 +52,6 @@ aws-types = "1.7.0"
 inventory-engine = { workspace = true, features = ["memory-shadow"] }
 inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }
 loom = "0.7.3"
-pdf-extract = "0.12"
 proptest.workspace = true
 sqlx.workspace = true
 xmlparser = "=0.13.6"
