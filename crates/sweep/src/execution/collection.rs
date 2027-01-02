@@ -327,6 +327,7 @@ fn context<'a, 'catalog, C: CredentialSource, S: InventoryStore>(
         evidence: evidence::Evidence::default(),
         lead_roots: Default::default(),
         page_slots: None,
+        repeat_scan: crate::repeat_scan::State::default(),
         progress,
     })
 }

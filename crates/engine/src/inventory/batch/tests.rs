@@ -246,6 +246,7 @@ fn finish(index: usize) -> Result<WorkCommit, Box<dyn std::error::Error>> {
         outcome: ScopeOutcome::Complete,
         observed_at_ms: 1,
         detail: None,
+        carry_forward: None,
     }))
 }
 

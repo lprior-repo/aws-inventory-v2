@@ -129,6 +129,9 @@ async fn stage_lease(
     if let Some(stage) = excluded_stage(context, &lease, plan, &setup.cursor) {
         return stage;
     }
+    if let Some(stage) = crate::repeat_scan::stage::repeat_scan_stage(context, &lease, plan).await {
+        return stage;
+    }
     if let Some(stage) = derived_empty_stage(context, &lease, plan).await {
         return stage;
     }
@@ -485,7 +488,7 @@ struct PageParts {
     rows: u64,
     skipped_child_requests: u64,
 }
-pub(super) enum PageStage {
+pub(crate) enum PageStage {
     Commit {
         commit: Box<PageCommit>,
         keep: bool,
@@ -495,6 +498,11 @@ pub(super) enum PageStage {
     },
     Finalize {
         outcome: StoredOutcome,
+        detail: Option<&'static str>,
+    },
+    CarryForward {
+        previous_sweep: inventory_engine::inventory::SweepId,
+        observed_at_ms: i64,
         detail: Option<&'static str>,
     },
     Failure {
@@ -512,7 +520,10 @@ impl PageStage {
                 .next_token
                 .as_ref()
                 .map(|token| lease.provisional_continuation(token.clone())),
-            Self::Commit { .. } | Self::Finalize { .. } | Self::Failure { .. } => None,
+            Self::Commit { .. }
+            | Self::Finalize { .. }
+            | Self::CarryForward { .. }
+            | Self::Failure { .. } => None,
         }
     }
 }
@@ -685,6 +696,29 @@ pub(super) async fn commit_stage(
             context.bootstrap.metrics,
             finalize(context.store, lease, outcome, detail).await,
         ),
+        PageStage::CarryForward {
+            previous_sweep,
+            observed_at_ms,
+            detail,
+        } => {
+            let result = settlement::carry_forward(
+                context.store,
+                lease.clone(),
+                &previous_sweep,
+                observed_at_ms,
+                detail,
+            )
+            .await;
+            if matches!(result, Err(SweepError::Store(inventory_engine::inventory::StoreError::CarryStaleLease))) {
+                return settled(context.bootstrap.metrics, Ok(SweepSummary::default()));
+            }
+            if result.is_err() {
+                context.repeat_scan.bypass_scope(lease.scope());
+                let stage = Box::pin(stage_lease(context, lease.clone(), false)).await;
+                return Box::pin(commit_stage(context, stage, lease)).await;
+            }
+            settled(context.bootstrap.metrics, result)
+        }
         PageStage::Failure {
             error: SweepError::Api(inventory_engine::limiter::ApiError::BucketSaturated),
             ..

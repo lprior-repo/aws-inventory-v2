@@ -42,6 +42,7 @@ fn finish(index: usize, token: Option<Vec<u8>>) -> TestResult<WorkCommit> {
         observed_at_ms: 10,
         outcome: ScopeOutcome::Complete,
         detail: None,
+        carry_forward: None,
     }))
 }
 

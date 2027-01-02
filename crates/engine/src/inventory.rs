@@ -63,7 +63,9 @@ pub use projection_types::{
 };
 #[cfg(feature = "memory-shadow")]
 pub use staged_work::{PreparedStage, StageError, StageLimits, StagedWork};
-pub use store_api::{InventoryStore, ProjectionDelivery, ProjectionSnapshotRead, ProjectionStore};
+pub use store_api::{
+    CompletedSweep, InventoryStore, ProjectionDelivery, ProjectionSnapshotRead, ProjectionStore,
+};
 pub use sweep_history::{LastSweep, RunStart, decide_start, last_completed_sweep, plan_run};
 pub use unobserved::UnobservedScope;
 pub use work::{
@@ -100,6 +102,8 @@ pub enum StoreError {
     CatalogMismatch,
     #[error("stale or invalid work lease")]
     StaleLease,
+    #[error("carried scope lease was lost or expired")]
+    CarryStaleLease,
     #[cfg(feature = "memory-shadow")]
     #[error("operation cancelled before durable publication")]
     Cancelled,

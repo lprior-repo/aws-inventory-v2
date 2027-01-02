@@ -32,6 +32,7 @@ fn finish() -> Result<WorkCommit, Box<dyn std::error::Error>> {
         outcome: ScopeOutcome::Inaccessible,
         observed_at_ms: 1,
         detail: Some("fixture".to_owned()),
+        carry_forward: None,
     }))
 }
 

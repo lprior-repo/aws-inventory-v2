@@ -7,6 +7,14 @@ use super::{
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{AccountId, ResourceKey, ScopeOutcome};
 
+#[derive(Clone, Debug)]
+pub struct CompletedSweep {
+    pub sweep_id: SweepId,
+    pub started_at_ms: i64,
+    pub authority_fingerprint: [u8; 32],
+    pub observations: Vec<(inventory_core::inventory::ScopeKey, i64)>,
+}
+
 pub trait InventoryStore: Send + Sync {
     fn validate_catalog(
         &self,
@@ -146,6 +154,21 @@ pub trait InventoryStore: Send + Sync {
         &self,
         sweep: &SweepId,
     ) -> impl Future<Output = Result<SweepSummary, StoreError>> + Send;
+    fn previous_complete_observations(
+        &self,
+        _account: &AccountId,
+    ) -> impl Future<Output = Result<Option<CompletedSweep>, StoreError>> + Send {
+        async { Ok(None) }
+    }
+    fn carry_forward_scope(
+        &self,
+        _lease: WorkLease,
+        _previous_sweep: &SweepId,
+        _observed_at_ms: i64,
+        _detail: Option<&str>,
+    ) -> impl Future<Output = Result<ChangeStats, StoreError>> + Send {
+        async { Err(StoreError::Invalid("scope carry-forward is unsupported")) }
+    }
     fn registry(&self) -> &SchemaRegistry;
 }
 
