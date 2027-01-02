@@ -75,6 +75,21 @@ pub fn select_group(estate: &Estate, key: &str, value: &str) -> Estate {
     Estate { nodes: nodes.into(), edges, ..Estate::default() }
 }
 
+pub fn resource_shown_count(estate: &Estate) -> usize {
+    estate.nodes.iter().filter(|row| !row.key.starts_with(inventory_relationships::tags::HUB_PREFIX)).count()
+}
+
+pub fn tag_scope_label(key: &str, shown: usize, untagged: usize, unknown: usize) -> String {
+    let mut parts = vec![format!("Showing {shown}.")];
+    if untagged > 0 {
+        parts.push(format!("{untagged} have no \"{key}\" tag."));
+    }
+    if unknown > 0 {
+        parts.push(format!("{unknown} have unknown tags."));
+    }
+    parts.join(" ")
+}
+
 pub fn group_member_count(estate: &Estate) -> usize {
     estate.nodes.len()
 }
@@ -424,6 +439,19 @@ mod tests {
         assert_eq!(untagged_count(&estate, "app"), 1);
         assert_eq!(unknown_count(&estate, "app"), 1);
         assert_eq!(has_key_count(&estate, "app") + untagged_count(&estate, "app") + unknown_count(&estate, "app"), estate.nodes.len());
+    }
+
+    #[test]
+    fn tag_scope_label_omits_zero_parts_and_counts_resources_only() {
+        let estate = Estate {
+            nodes: vec![row("a", &[("app", "alpha")]), row("b", &[("app", "beta")]), row("c", &[("team", "ops")])].into(),
+            ..Estate::default()
+        };
+        assert_eq!(resource_shown_count(&estate), 3);
+        assert_eq!(tag_scope_label("app", 12, 3, 7), "Showing 12. 3 have no \"app\" tag. 7 have unknown tags.");
+        assert_eq!(tag_scope_label("app", 12, 0, 7), "Showing 12. 7 have unknown tags.");
+        assert_eq!(tag_scope_label("app", 12, 3, 0), "Showing 12. 3 have no \"app\" tag.");
+        assert_eq!(tag_scope_label("app", 12, 0, 0), "Showing 12.");
     }
 
     #[test]
