@@ -149,6 +149,11 @@ impl TopologyPath {
         true
     }
 
+    #[cfg(test)]
+    pub fn result_is_none(&self) -> bool {
+        self.result.is_none()
+    }
+
     pub fn status(&self) -> &str {
         if let Some(note) = &self.portable_note {
             return note;

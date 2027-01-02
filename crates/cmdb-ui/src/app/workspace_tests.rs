@@ -2040,7 +2040,7 @@ fn given_endpoints_without_a_database_when_the_comparison_path_launches_then_the
         app.topology_path.status(),
         "No database is configured, so the path was not searched."
     );
-    assert!(app.topology_path.result.is_none());
+    assert!(app.topology_path.result_is_none());
     assert!(!app.comparison_path_queued);
     Ok(())
 }

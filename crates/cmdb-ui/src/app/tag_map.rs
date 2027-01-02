@@ -59,7 +59,7 @@ impl<'a> inventory_relationships::tags::TaggedResource for KeyScoped<'a> {
         self.row.coverage()
     }
 
-    fn tags(&self) -> impl Iterator<Item = inventory_relationships::tags::TagPair<'a>> {
+    fn tags(&self) -> impl Iterator<Item = inventory_relationships::tags::TagPair<'_>> {
         self.pairs.iter().map(|pair| inventory_relationships::tags::TagPair {
             key: pair.key,
             value: pair.value,
@@ -88,7 +88,7 @@ pub fn has_key_count(estate: &Estate, key: &str) -> usize {
 }
 
 pub fn unknown_count(estate: &Estate, key: &str) -> usize {
-    estate.nodes.iter().filter(|row| (row.tag_observation.is_none() || row.tag_observation.is_some_and(|observation| observation.coverage != inventory_core::inventory::TagCoverage::Complete)) && !row.tags.iter().any(|tag| tag.key == key)).count()
+    estate.nodes.iter().filter(|row| (row.tag_observation.is_none() || row.tag_observation.as_ref().is_some_and(|observation| observation.coverage != inventory_core::inventory::TagCoverage::Complete)) && !row.tags.iter().any(|tag| tag.key == key)).count()
 }
 
 pub fn select_group(estate: &Estate, key: &str, value: &str) -> Estate {
@@ -139,7 +139,7 @@ pub fn untagged_count(estate: &Estate, key: &str) -> usize {
     estate
         .nodes
         .iter()
-        .filter(|row| row.tag_observation.is_some_and(|observation| observation.coverage == inventory_core::inventory::TagCoverage::Complete) && !row.tags.iter().any(|tag| tag.key == key))
+        .filter(|row| row.tag_observation.as_ref().is_some_and(|observation| observation.coverage == inventory_core::inventory::TagCoverage::Complete) && !row.tags.iter().any(|tag| tag.key == key))
         .count()
 }
 

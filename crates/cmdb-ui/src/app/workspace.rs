@@ -782,7 +782,12 @@ impl App {
         toggle.set_visible(cx, can_sample && self.view_mode == ViewMode::Estate);
         toggle.set_text(cx, if sample { "Show all" } else { "12k view" });
         let no_bench = present_table.filter().class == crate::data::RecordClass::WithoutBenchmarks;
-        let grouping_key = self.tag_mode.then(|| self.tag_projection.counts_for(present_table.estate(), &self.tag_key).2).flatten();
+        let (untagged, unknown, grouping_key) = if self.tag_mode {
+            let (untagged, unknown, grouping_key) = self.tag_projection.counts_for(present_table.estate(), &self.tag_key);
+            (untagged, unknown, grouping_key)
+        } else {
+            (0, 0, None)
+        };
         let (shown, fingerprint) = if self.tag_mode && self.tag_key.contains('=') {
             let (key, value) = self.tag_key.split_once('=').unwrap_or_default();
             self.tag_projection.get_group(present_table.estate(), key, value)
@@ -801,7 +806,6 @@ impl App {
             .widget(cx, ids!(estate_tag_key))
             .set_visible(cx, self.tag_mode && self.view_mode == ViewMode::Estate);
         let (untagged, unknown) = if self.tag_mode && !self.tag_key.is_empty() {
-            let (untagged, unknown, _) = self.tag_projection.counts_for(present_table.estate(), &self.tag_key);
             (untagged, unknown)
         } else {
             (0, 0)
