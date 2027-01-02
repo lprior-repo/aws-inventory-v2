@@ -53,6 +53,22 @@ impl Counts {
 pub(crate) struct CostReport {
     pub entries: Vec<Entry>,
     pub counts: Counts,
+    pub missing: BTreeMap<&'static str, usize>,
+}
+
+impl CostReport {
+    pub(crate) fn not_assessed_reason(&self) -> String {
+        if self.missing.is_empty() {
+            return String::new();
+        }
+        let reasons = self
+            .missing
+            .iter()
+            .map(|(reason, count)| format!("{reason} ({})", super::number(*count)))
+            .collect::<Vec<_>>()
+            .join("; ");
+        format!("Not checked: {reasons}.")
+    }
 }
 
 #[derive(Default)]
@@ -104,6 +120,10 @@ pub(crate) fn build_report(rows: &[Assessment<'_>]) -> CostReport {
     }
     for group in groups.values() {
         add_group(&mut report, group);
+        for &reason in group.missing.keys() {
+            let total = report.missing.entry(reason).or_default();
+            *total = total.saturating_add(1);
+        }
     }
     report.entries.sort_by(|a, b| {
         a.state
@@ -341,6 +361,22 @@ mod tests {
         assert_eq!(first.amount, "No price");
         assert_eq!(report.counts.usd_micros, 0);
         assert_eq!(report.counts.unpriced, 1);
+    }
+
+    #[test]
+    fn not_assessed_reasons_name_the_missing_data() {
+        let report = build_report(&missing());
+        assert_eq!(
+            report.not_assessed_reason(),
+            format!("Not checked: billing data ({}).", CHECKS.len())
+        );
+        let check = CHECKS.first().expect("registered check");
+        let report = build_report(&[Assessment {
+            check,
+            item: None,
+            disposition: Disposition::NoFinding,
+        }]);
+        assert_eq!(report.not_assessed_reason(), "");
     }
 
     #[test]
