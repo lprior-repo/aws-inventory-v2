@@ -163,6 +163,8 @@ impl NestedFixture {
             target_mode: RelationTargetMode::SelectedFields,
             guard: None,
             components: Box::new([]),
+    json_doc: None,
+        json_doc: None,
         };
         let scope = ScopeKey::new(
             account.clone(),

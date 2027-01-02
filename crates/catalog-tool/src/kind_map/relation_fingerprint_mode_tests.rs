@@ -67,6 +67,7 @@ fn parent_and_compound_metadata_cannot_share_a_unary_review_receipt() -> TestRes
         relation: parent.relation.clone(),
         scope: parent.scope.clone(),
         guard: None,
+        json_doc: None,
     };
     let unary_hash = digest(&[unary], &[], &[]);
     let parent_hash = digest(&[], &[parent], &[]);

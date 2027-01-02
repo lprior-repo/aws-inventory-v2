@@ -154,6 +154,7 @@ fn encode_compound(
         relation: row.relation.clone(),
         scope: row.scope.clone(),
         guard: None,
+        json_doc: None,
     };
     let Value::Map(mut fields) = encode(&base, services)? else {
         return Err(RuntimeCatalogCompileError::KindContext {
@@ -207,9 +208,12 @@ fn encode(
             ),
         ),
         (10, Value::Int(origin)),
-        (11, Value::Int(path_mode(source_path))),
+        (11, Value::Int(if row.json_doc.is_some() { 2 } else { path_mode(source_path) })),
         (12, Value::Int(target_mode)),
     ];
+    if let Some(json_doc) = row.json_doc {
+        fields.push((15, Value::Int(json_doc)));
+    }
     if let Some(guard) = &row.guard {
         fields.push(encode_guard(guard, services)?);
     }

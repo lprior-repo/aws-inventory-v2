@@ -5,10 +5,14 @@ mod accelerator;
 mod declared;
 #[path = "request_relation_tests/elbv2.rs"]
 mod elbv2;
+#[path = "request_relation_tests/json_doc.rs"]
+mod json_doc;
 #[path = "request_relation_tests/lambda.rs"]
 mod lambda;
 #[path = "request_relation_tests/nested.rs"]
 mod nested;
+#[path = "request_relation_tests/serverless.rs"]
+mod serverless;
 #[path = "request_relation_tests/typed.rs"]
 mod typed;
 use crate::execution::page::consumer_index::ConsumerIndex;
@@ -93,6 +97,8 @@ fn typed_rule()
         target_mode: RelationTargetMode::SelectedFields,
         guard: None,
         components: Box::new([]),
+    json_doc: None,
+        json_doc: None,
         scope: RelationScope::AccountRegion,
         owner: ReferenceOwnerRule::ExecutionAccount,
     })

@@ -488,3 +488,37 @@ fn ec2_instance_volume_attachment_uses_the_exact_nested_output_path() -> TestRes
     assert!(links.next().is_none());
     Ok(())
 }
+
+#[test]
+fn serverless_relations_preserve_exact_join_paths_and_scope() -> TestResult {
+    let map = embedded(include_bytes!(
+        "../../../../../../catalog/cloudcontrol-universal.json"
+    ))?;
+    for (source, path, target, target_path, label, scope) in [
+        ("AWS::StepFunctions::StateMachine", "roleArn", "AWS::IAM::Role", "Arn", "ASSUMES_ROLE", "account"),
+        ("AWS::Lambda::EventSourceMapping", "FunctionArn", "AWS::Lambda::Function", "FunctionArn", "USES_FUNCTION", "arn_region"),
+        ("AWS::Lambda::EventSourceMapping", "EventSourceArn", "AWS::SQS::Queue", "QueueArn", "USES_QUEUE", "arn_region"),
+        ("AWS::Lambda::Function", "DeadLetterConfig.TargetArn", "AWS::SQS::Queue", "QueueArn", "USES_DLQ", "arn_region"),
+        ("AWS::Lambda::Function", "KmsKeyArn", "AWS::KMS::Key", "KeyArn", "ENCRYPTED_BY", "arn_region"),
+        ("AWS::SNS::Subscription", "TopicArn", "AWS::SNS::Topic", "TopicArn", "USES_TOPIC", "account_region"),
+        ("AWS::SNS::Subscription", "Endpoint", "AWS::SQS::Queue", "QueueArn", "USES_QUEUE", "arn_region"),
+        ("AWS::SNS::Subscription", "Endpoint", "AWS::Lambda::Function", "FunctionArn", "USES_FUNCTION", "arn_region"),
+        ("AWS::SQS::Queue", "Attributes.KmsMasterKeyId", "AWS::KMS::Key", "KeyArn", "ENCRYPTED_BY", "arn_region"),
+        ("AWS::DynamoDB::Table", "SSEDescription.KMSMasterKeyArn", "AWS::KMS::Key", "KeyArn", "ENCRYPTED_BY", "arn_region"),
+        ("AWS::Events::Target", "Arn", "AWS::Lambda::Function", "FunctionArn", "USES_FUNCTION", "arn_region"),
+        ("AWS::Events::Target", "Arn", "AWS::SQS::Queue", "QueueArn", "USES_QUEUE", "arn_region"),
+        ("AWS::Events::Target", "Arn", "AWS::SNS::Topic", "TopicArn", "USES_TOPIC", "arn_region"),
+        ("AWS::Events::Target", "DeadLetterConfig.Arn", "AWS::SQS::Queue", "QueueArn", "USES_DLQ", "arn_region"),
+    ] {
+        assert!(
+            map.relations().iter().any(|row| row.source_kind == source
+                && source_fields(row) == Some(path)
+                && row.target_kinds.primary() == target
+                && target_fields(row) == Some(target_path)
+                && row.relation == label
+                && row.scope == scope),
+            "{source}.{path}"
+        );
+    }
+    Ok(())
+}

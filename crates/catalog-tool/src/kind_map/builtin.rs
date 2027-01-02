@@ -27,6 +27,10 @@ mod operation;
 mod operation_remainder;
 #[path = "builtin_relation.rs"]
 mod relation;
+#[path = "json_doc_relations.rs"]
+mod json_doc_relations;
+#[path = "serverless_relations.rs"]
+mod serverless_relations;
 
 const EMPTY: MappingSource<'static> = MappingSource {
     version: 1,
@@ -141,6 +145,8 @@ fn sources() -> impl Iterator<Item = super::MappingSource<'static>> + Clone {
         .chain(family_l_p::SOURCES.iter().copied())
         .chain(family_q_s::SOURCES.iter().copied())
         .chain(family_t_z::SOURCES.iter().copied())
+        .chain(std::iter::once(json_doc_relations::SOURCE))
+    .chain(std::iter::once(serverless_relations::SOURCE))
 }
 
 #[cfg(test)]

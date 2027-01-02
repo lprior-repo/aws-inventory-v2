@@ -120,6 +120,7 @@ pub(super) fn relation(
         relation: entry.relation.to_owned(),
         scope: entry.scope.to_owned(),
         guard,
+        json_doc: entry.json_doc,
     })
 }
 
