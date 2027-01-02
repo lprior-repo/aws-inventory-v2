@@ -788,6 +788,22 @@ impl App {
         } else {
             (present_table.estate(), present_table.estate_fingerprint())
         };
+        self.ui
+            .widget(cx, ids!(estate_tag_key))
+            .set_visible(cx, self.tag_mode && self.view_mode == ViewMode::Estate);
+        let untagged = if self.tag_mode && !self.tag_key.is_empty() {
+            crate::app::tag_map::untagged_count(present_table.estate(), &self.tag_key)
+        } else {
+            0
+        };
+        let unknown = if self.tag_mode && !self.tag_key.is_empty() {
+            crate::app::tag_map::unknown_count(present_table.estate(), &self.tag_key)
+        } else {
+            0
+        };
+        let untagged_label = self.ui.label(cx, ids!(estate_tag_untagged));
+        untagged_label.set_visible(cx, self.tag_mode && !self.tag_key.is_empty() && self.view_mode == ViewMode::Estate);
+        untagged_label.set_text(cx, &crate::app::tag_map::tag_scope_label(&self.tag_key, crate::app::tag_map::resource_shown_count(&shown), untagged, unknown));
         self.ui.button(cx, ids!(estate_tags)).set_text(
             cx,
             if self.tag_mode {
