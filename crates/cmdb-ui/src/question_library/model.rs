@@ -1,7 +1,7 @@
 use crate::palette::{contains_search, search_key};
 use inventory_assessment::query::library::capture_decision::Reason;
-use inventory_assessment::query::library::{Question, Subject};
 use inventory_assessment::query::library::{LibraryRunError, QuestionDocumentation};
+use inventory_assessment::query::library::{Question, Subject};
 use inventory_assessment::query::q03::{ColumnSchema, EvalRow, QueryOutcome, Scalar};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,8 +67,14 @@ impl Entry {
         let mut text = String::new();
         text.push_str(&format!("{}\n{}\n", self.id, self.title));
         text.push_str(&format!("Subject: {}\n", self.subject_label));
-        text.push_str(&format!("Eligibility: {}\n", self.documentation.eligibility));
-        text.push_str(&format!("Input units: {}\n", self.documentation.input_units));
+        text.push_str(&format!(
+            "Eligibility: {}\n",
+            self.documentation.eligibility
+        ));
+        text.push_str(&format!(
+            "Input units: {}\n",
+            self.documentation.input_units
+        ));
         if let Some(answer) = self.answered_answer() {
             text.push_str(&format!(
                 "Answered: {} rows, {} columns\n",
@@ -247,7 +253,8 @@ pub(crate) fn from_library_error(
     }
 }
 
-pub(crate) const NO_CATALOG: &str = "Questions need the AWS service catalog, and this database has none.";
+pub(crate) const NO_CATALOG: &str =
+    "Questions need the AWS service catalog, and this database has none.";
 pub(crate) const UNREADABLE_CATALOG: &str =
     "Questions need the AWS service catalog, and this database's copy can't be read.";
 
@@ -407,11 +414,11 @@ mod tests {
     };
     use inventory_assessment::query::library::run::run_library;
     use inventory_core::catalog::runtime::RuntimeCatalog;
+    use inventory_core::inventory::ScopeOutcome;
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
     use inventory_core::record::{FieldId, KeyRef, Record, RecordBuilder, ValueRef};
     use inventory_read::native::NativeReadContract;
     use inventory_read::pg::StoredScopeOutcome;
-    use inventory_core::inventory::ScopeOutcome;
     use tokio_util::sync::CancellationToken;
 
     fn catalog() -> RuntimeCatalog<'static> {
@@ -434,9 +441,21 @@ mod tests {
     }
 
     fn record(text: &str) -> Record {
-        let mut builder = RecordBuilder::new(text.len().saturating_add(1_024).min(inventory_core::record::MAX_RECORD_BYTES), 8, 4).unwrap();
+        let mut builder = RecordBuilder::new(
+            text.len()
+                .saturating_add(1_024)
+                .min(inventory_core::record::MAX_RECORD_BYTES),
+            8,
+            4,
+        )
+        .unwrap();
         builder.begin_map(None).unwrap();
-        builder.scalar(Some(KeyRef::Field(FieldId::new(13_214).unwrap())), ValueRef::Text(text)).unwrap();
+        builder
+            .scalar(
+                Some(KeyRef::Field(FieldId::new(13_214).unwrap())),
+                ValueRef::Text(text),
+            )
+            .unwrap();
         builder.end().unwrap();
         builder.finish().unwrap()
     }
@@ -444,38 +463,71 @@ mod tests {
     #[tokio::test]
     async fn branched_root_missing_is_not_assessed_never_answered() {
         let catalog = catalog();
-        let registration = inventory_assessment::query::library::subject_fields::subject_registration(&catalog, Subject::Instances).unwrap();
+        let registration =
+            inventory_assessment::query::library::subject_fields::subject_registration(
+                &catalog,
+                Subject::Instances,
+            )
+            .unwrap();
         let kind = Kind::parse(Subject::Instances.catalog_kind()).unwrap();
         let planned = planned_roots(&catalog, Subject::Instances).unwrap();
         let observed = captured_coverage(
-            &planned.iter().take(1).map(|root| {
-                let account = AccountId::parse("111111111111").unwrap();
-                let region = Region::parse("us-east-1").unwrap();
-                let key = inventory_assessment::query::library::capture::planned_key(&account, &region, root).unwrap();
-                StoredScopeOutcome {
-                    scope_key: key.into_boxed_slice(),
-                    account,
-                    region,
-                    service: root.service.clone(),
-                    operation: root.operation.clone(),
-                    has_parent: false,
-                    outcome: ScopeOutcome::Complete,
-                }
-            }).collect::<Vec<_>>(),
+            &planned
+                .iter()
+                .take(1)
+                .map(|root| {
+                    let account = AccountId::parse("111111111111").unwrap();
+                    let region = Region::parse("us-east-1").unwrap();
+                    let key = inventory_assessment::query::library::capture::planned_key(
+                        &account, &region, root,
+                    )
+                    .unwrap();
+                    StoredScopeOutcome {
+                        scope_key: key.into_boxed_slice(),
+                        account,
+                        region,
+                        service: root.service.clone(),
+                        operation: root.operation.clone(),
+                        has_parent: false,
+                        outcome: ScopeOutcome::Complete,
+                    }
+                })
+                .collect::<Vec<_>>(),
             &planned,
             &kind,
         );
-        let capture = build_capture(contract(&catalog), &registration, &kind, observed, vec![
-            (ResourceKey {
-                account: AccountId::parse("111111111111").unwrap(),
-                region: Region::parse("us-east-1").unwrap(),
-                kind: kind.clone(),
-                id: ResourceId::parse("i-1").unwrap(),
-            }, record("running")),
-        ]).unwrap();
-        let answer = run_library(&capture, Subject::Instances, Question::Identifiers, None, None, inventory_assessment::query::q03::QueryBudget::default(), &CancellationToken::new()).await;
+        let capture = build_capture(
+            contract(&catalog),
+            &registration,
+            &kind,
+            observed,
+            vec![(
+                ResourceKey {
+                    account: AccountId::parse("111111111111").unwrap(),
+                    region: Region::parse("us-east-1").unwrap(),
+                    kind: kind.clone(),
+                    id: ResourceId::parse("i-1").unwrap(),
+                },
+                record("running"),
+            )],
+        )
+        .unwrap();
+        let answer = run_library(
+            &capture,
+            Subject::Instances,
+            Question::Identifiers,
+            None,
+            None,
+            inventory_assessment::query::q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await;
         assert!(answer.is_err());
-        let entry = from_library_error(Subject::Instances, Question::Identifiers, inventory_assessment::query::library::LibraryRunError::CoverageIncomplete);
+        let entry = from_library_error(
+            Subject::Instances,
+            Question::Identifiers,
+            inventory_assessment::query::library::LibraryRunError::CoverageIncomplete,
+        );
         assert_eq!(entry.state, State::NotAssessed);
         assert_ne!(entry.state, State::Answered);
     }
@@ -486,9 +538,21 @@ mod tests {
             Question::Identifiers,
             QueryOutcome::Complete {
                 columns: vec![
-                    ColumnSchema::new("account_id", inventory_assessment::query::q03::ScalarType::Text, false),
-                    ColumnSchema::new("region", inventory_assessment::query::q03::ScalarType::Text, false),
-                    ColumnSchema::new("resource_id", inventory_assessment::query::q03::ScalarType::Text, false),
+                    ColumnSchema::new(
+                        "account_id",
+                        inventory_assessment::query::q03::ScalarType::Text,
+                        false,
+                    ),
+                    ColumnSchema::new(
+                        "region",
+                        inventory_assessment::query::q03::ScalarType::Text,
+                        false,
+                    ),
+                    ColumnSchema::new(
+                        "resource_id",
+                        inventory_assessment::query::q03::ScalarType::Text,
+                        false,
+                    ),
                 ],
                 rows: vec![EvalRow(vec![
                     Scalar::Text(std::sync::Arc::from("111111111111")),
@@ -496,9 +560,7 @@ mod tests {
                     Scalar::Text(std::sync::Arc::from("i-0123")),
                 ])],
                 provenance: inventory_assessment::query::q03::QueryProvenance::new(
-                    "rev-1",
-                    1,
-                    [1; 32],
+                    "rev-1", 1, [1; 32],
                 ),
             },
         )
@@ -511,16 +573,27 @@ mod tests {
         assert_eq!(entries.len(), Subject::ALL.len() * Question::ALL.len());
         assert_eq!(entries.first().map(|entry| entry.id.as_str()), Some("Q11"));
         assert_eq!(entries.last().map(|entry| entry.id.as_str()), Some("Q205"));
-        assert!(entries.iter().all(|entry| entry.state == State::NotAssessed));
+        assert!(
+            entries
+                .iter()
+                .all(|entry| entry.state == State::NotAssessed)
+        );
     }
 
     #[test]
     fn complete_outcome_is_answered_with_rows() {
         let entry = complete_entry();
         assert_eq!(entry.state, State::Answered);
-        assert_eq!(entry.answer.as_ref().map(|answer| answer.row_count()), Some(1));
         assert_eq!(
-            entry.answer.as_ref().and_then(|answer| answer.rows.first().and_then(|row| row.first())).map(String::as_str),
+            entry.answer.as_ref().map(|answer| answer.row_count()),
+            Some(1)
+        );
+        assert_eq!(
+            entry
+                .answer
+                .as_ref()
+                .and_then(|answer| answer.rows.first().and_then(|row| row.first()))
+                .map(String::as_str),
             Some("111111111111")
         );
     }
@@ -531,15 +604,25 @@ mod tests {
             Question::Identifiers,
             QueryOutcome::Complete {
                 columns: vec![
-                    ColumnSchema::new("account_id", inventory_assessment::query::q03::ScalarType::Text, false),
-                    ColumnSchema::new("region", inventory_assessment::query::q03::ScalarType::Text, false),
-                    ColumnSchema::new("resource_id", inventory_assessment::query::q03::ScalarType::Text, false),
+                    ColumnSchema::new(
+                        "account_id",
+                        inventory_assessment::query::q03::ScalarType::Text,
+                        false,
+                    ),
+                    ColumnSchema::new(
+                        "region",
+                        inventory_assessment::query::q03::ScalarType::Text,
+                        false,
+                    ),
+                    ColumnSchema::new(
+                        "resource_id",
+                        inventory_assessment::query::q03::ScalarType::Text,
+                        false,
+                    ),
                 ],
                 rows: Vec::new(),
                 provenance: inventory_assessment::query::q03::QueryProvenance::new(
-                    "rev-1",
-                    1,
-                    [1; 32],
+                    "rev-1", 1, [1; 32],
                 ),
             },
         )
@@ -549,7 +632,10 @@ mod tests {
     fn complete_capture_with_no_matching_rows_is_answered_none_found() {
         let entry = empty_complete_entry();
         assert_eq!(entry.state, State::Answered);
-        assert_eq!(entry.answer.as_ref().map(|answer| answer.row_count()), Some(0));
+        assert_eq!(
+            entry.answer.as_ref().map(|answer| answer.row_count()),
+            Some(0)
+        );
         assert!(entry.missing.starts_with("None found:"));
         assert!(entry.missing.contains("complete capture"));
         assert!(is_answerable(&entry));
@@ -564,7 +650,9 @@ mod tests {
         let entry = from_outcome(
             Subject::Instances,
             Question::Identifiers,
-            QueryOutcome::Unavailable(inventory_assessment::query::q03::AsOfError::NoRevisionAtOrBefore),
+            QueryOutcome::Unavailable(
+                inventory_assessment::query::q03::AsOfError::NoRevisionAtOrBefore,
+            ),
         );
         assert_eq!(entry.state, State::NotAssessed);
         assert_eq!(entry.answer, None);
@@ -593,7 +681,9 @@ mod tests {
                 columns: Vec::new(),
                 rows: Vec::new(),
                 reason: inventory_assessment::query::q03::TruncationReason::RowLimit,
-                provenance: inventory_assessment::query::q03::QueryProvenance::new("rev-1", 1, [1; 32]),
+                provenance: inventory_assessment::query::q03::QueryProvenance::new(
+                    "rev-1", 1, [1; 32],
+                ),
             },
         );
         assert_eq!(entry.state, State::Failed);
@@ -602,7 +692,11 @@ mod tests {
 
     #[test]
     fn from_reason_coverage_incomplete_is_not_assessed() {
-        let entry = from_reason(Subject::Instances, Question::Identifiers, Reason::CoverageIncomplete);
+        let entry = from_reason(
+            Subject::Instances,
+            Question::Identifiers,
+            Reason::CoverageIncomplete,
+        );
         assert_eq!(entry.state, State::NotAssessed);
         assert_eq!(entry.answer, None);
         assert!(entry.missing.contains("coverage incomplete"));
@@ -610,7 +704,11 @@ mod tests {
 
     #[test]
     fn from_reason_db_unavailable_is_failed() {
-        let entry = from_reason(Subject::Instances, Question::Identifiers, Reason::DbUnavailable);
+        let entry = from_reason(
+            Subject::Instances,
+            Question::Identifiers,
+            Reason::DbUnavailable,
+        );
         assert_eq!(entry.state, State::Failed);
         assert_eq!(entry.answer, None);
     }
@@ -624,7 +722,9 @@ mod tests {
                 columns: Vec::new(),
                 rows: Vec::new(),
                 reason: inventory_assessment::query::q03::TruncationReason::RowLimit,
-                provenance: inventory_assessment::query::q03::QueryProvenance::new("rev-1", 1, [1; 32]),
+                provenance: inventory_assessment::query::q03::QueryProvenance::new(
+                    "rev-1", 1, [1; 32],
+                ),
             },
         );
         assert_eq!(entry.state, State::Failed);
@@ -667,10 +767,18 @@ mod tests {
             Subject::Instances,
             Question::Identifiers,
             QueryOutcome::Truncated {
-                columns: vec![ColumnSchema::new("account_id", inventory_assessment::query::q03::ScalarType::Text, false)],
-                rows: vec![EvalRow(vec![Scalar::Text(std::sync::Arc::from("111111111111"))])],
+                columns: vec![ColumnSchema::new(
+                    "account_id",
+                    inventory_assessment::query::q03::ScalarType::Text,
+                    false,
+                )],
+                rows: vec![EvalRow(vec![Scalar::Text(std::sync::Arc::from(
+                    "111111111111",
+                ))])],
                 reason: inventory_assessment::query::q03::TruncationReason::RowLimit,
-                provenance: inventory_assessment::query::q03::QueryProvenance::new("rev-1", 1, [1; 32]),
+                provenance: inventory_assessment::query::q03::QueryProvenance::new(
+                    "rev-1", 1, [1; 32],
+                ),
             },
         );
         assert_eq!(entry.state, State::Failed);
@@ -691,7 +799,10 @@ mod tests {
         let first = super::catalog().into_iter().next().expect("first entry");
         assert_eq!(first.id, "Q11");
         assert_eq!(first.title, "EC2 instances by identifier");
-        let by_account = super::catalog().into_iter().find(|e| e.question == Question::CountByAccount).expect("count by account entry");
+        let by_account = super::catalog()
+            .into_iter()
+            .find(|e| e.question == Question::CountByAccount)
+            .expect("count by account entry");
         assert_eq!(by_account.title, "EC2 instances by account");
         assert_eq!(by_account.id, "Q12");
     }
@@ -701,7 +812,12 @@ mod tests {
         for entry in super::catalog() {
             if is_answerable(&entry) {
                 assert!(!entry.missing.is_empty() || entry.answer.is_some());
-                assert!(entry.answer.as_ref().is_some_and(|answer| !answer.rows.is_empty()));
+                assert!(
+                    entry
+                        .answer
+                        .as_ref()
+                        .is_some_and(|answer| !answer.rows.is_empty())
+                );
             } else {
                 assert!(entry.answer.is_none());
                 assert!(entry.missing.starts_with("Missing stored data:"));
