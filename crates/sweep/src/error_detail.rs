@@ -84,6 +84,7 @@ fn classification(error: &SweepError) -> (&'static str, Option<&'static str>) {
         SweepError::Api(
             ApiError::UnsupportedType(_)
             | ApiError::Cancelled
+            | ApiError::BucketSaturated
             | ApiError::Exhausted(_)
             | ApiError::InvalidConfig(_)
             | ApiError::RetryAfterRejected(_),

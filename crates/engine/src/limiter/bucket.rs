@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -7,7 +7,7 @@ use super::adaptive::AdaptiveConcurrency;
 use super::pacing::PacingState;
 use super::retry::retry_kind;
 use super::stats::{Counters, gauge, increment};
-use super::{AdmissionPolicy, ApiError, BucketLimit, RetryKind};
+use super::{AdmissionPolicy, ApiError, BucketLimit, MAX_PACED_WAITERS_PER_BUCKET, RetryKind};
 
 #[derive(Debug)]
 pub(super) struct Bucket {
@@ -15,6 +15,7 @@ pub(super) struct Bucket {
     pub(super) service_concurrency: Option<Arc<AdaptiveConcurrency>>,
     pub(super) state: Mutex<PacingState>,
     pub(super) dispatch: std::sync::OnceLock<Arc<tokio::sync::Mutex<()>>>,
+    pub(super) paced_waiters: AtomicUsize,
     pub(super) details: tokio::sync::Mutex<()>,
     pub(super) turn: tokio::sync::Mutex<()>,
     requests: AtomicU64,
@@ -63,6 +64,7 @@ impl Bucket {
             service_concurrency,
             state: Mutex::new(PacingState::default()),
             dispatch: Default::default(),
+            paced_waiters: AtomicUsize::new(0),
             details: tokio::sync::Mutex::new(()),
             turn: tokio::sync::Mutex::new(()),
             requests: AtomicU64::new(requests),
@@ -70,6 +72,28 @@ impl Bucket {
             throttles: AtomicU64::new(throttles),
             peak_in_flight: AtomicU64::new(peak_in_flight),
             in_flight_at_first_throttle: Mutex::new(first_throttle),
+        }
+    }
+
+    pub(super) fn reserve_paced_waiter(self: &Arc<Self>) -> Result<PacedWaiter, ApiError> {
+        let mut waiting = self.paced_waiters.load(Ordering::Acquire);
+        loop {
+            if waiting >= MAX_PACED_WAITERS_PER_BUCKET {
+                return Err(ApiError::BucketSaturated);
+            }
+            match self.paced_waiters.compare_exchange_weak(
+                waiting,
+                waiting.saturating_add(1),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    return Ok(PacedWaiter {
+                        bucket: Arc::clone(self),
+                    });
+                }
+                Err(actual) => waiting = actual,
+            }
         }
     }
 
@@ -186,6 +210,17 @@ impl Bucket {
                 .target()
                 .and_then(|target| u64::try_from(target).ok()),
         }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct PacedWaiter {
+    bucket: Arc<Bucket>,
+}
+
+impl Drop for PacedWaiter {
+    fn drop(&mut self) {
+        self.bucket.paced_waiters.fetch_sub(1, Ordering::AcqRel);
     }
 }
 

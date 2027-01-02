@@ -157,6 +157,40 @@ async fn settle(
 #[tokio::test]
 #[cfg(unix)]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_bucket_saturation_then_released_leases_are_reclaimable_without_scope_failure()
+-> TestResult {
+    let fixture = Fixture::new("page-loop-bucket-saturation").await?;
+    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
+    let resources = test_transport::Resources::new("us-east-1").await?;
+    let progress = crate::control::Progress::new(None);
+    let context = resources.runtime(&catalog, &fixture.store, &progress)?;
+    let saturated = || page::PageStage::Failure {
+        error: SweepError::Api(ApiError::BucketSaturated),
+        output_shape: None,
+    };
+    fixture
+        .store
+        .create_sweep_manifest(&fixture.sweep, fixture.scope.account().as_str())
+        .await?;
+    let first = fixture.seed().await?;
+    assert_eq!(first.generation(), 1);
+    page::commit_stage(&context, saturated(), first).await?;
+    let second = reclaim(&fixture).await?;
+    assert_eq!(second.generation(), 3);
+    page::commit_stage(&context, saturated(), second).await?;
+    let third = reclaim(&fixture).await?;
+    assert_eq!(third.generation(), 5);
+    page::commit_stage(&context, saturated(), third).await?;
+    let summary = fixture.store.sweep_summary(&fixture.sweep).await?;
+    assert_eq!(summary.failed_scopes, 0);
+    assert_eq!(summary.complete_scopes, 0);
+    assert_eq!(summary.partial_scopes, 0);
+    Ok(())
+}
+
+#[tokio::test]
+#[cfg(unix)]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_and_visible_to_coverage_consumer()
 -> TestResult {
     let fixture = Fixture::new("page-loop-retry-exhaustion-restart").await?;
