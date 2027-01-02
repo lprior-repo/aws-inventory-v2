@@ -316,7 +316,9 @@ fn next_token(record: &Record, token_field: FieldId) -> Result<Option<String>, H
         .map_err(|_| HistoryError::Unreadable)?
     {
         Some(ValueRef::Text(token)) if !token.is_empty() => Ok(Some(String::from(token))),
-        _ => Ok(None),
+        Some(ValueRef::Text(_)) => Ok(None),
+        Some(_) => Err(HistoryError::Unreadable),
+        None => Ok(None),
     }
 }
 
@@ -424,6 +426,15 @@ mod tests {
         let mut events = Vec::new();
         append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events).expect("append");
         assert_eq!(next_token(&record, token_field).expect("token").as_deref(), Some("next"));
+    }
+
+    #[test]
+    fn non_text_next_token_forces_full_read() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let (_, token_field) = fields_for(&service);
+        let record = Record::encode(&Value::Map(BTreeMap::from([(Key::Field(token_field), Value::Number(42))]))).expect("record");
+        assert!(matches!(next_token(&record, token_field), Err(HistoryError::Unreadable)));
     }
 
     #[test]
