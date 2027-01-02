@@ -10,6 +10,7 @@ use makepad_widgets::{
 mod actions;
 #[path = "app/command_palette.rs"]
 mod command_palette;
+mod cost;
 mod drill;
 #[path = "app/exploration.rs"]
 mod exploration;
@@ -54,6 +55,7 @@ enum ViewMode {
     Saved,
     Overview,
     Tags,
+    Cost,
     Ontology,
 }
 
@@ -294,7 +296,8 @@ impl App {
                 | ViewMode::Estate
                 | ViewMode::Fleet
                 | ViewMode::Investigation
-                | ViewMode::Saved => false,
+                | ViewMode::Saved
+                | ViewMode::Cost => false,
             };
             if !needs_resources {
                 return;
@@ -556,6 +559,10 @@ impl App {
                 error,
             } => {
                 self.apply_ontology_event(cx, model, samples, error);
+                return;
+            }
+            WorkerEvent::Waste { report } => {
+                self.apply_cost_report(cx, report);
                 return;
             }
         }

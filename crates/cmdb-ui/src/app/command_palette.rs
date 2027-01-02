@@ -339,6 +339,7 @@ impl App {
             PaletteAction::GoEstate => self.set_view_mode(cx, ViewMode::Estate),
             PaletteAction::GoOverview => self.set_view_mode(cx, ViewMode::Overview),
             PaletteAction::GoTags => self.set_view_mode(cx, ViewMode::Tags),
+            PaletteAction::GoCost => self.set_view_mode(cx, ViewMode::Cost),
             PaletteAction::GoOntology => self.set_view_mode(cx, ViewMode::Ontology),
             PaletteAction::GoCollectionStatus => self.set_view_mode(cx, ViewMode::Fleet),
             PaletteAction::GoSavedViews => self.set_view_mode(cx, ViewMode::Saved),
@@ -365,6 +366,7 @@ impl App {
             | ViewMode::Table
             | ViewMode::Overview
             | ViewMode::Tags
+            | ViewMode::Cost
             | ViewMode::Fleet
             | ViewMode::Investigation
             | ViewMode::Saved => {

@@ -605,7 +605,7 @@ fn count(len: usize) -> u64 {
     u64::try_from(len).unwrap_or(u64::MAX)
 }
 
-fn record_visit_error(error: RecordVisitError<String>) -> String {
+pub(super) fn record_visit_error(error: RecordVisitError<String>) -> String {
     match error {
         RecordVisitError::Store(store_error) => store_error.to_string(),
         RecordVisitError::Limit(limit_error) => limit_error.to_string(),

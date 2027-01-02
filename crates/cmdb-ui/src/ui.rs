@@ -134,6 +134,7 @@ makepad_widgets::script_mod! {
                                 estate_tab := WorkspaceTab{text: "Resource map"}
                                 overview_tab := WorkspaceTab{text: "Overview"}
                                 tags_tab := WorkspaceTab{text: "Tags"}
+                                cost_tab := WorkspaceTab{text: "Cost"}
                                 ontology_tab := WorkspaceTab{text: "Resource types"}
                             }
                             trailing: View{
@@ -162,6 +163,11 @@ makepad_widgets::script_mod! {
                         width: Fill height: Fill
                         visible: false
                         tags_panel := mod.widgets.TagsPanel{}
+                    }
+                    cost_workspace := View{
+                        width: Fill height: Fill
+                        visible: false
+                        cost_panel := mod.widgets.CostPanel{}
                     }
                     investigation_workspace := View{
                         width: Fill height: Fill

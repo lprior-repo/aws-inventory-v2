@@ -10,15 +10,17 @@ use inventory_assessment::{
             ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
         },
     },
-    waste::registry::{CHECKS, Check, Context, Disposition, Runner, SECTION, SavingsClaim},
+    waste::registry::{
+        self, Assessment, Check, Context, Disposition, SECTION, SavingsClaim, ScopeEvidence,
+    },
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
-    inventory::{AccountId, Region, ResourceKey, ScopeOutcome},
+    inventory::{AccountId, Region, ResourceKey},
     record::Record,
 };
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 const SOURCE: &[u8] = b"inventory-snapshot";
 
@@ -28,40 +30,18 @@ pub(crate) fn context<'a>(
     scopes: &'a [super::scopes::ScopeRow],
     observed_at_ms: i64,
 ) -> Context<'a> {
-    let mut complete = BTreeMap::new();
-    for row in scopes {
-        let key = (
-            row.service.as_str(),
-            row.account.as_str(),
-            row.region.as_str(),
-            row.operation.as_str(),
-        );
-        let observed = row.outcome == ScopeOutcome::Complete;
-        complete
-            .entry(key)
-            .and_modify(|all| *all &= observed)
-            .or_insert(observed);
-    }
-    Context::new(
+    registry::context(
         catalog,
         records,
+        scopes.iter().map(|row| ScopeEvidence {
+            account: row.account.as_str(),
+            region: row.region.as_str(),
+            service: row.service.as_str(),
+            operation: row.operation.as_str(),
+            outcome: row.outcome,
+        }),
         observed_at_ms,
-        move |resource, service, operation| {
-            complete.get(&(
-                service,
-                resource.account.as_str(),
-                resource.region.as_str(),
-                operation,
-            )) == Some(&true)
-        },
     )
-}
-
-#[derive(Clone, Copy, Debug)]
-struct ResultRow<'a> {
-    check: &'static Check,
-    resource: Option<&'a ResourceKey>,
-    disposition: Disposition,
 }
 
 #[derive(Debug, Default)]
@@ -70,33 +50,10 @@ struct ScopedLog<'a> {
     subjects: BTreeMap<(&'static [u8], &'a [u8]), &'a ResourceKey>,
 }
 
-struct SnapshotRun<'r, 'a> {
-    context: &'r Context<'a>,
-    account: Option<&'r AccountId>,
-    observed_at_ms: u64,
-}
-
 #[derive(Debug)]
 pub(crate) struct Waste<'a> {
-    rows: Vec<ResultRow<'a>>,
+    rows: Vec<Assessment<'a>>,
     logs: BTreeMap<(&'a AccountId, &'a Region), ScopedLog<'a>>,
-}
-
-#[derive(Default)]
-struct Claims<'a>(BTreeSet<(&'a ResourceKey, &'static str, (u16, u8))>);
-
-impl<'a> Claims<'a> {
-    fn admit(&mut self, resource: &'a ResourceKey, claim: &SavingsClaim) -> bool {
-        self.0.insert((resource, claim.dimension, claim.month()))
-    }
-
-    fn admit_finding(&mut self, resource: &'a ResourceKey, savings: &mut Option<SavingsClaim>) {
-        if let Some(claim) = savings
-            && !self.admit(resource, claim)
-        {
-            *savings = None;
-        }
-    }
 }
 
 impl<'a> Waste<'a> {
@@ -111,96 +68,21 @@ impl<'a> Waste<'a> {
         account: Option<&AccountId>,
         observed_at_ms: u64,
     ) -> anyhow::Result<Result<Self, Refusal>> {
-        let run = SnapshotRun {
-            context,
-            account,
-            observed_at_ms,
-        };
+        let rows = registry::assess(context, account);
         let mut waste = Self {
             rows: Vec::new(),
             logs: BTreeMap::new(),
         };
-        let mut claims = Claims::default();
-        for check in CHECKS {
-            if let Some(refusal) = waste.assess_check(&run, check, &mut claims)? {
+        for row in &rows {
+            if let (Some(item), Disposition::Finding { savings, .. }) = (row.item, row.disposition)
+                && let Err(refusal) =
+                    waste.publish(row.check, item, observed_at_ms, savings.as_ref())?
+            {
                 return Ok(Err(refusal));
             }
         }
+        waste.rows = rows;
         Ok(Ok(waste))
-    }
-
-    fn assess_check(
-        &mut self,
-        run: &SnapshotRun<'_, 'a>,
-        check: &'static Check,
-        claims: &mut Claims<'a>,
-    ) -> anyhow::Result<Option<Refusal>> {
-        match check.runner {
-            Runner::Unavailable(reason) => {
-                self.rows.push(ResultRow {
-                    check,
-                    resource: None,
-                    disposition: Disposition::NotAssessed(reason),
-                });
-                Ok(None)
-            }
-            Runner::Snapshot(evaluate) => self.assess_snapshot(run, check, evaluate, claims),
-        }
-    }
-
-    fn assess_snapshot(
-        &mut self,
-        run: &SnapshotRun<'_, 'a>,
-        check: &'static Check,
-        evaluate: for<'b> fn(&Context<'b>, &ResourceKey, &Record) -> Disposition,
-        claims: &mut Claims<'a>,
-    ) -> anyhow::Result<Option<Refusal>> {
-        let context = run.context;
-        let account = run.account;
-        let before = self.rows.len();
-        let matching = context.records.iter().filter(|(key, _)| {
-            account.is_none_or(|item_account| *item_account == key.account)
-                && check.kinds.contains(&key.kind.as_str())
-        });
-        for item in matching {
-            if let Some(refusal) = self.assess_record(run, check, evaluate, claims, item)? {
-                return Ok(Some(refusal));
-            }
-        }
-        if self.rows.len() == before {
-            self.rows.push(ResultRow {
-                check,
-                resource: None,
-                disposition: Disposition::NotAssessed(
-                    "no matching resource record in the report selection",
-                ),
-            });
-        }
-        Ok(None)
-    }
-
-    fn assess_record(
-        &mut self,
-        run: &SnapshotRun<'_, 'a>,
-        check: &'static Check,
-        evaluate: for<'b> fn(&Context<'b>, &ResourceKey, &Record) -> Disposition,
-        claims: &mut Claims<'a>,
-        item: &'a (ResourceKey, Record),
-    ) -> anyhow::Result<Option<Refusal>> {
-        let (resource, record) = item;
-        let mut disposition = evaluate(run.context, resource, record);
-        if let Disposition::Finding { savings, .. } = &mut disposition {
-            claims.admit_finding(resource, savings);
-            if let Err(refusal) = self.publish(check, item, run.observed_at_ms, savings.as_ref())? {
-                return Ok(Some(refusal));
-            }
-        }
-        self.rows.push(ResultRow {
-            check,
-            resource: Some(resource),
-            disposition,
-        });
-        Ok(None)
     }
 
     fn publish(
@@ -286,7 +168,7 @@ impl<'a> Waste<'a> {
             .collect();
         let mut resources = BTreeMap::new();
         for row in &self.rows {
-            if let Some(resource) = row.resource {
+            if let Some((resource, _)) = row.item {
                 let observed = !matches!(row.disposition, Disposition::NotAssessed(_));
                 resources
                     .entry(resource)
@@ -331,16 +213,16 @@ impl<'a> Waste<'a> {
 
     pub(crate) fn json(&self) -> Value {
         json!(self.rows.iter().map(|row| {
-            let (disposition, reason, age) = row.outcome();
+            let (disposition, reason, age) = outcome(row);
             json!({
                 "check_id": row.check.id, "resource_kinds": row.check.kinds,
                 "required_evidence": row.check.required_evidence,
-                "resource": row.resource.map(|resource| json!({
+                "resource": row.item.map(|(resource, _)| json!({
                     "account": resource.account.as_str(), "region": resource.region.as_str(),
                     "kind": resource.kind.as_str(), "id": resource.id.as_str(),
                 })),
                 "disposition": disposition, "reason": reason, "age_days": age,
-                "savings": row.savings().map(|claim| json!({
+                "savings": savings(row).map(|claim| json!({
                     "dimension": claim.dimension, "billing_month": month_text(claim),
                     "usd_micros": claim.usd_micros.get(),
                 })),
@@ -350,8 +232,8 @@ impl<'a> Waste<'a> {
 
     pub(crate) fn csv_rows(&self) -> impl Iterator<Item = Vec<String>> + '_ {
         self.rows.iter().map(|row| {
-            let (disposition, reason, age) = row.outcome();
-            let fields = row.resource.map_or([""; 4], |key| {
+            let (disposition, reason, age) = outcome(row);
+            let fields = row.item.map_or([""; 4], |(key, _)| {
                 [
                     key.account.as_str(),
                     key.region.as_str(),
@@ -369,7 +251,7 @@ impl<'a> Waste<'a> {
                 },
                 age.map_or_else(String::new, |item_age| item_age.to_string()),
             ]);
-            values.extend(row.savings().map_or_else(
+            values.extend(savings(row).map_or_else(
                 || [String::new(), String::new(), String::new()],
                 |claim| {
                     [
@@ -385,9 +267,9 @@ impl<'a> Waste<'a> {
 
     pub(crate) fn pdf_lines(&self) -> impl Iterator<Item = String> + '_ {
         self.rows.iter().filter_map(|row| {
-            let (disposition, reason, age) = row.outcome();
+            let (disposition, reason, age) = outcome(row);
             let resolved_reason = reason?;
-            let subject = row.resource.map_or_else(String::new, |key| {
+            let subject = row.item.map_or_else(String::new, |(key, _)| {
                 format!(
                     " {} {} {} {}",
                     key.account.as_str(),
@@ -397,7 +279,7 @@ impl<'a> Waste<'a> {
                 )
             });
             let inner_age = age.map_or_else(String::new, |days| format!(" ({days} days)"));
-            let savings = row.savings().map_or_else(String::new, |claim| {
+            let savings_text = savings(row).map_or_else(String::new, |claim| {
                 format!(
                     "; {} micro-USD ({}, {})",
                     claim.usd_micros,
@@ -406,7 +288,7 @@ impl<'a> Waste<'a> {
                 )
             });
             Some(format!(
-                "{}{subject}: {disposition}: {resolved_reason}{inner_age}{savings}",
+                "{}{subject}: {disposition}: {resolved_reason}{inner_age}{savings_text}",
                 row.check.id
             ))
         })
@@ -418,31 +300,26 @@ fn month_text(claim: &SavingsClaim) -> String {
     format!("{year:04}-{month:02}")
 }
 
-impl ResultRow<'_> {
-    fn savings(&self) -> Option<&SavingsClaim> {
-        match &self.disposition {
-            Disposition::Finding { savings, .. } => savings.as_ref(),
-            Disposition::NoFinding | Disposition::NotAssessed(_) => None,
-        }
+const fn savings<'row>(row: &'row Assessment<'_>) -> Option<&'row SavingsClaim> {
+    match &row.disposition {
+        Disposition::Finding { savings, .. } => savings.as_ref(),
+        Disposition::NoFinding | Disposition::NotAssessed(_) => None,
     }
+}
 
-    fn outcome(&self) -> (&'static str, Option<&'static str>, Option<i64>) {
-        match self.disposition {
-            Disposition::Finding {
-                reason, age_days, ..
-            } => ("Finding", Some(reason), age_days),
-            Disposition::NoFinding => ("NoFinding", None, None),
-            Disposition::NotAssessed(reason) => ("NotAssessed", Some(reason), None),
-        }
+const fn outcome(row: &Assessment<'_>) -> (&'static str, Option<&'static str>, Option<i64>) {
+    match row.disposition {
+        Disposition::Finding {
+            reason, age_days, ..
+        } => ("Finding", Some(reason), age_days),
+        Disposition::NoFinding => ("NoFinding", None, None),
+        Disposition::NotAssessed(reason) => ("NotAssessed", Some(reason), None),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use inventory_assessment::finance::cur_line::BillingPeriod;
-    use inventory_core::inventory::{Kind, ResourceId};
-    use std::num::NonZeroU64;
 
     #[test]
     fn newly_registered_checks_report_unavailable_without_findings_or_duplicate_dispatch()
@@ -478,36 +355,6 @@ mod tests {
             );
             assert!(matching[0]["savings"].is_null());
         }
-        Ok(())
-    }
-
-    #[test]
-    fn counts_one_claim_per_resource_dimension_and_billing_month() -> anyhow::Result<()> {
-        let resource = ResourceKey {
-            account: AccountId::parse("111111111111")?,
-            region: Region::parse("us-east-1")?,
-            kind: Kind::parse("AWS::EC2::Volume")?,
-            id: ResourceId::parse("vol-test")?,
-        };
-        let other = ResourceKey {
-            region: Region::parse("us-west-2")?,
-            ..resource.clone()
-        };
-        let mut claims = Claims::default();
-        let jan = BillingPeriod::parse("2026-01")?;
-        let feb = BillingPeriod::parse("2026-02")?;
-        let storage = SavingsClaim::for_billing_month("ebs.storage", jan, NonZeroU64::MIN);
-        assert!(claims.admit(&resource, &storage));
-        assert!(!claims.admit(&resource, &storage));
-        assert!(claims.admit(&other, &storage));
-        assert!(claims.admit(
-            &resource,
-            &SavingsClaim::for_billing_month("ebs.storage", feb, NonZeroU64::MIN)
-        ));
-        assert!(claims.admit(
-            &resource,
-            &SavingsClaim::for_billing_month("ebs.iops", jan, NonZeroU64::MIN)
-        ));
         Ok(())
     }
 }

@@ -38,6 +38,9 @@ pub(super) enum Command {
         revision: u64,
         kind_counts: Vec<(String, usize)>,
     },
+    Waste {
+        revision: u64,
+    },
 }
 
 pub(super) struct Output {
@@ -65,6 +68,7 @@ pub(super) struct Revisions {
     graph: AtomicU64,
     explore: AtomicU64,
     ontology: AtomicU64,
+    waste: AtomicU64,
 }
 
 impl Revisions {
@@ -79,6 +83,12 @@ impl Revisions {
     pub fn ontology(&self) -> Result<u64, WorkerError> {
         let revision = self.next()?;
         self.ontology.store(revision, Ordering::Release);
+        Ok(revision)
+    }
+
+    pub fn waste(&self) -> Result<u64, WorkerError> {
+        let revision = self.next()?;
+        self.waste.store(revision, Ordering::Release);
         Ok(revision)
     }
 
@@ -155,6 +165,7 @@ impl Revisions {
             | WorkerEvent::Graph { .. }
             | WorkerEvent::HarnessGraph { .. } => &self.graph,
             WorkerEvent::Ontology { .. } => &self.ontology,
+            WorkerEvent::Waste { .. } => &self.waste,
         };
         latest.load(Ordering::Acquire) == revision
     }
@@ -212,6 +223,7 @@ impl Revisions {
             Command::Ontology { revision, .. } => {
                 self.ontology.load(Ordering::Acquire) == *revision
             }
+            Command::Waste { revision } => self.waste.load(Ordering::Acquire) == *revision,
         }
     }
 }
@@ -234,6 +246,7 @@ pub(super) fn current_events(
     revisions: &Revisions,
 ) -> Vec<WorkerEvent> {
     let mut explore = Vec::new();
+    let mut waste = None;
     let (status, graph, page, appended, estate, ontology) = outputs
         .take(EVENT_CAPACITY)
         .filter_map(|output| current_event(output, revisions))
@@ -250,6 +263,10 @@ pub(super) fn current_events(
                 match event {
                     WorkerEvent::ExploreAnswer { .. } => {
                         explore.push(event);
+                        (status, graph, page, appended, estate, ontology)
+                    }
+                    WorkerEvent::Waste { .. } => {
+                        waste = Some(event);
                         (status, graph, page, appended, estate, ontology)
                     }
                     WorkerEvent::GraphStatus { .. } => {
@@ -294,6 +311,7 @@ pub(super) fn current_events(
         .chain(appended)
         .chain(estate_ref)
         .chain(ontology)
+        .chain(waste)
         .chain(explore)
         .collect()
 }

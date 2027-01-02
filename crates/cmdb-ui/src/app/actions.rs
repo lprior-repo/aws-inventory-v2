@@ -390,6 +390,7 @@ impl App {
             self.estate_reload_pending = true;
             self.reset_filters(cx);
             self.refresh_ontology(cx);
+            self.refresh_cost(cx);
         } else {
             self.refresh_estate(cx);
         }
@@ -399,6 +400,7 @@ impl App {
         self.estate_reload_pending = true;
         self.request_page(cx);
         self.refresh_ontology(cx);
+        self.refresh_cost(cx);
         if let Some(mut operations) = self
             .ui
             .widget(cx, ids!(ops_panel))
@@ -574,6 +576,7 @@ impl AppMain for App {
         crate::operations::script_mod(vm);
         crate::overview::script_mod(vm);
         crate::tags::script_mod(vm);
+        crate::cost::script_mod(vm);
         crate::palette::script_mod(vm);
         crate::investigate::script_mod(vm);
         crate::workflows::script_mod(vm);
@@ -665,6 +668,14 @@ impl App {
         }
         if self.view_mode == ViewMode::Tags {
             self.handle_tag_key(
+                cx,
+                key.key_code,
+                key.modifiers.control || key.modifiers.logo,
+            );
+            return;
+        }
+        if self.view_mode == ViewMode::Cost {
+            self.handle_cost_key(
                 cx,
                 key.key_code,
                 key.modifiers.control || key.modifiers.logo,

@@ -475,6 +475,10 @@ Open **Tags** to see exact tag names, values and resource counts. Search either 
 
 Keys: Ctrl+K (or the logo key with K) focuses resource search, and Ctrl+P opens the command palette. In Inventory, the arrow keys, PageUp, PageDown, Home and End move the selection, and Alt+Up and Alt+Down also move it. Enter opens Relationships for the selected row.
 
+### Cost
+
+Open **Cost** to see all 160 checks for resources you may be paying for without using. The checks read the saved inventory and never contact AWS. Each check is **Finding**, **No finding** or **Not checked**. **Not checked** means the data it needs is missing, and the row says what that data is. It does not mean the resource is fine. Search by check, service or resource, or tick a result to narrow the list.
+
 ### Resource types
 
 The deployed map opens around IAM roles when they have recorded links. The account card shows the scope of the central kind. Each arrow follows its recorded direction. A function assumes a role and an instance profile contains a role. A managed policy attachment and a permissions boundary have separate labels. A declared trust principal alone does not establish effective access.

@@ -116,6 +116,7 @@ snapshot_queries! {
     inactive_task_definitions(keys: &[ResourceKey]) -> Vec<pg::InactiveTaskDefinition>;
     cache_generation() -> Option<pg::SnapshotGeneration>;
     revision() -> pg::Revision;
+    latest_scope_outcomes(filter: &pg::ScopeOutcomeFilter<'_>, after: Option<&[u8]>, limit: usize) -> pg::ScopeOutcomePage;
     visit_records(batch: usize, visit: impl FnMut(pg::RecordRef<'_>)) -> u64;
     visit_records_where(batch: usize, include: impl Fn(&str) -> bool, visit: impl FnMut(pg::RecordRef<'_>)) -> u64;
     visit_parent_links(batch: usize, visit: impl FnMut(&pg::ParentLink) -> bool) -> ();

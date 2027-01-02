@@ -776,11 +776,12 @@ fn given_no_loaded_rows_when_they_are_exported_then_the_panel_says_so() -> TestR
 
 #[test]
 fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_active() {
-    const CONTROLS: [TopControl; 6] = [
+    const CONTROLS: [TopControl; 7] = [
         TopControl::Inventory,
         TopControl::Estate,
         TopControl::Overview,
         TopControl::Tags,
+        TopControl::Cost,
         TopControl::Ontology,
         TopControl::CollectionStatus,
     ];
@@ -792,6 +793,7 @@ fn given_each_view_mode_when_tabs_are_styled_then_exactly_one_top_control_is_act
         (ViewMode::Estate, TopControl::Estate),
         (ViewMode::Overview, TopControl::Overview),
         (ViewMode::Tags, TopControl::Tags),
+        (ViewMode::Cost, TopControl::Cost),
         (ViewMode::Ontology, TopControl::Ontology),
         (ViewMode::Fleet, TopControl::CollectionStatus),
     ];
@@ -812,6 +814,7 @@ fn given_each_view_mode_when_the_key_hint_is_placed_then_only_the_table_shows_it
         ViewMode::Graph,
         ViewMode::Estate,
         ViewMode::Tags,
+        ViewMode::Cost,
         ViewMode::Fleet,
         ViewMode::Investigation,
         ViewMode::Saved,

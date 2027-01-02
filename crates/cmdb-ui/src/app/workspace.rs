@@ -34,11 +34,12 @@ pub(super) fn clamp_pane_width(width: f64, window: f64, minimum: f64) -> f64 {
     width.max(minimum).min(ceiling)
 }
 
-const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 6] = [
+const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 7] = [
     (TopControl::Inventory, ViewMode::Table, ids!(table_tab)),
     (TopControl::Estate, ViewMode::Estate, ids!(estate_tab)),
     (TopControl::Overview, ViewMode::Overview, ids!(overview_tab)),
     (TopControl::Tags, ViewMode::Tags, ids!(tags_tab)),
+    (TopControl::Cost, ViewMode::Cost, ids!(cost_tab)),
     (TopControl::Ontology, ViewMode::Ontology, ids!(ontology_tab)),
     (
         TopControl::CollectionStatus,
@@ -205,6 +206,7 @@ pub(super) enum TopControl {
     Estate,
     Overview,
     Tags,
+    Cost,
     Ontology,
     CollectionStatus,
 }
@@ -217,6 +219,7 @@ pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
         ViewMode::Estate => TopControl::Estate,
         ViewMode::Overview => TopControl::Overview,
         ViewMode::Tags => TopControl::Tags,
+        ViewMode::Cost => TopControl::Cost,
         ViewMode::Ontology => TopControl::Ontology,
         ViewMode::Fleet => TopControl::CollectionStatus,
     }
@@ -313,6 +316,7 @@ impl App {
             ),
             (ids!(ops_workspace), self.view_mode == ViewMode::Fleet),
             (ids!(tags_workspace), self.view_mode == ViewMode::Tags),
+            (ids!(cost_workspace), self.view_mode == ViewMode::Cost),
             (
                 ids!(overview_workspace),
                 self.view_mode == ViewMode::Overview,
@@ -611,6 +615,7 @@ impl App {
             ViewMode::Estate => {}
             ViewMode::Overview => self.activate_overview(cx),
             ViewMode::Tags => self.sync_inventory_panels(cx),
+            ViewMode::Cost => self.activate_cost(cx),
             ViewMode::Ontology => self.activate_ontology(cx),
             ViewMode::Graph | ViewMode::Table => {}
         }
@@ -660,6 +665,7 @@ impl App {
             ViewMode::Estate => self.handle_estate_actions(cx, actions),
             ViewMode::Overview => self.handle_overview_actions(cx, actions),
             ViewMode::Tags => self.handle_tags_actions(cx, actions),
+            ViewMode::Cost => self.handle_cost_actions(cx, actions),
             ViewMode::Table => self.handle_table_export(cx, actions),
             ViewMode::Ontology => self.handle_ontology_actions(cx, actions),
         }
@@ -711,6 +717,7 @@ impl App {
                 | ViewMode::Saved
                 | ViewMode::Overview
                 | ViewMode::Tags
+                | ViewMode::Cost
                 | ViewMode::Ontology => "Inventory",
             },
         );
