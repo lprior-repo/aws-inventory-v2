@@ -96,6 +96,14 @@ impl PgStore {
             .collect())
     }
 
+    pub async fn verify_durable_batch(&self, batch: &[WorkCommit]) -> bool {
+        let prepared = match batching::Prepared::work(&self.registry, batch) {
+            Ok(prepared) => prepared,
+            Err(_) => return false,
+        };
+        self.verify_durable(&prepared).await
+    }
+
     pub async fn commit_work_batch(
         &self,
         batch: Vec<WorkCommit>,
@@ -256,14 +264,49 @@ impl PgStore {
             .await?;
         match self.write_prepared::<C>(&mut tx, prepared, plan).await {
             Ok(Some(outcome)) => {
-                tx.commit().await?;
-                Ok(Some(outcome))
+                match tx.commit().await {
+                    Ok(()) => Ok(Some(outcome)),
+                    Err(error) => {
+                        if self.verify_durable(prepared).await {
+                            Ok(Some(outcome))
+                        } else {
+                            Err(error.into())
+                        }
+                    }
+                }
             }
             result => {
                 tx.rollback().await?;
                 result
             }
         }
+    }
+
+    async fn verify_durable(&self, prepared: &batching::Prepared<'_>) -> bool {
+        let Some(key) = prepared
+            .inputs
+            .iter()
+            .filter_map(|input| input.item.page())
+            .filter_map(|page| page.observations.first())
+            .next()
+            .map(|observation| observation.key())
+        else {
+            return false;
+        };
+        let mut tx = match self.pool.begin_with("BEGIN ISOLATION LEVEL READ COMMITTED").await {
+            Ok(tx) => tx,
+            Err(_) => return false,
+        };
+        let exists = sqlx::query("SELECT 1 FROM inventory.resources WHERE account=$1 AND region=$2 AND kind=$3 AND id=$4")
+            .bind(key.account.as_str())
+            .bind(key.region.as_str())
+            .bind(key.kind.as_str())
+            .bind(key.id.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .is_ok_and(|row| row.is_some());
+        let _ = tx.rollback().await;
+        exists
     }
 
     async fn write_prepared<C: batching::Collect>(

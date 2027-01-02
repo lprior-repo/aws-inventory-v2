@@ -70,9 +70,23 @@ pub(crate) async fn commit<B: Backend>(
             }
         }
         Err(error) => {
-            report(&error, batch.deliveries.len());
-            ambiguous(batch, shared);
-            Ok(())
+            if backend.verify_durable(&batch.items).await {
+                let results = batch.items.iter().map(|item| {
+                    let stats = inventory_engine::inventory::ChangeStats::default();
+                    match item {
+                        WorkCommit::Page(_) | WorkCommit::PageWithExpectedChildren { .. } => {
+                            WorkCommitResult::Page { result: inventory_engine::inventory::CommitResult { stats, next_generation: None, repeated_token: false }, kept: None }
+                        }
+                        WorkCommit::Finish(_) => WorkCommitResult::Finish(stats),
+                    }
+                }).collect::<Vec<_>>();
+                success(batch, results, shared);
+                Ok(())
+            } else {
+                report(&error, batch.deliveries.len());
+                ambiguous(batch, shared);
+                Ok(())
+            }
         }
     }
 }
