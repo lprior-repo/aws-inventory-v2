@@ -25,6 +25,10 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
             if seen.insert((target_kind.clone(), value.clone())) {
                 let mut plan = relation.clone();
                 plan.scope = scope;
+                plan.target_kind = target_kind.clone();
+                plan.target_kinds = Box::new([target_kind.clone()]);
+                plan.target_path = target_path.clone();
+                plan.relation = rel.clone();
                 plan.json_doc = Some(JsonDocPlan { kind: doc.kind, target_kind, target_path, relation: rel, scope });
                 self.push(&plan, &value, output, limit)?;
             }
@@ -87,7 +91,7 @@ fn resource_kind(resource: &str, node: &serde_json::Value) -> Result<Option<Docu
         return Ok(Some((resource.to_owned(), Kind::parse("AWS::Lambda::Function")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_FUNCTION")?, RelationScope::ArnRegion)));
     }
     if resource == "arn:aws:states:::lambda:invoke"
-        && let Some(name) = node.get("Parameters").and_then(|p| p.get("FunctionName")).and_then(|v| v.as_str()) {
+        && let Some(name) = node.get("Parameters").and_then(|p| p.get("FunctionName")).and_then(|v| v.as_str()).or_else(|| node.get("Arguments").and_then(|p| p.get("FunctionName")).and_then(|v| v.as_str())) {
             return Ok(Some((name.to_owned(), Kind::parse("AWS::Lambda::Function")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_FUNCTION")?, RelationScope::AccountRegion)));
         }
     if resource.ends_with(":sqs:sendMessage")
@@ -98,8 +102,8 @@ fn resource_kind(resource: &str, node: &serde_json::Value) -> Result<Option<Docu
         && let Some(arn) = node.get("Parameters").and_then(|p| p.get("TopicArn")).and_then(|v| v.as_str()) {
             return Ok(Some((arn.to_owned(), Kind::parse("AWS::SNS::Topic")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_TOPIC")?, RelationScope::ArnRegion)));
         }
-    if resource.starts_with("arn:aws:dynamodb:")
-        && let Some(table) = node.get("Parameters").and_then(|p| p.get("TableName")).and_then(|v| v.as_str()) {
+    if (resource.starts_with("arn:aws:dynamodb:") || resource.starts_with("arn:aws:states:::dynamodb:"))
+        && let Some(table) = node.get("Parameters").and_then(|p| p.get("TableName")).and_then(|v| v.as_str()).or_else(|| node.get("Arguments").and_then(|p| p.get("TableName")).and_then(|v| v.as_str())) {
             return Ok(Some((table.to_owned(), Kind::parse("AWS::DynamoDB::Table")?, Box::new([inventory_core::record::FieldId::new(1)?]), Relation::parse("USES_TABLE")?, RelationScope::AccountRegion)));
         }
     if resource == "arn:aws:states:::states:startExecution"
@@ -205,6 +209,47 @@ mod tests {
             root = json!({"StartAt": "M", "States": {"M": {"Type": "Map", "ItemProcessor": root}}});
         }
         assert!(states(&root).unwrap().is_empty());
+    }
+
+    #[test]
+    fn states_dynamodb_getitem_parameters_table_name_is_extracted() {
+        let root = json!({"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:states:::dynamodb:getItem", "Parameters": {"TableName": "Orders"}, "End": true}}});
+        let out = states(&root).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].0, "Orders");
+        assert_eq!(out[0].1.as_str(), "AWS::DynamoDB::Table");
+        assert_eq!(out[0].3.as_str(), "USES_TABLE");
+    }
+
+    #[test]
+    fn states_dynamodb_getitem_sync_parameters_table_name_is_extracted() {
+        let root = json!({"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:states:::dynamodb:getItem.sync", "Parameters": {"TableName": "Orders"}, "End": true}}});
+        let out = states(&root).unwrap();
+        assert_eq!(out.len(),  1);
+        assert_eq!(out[0].0, "Orders");
+    }
+
+    #[test]
+    fn states_dynamodb_getitem_waitfortasktoken_arguments_table_name_is_extracted() {
+        let root = json!({"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:states:::dynamodb:getItem.waitForTaskToken", "Arguments": {"TableName": "Orders"}, "End": true}}});
+        let out = states(&root).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].0, "Orders");
+    }
+
+    #[test]
+    fn states_dynamodb_jsonpath_table_name_gives_no_link_and_no_error() {
+        let root = json!({"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:states:::dynamodb:getItem", "Parameters": {"TableName.$": "$.t"}, "End": true}}});
+        let out = states(&root).unwrap();
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn states_lambda_invoke_arguments_function_name_is_extracted() {
+        let root = json!({"StartAt": "T", "States": {"T": {"Type": "Task", "Resource": "arn:aws:states:::lambda:invoke", "Arguments": {"FunctionName": "myFn"}, "End": true}}});
+        let out = states(&root).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].0, "myFn");
     }
 
     #[test]

@@ -4,6 +4,7 @@ use crate::data::{Counts, Estate, Row};
 use crate::topology_path::Endpoint;
 use crate::worker::tests::support::QueuedWorker;
 use crate::worker::tests::{real::fixtures::TestResult, support};
+use makepad_widgets::PortalListWidgetRefExt;
 use makepad_widgets::makepad_draw::cx_draw::CxDraw;
 
 const ABSENT_DB: &str = "postgres://nobody@127.0.0.1:1/absent";
@@ -266,6 +267,201 @@ fn deployed_status_counts_each_directed_relationship_sharing_one_line() -> TestR
         .borrow::<crate::dag::estate::EstateMap>()
         .ok_or("missing estate map")?;
     assert_eq!(map.model().layout().edges().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn estate_view_containment_button_switches_map_to_containment() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: vec![row("a"), row("b")].into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(
+        map.current_view(),
+        crate::dag::estate::views::EstateView::Estate
+    );
+    drop(map);
+    click(&mut app, &mut cx, ids!(estate_view_containment));
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(
+        map.current_view(),
+        crate::dag::estate::views::EstateView::Containment
+    );
+    Ok(())
+}
+
+fn wait_for_estate_view(app: &mut App, cx: &mut Cx, view: crate::dag::estate::views::EstateView) {
+    for _ in 0..200 {
+        let done = app
+            .ui
+            .widget(cx, ids!(estate_canvas))
+            .borrow::<crate::dag::estate::EstateMap>()
+            .is_some_and(|map| map.current_view() == view && !map.view_waiting());
+        if done {
+            return;
+        }
+        gated(app, |item_app| {
+            item_app.handle_event(cx, &Event::Signal);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("estate view did not finish: {view:?}");
+}
+
+#[test]
+fn estate_view_containment_keeps_selected_resource_b_after_switching() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: vec![row("a"), row("b")].into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    select(&mut app, &mut cx, "b");
+    click(&mut app, &mut cx, ids!(estate_view_containment));
+    wait_for_estate_view(
+        &mut app,
+        &mut cx,
+        crate::dag::estate::views::EstateView::Containment,
+    );
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(
+        map.current_view(),
+        crate::dag::estate::views::EstateView::Containment
+    );
+    assert_eq!(map.selected_key(), Some("key-b"));
+    Ok(())
+}
+
+#[test]
+fn estate_view_sync_again_with_unchanged_data_submits_no_second_build() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: vec![row("a"), row("b")].into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    click(&mut app, &mut cx, ids!(estate_view_containment));
+    wait_for_estate_view(
+        &mut app,
+        &mut cx,
+        crate::dag::estate::views::EstateView::Containment,
+    );
+    let builds = app
+        .ui
+        .widget(&mut cx, ids!(estate_canvas))
+        .borrow::<crate::dag::estate::EstateMap>()
+        .map(|map| map.view_builds())
+        .ok_or("missing estate map")?;
+    assert_eq!(builds, 1);
+    gated(&mut app, |item_app| {
+        item_app.handle_event(&mut cx, &Event::Signal);
+    });
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(map.view_builds(), 1);
+    assert_eq!(
+        map.current_view(),
+        crate::dag::estate::views::EstateView::Containment
+    );
+    Ok(())
+}
+
+#[test]
+fn estate_view_back_to_connections_ignores_late_event_flow_view() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: vec![row("a"), row("b")].into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    click(&mut app, &mut cx, ids!(estate_view_event_flow));
+    wait_for_estate_view(
+        &mut app,
+        &mut cx,
+        crate::dag::estate::views::EstateView::EventFlow,
+    );
+    click(&mut app, &mut cx, ids!(estate_view_connections));
+    gated(&mut app, |item_app| {
+        item_app.handle_event(&mut cx, &Event::Signal);
+    });
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(
+        map.current_view(),
+        crate::dag::estate::views::EstateView::Estate
+    );
+    assert_eq!(map.view_builds(), 1);
+    Ok(())
+}
+
+#[test]
+fn estate_view_toolbar_has_exactly_one_active_view_each_time() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: vec![row("a"), row("b")].into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    assert_eq!(
+        app.estate_view,
+        crate::dag::estate::views::EstateView::Estate
+    );
+    click(&mut app, &mut cx, ids!(estate_view_containment));
+    assert_eq!(
+        app.estate_view,
+        crate::dag::estate::views::EstateView::Containment
+    );
+    click(&mut app, &mut cx, ids!(estate_view_event_flow));
+    assert_eq!(
+        app.estate_view,
+        crate::dag::estate::views::EstateView::EventFlow
+    );
+    click(&mut app, &mut cx, ids!(estate_view_connections));
+    assert_eq!(
+        app.estate_view,
+        crate::dag::estate::views::EstateView::Estate
+    );
     Ok(())
 }
 
@@ -1814,6 +2010,34 @@ fn folded_overview_row_only_offers_the_remaining_kinds_in_the_current_scope() ->
 }
 
 #[test]
+fn the_tags_screen_draws_a_visible_row_for_every_loaded_tag() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    let mut resource = row("tagged");
+    for (key, value) in [("Environment", "staging"), ("Owner", "platform")] {
+        resource.tags.push(inventory_read::model::ResourceTag {
+            key: key.into(),
+            value: value.into(),
+        });
+    }
+    load(&mut app, &mut cx, vec![resource]);
+    click(&mut app, &mut cx, ids!(tags_tab));
+    let panel = app.ui.widget(&mut cx, ids!(tags_panel));
+    let (_pass, _list) = draw_controls(panel.clone(), &mut cx, dvec2(1_280.0, 730.0));
+    let list = panel.portal_list(&mut cx, ids!(tag_list));
+    let list_rect = list.area().rect(&cx);
+    for position in 0..2 {
+        let (_, item) = list
+            .get_item(position)
+            .ok_or("a loaded tag has no drawn row")?;
+        let row_rect = item.area().rect(&cx);
+        assert!(row_rect.size.y > 0.0);
+        assert!(row_rect.pos.y >= list_rect.pos.y);
+        assert!(row_rect.pos.y + row_rect.size.y <= list_rect.pos.y + list_rect.size.y);
+    }
+    Ok(())
+}
+
+#[test]
 fn tags_distinguish_partial_pages_failed_loads_and_a_complete_empty_result() -> TestResult {
     let (mut cx, mut app) = app()?;
     let mut resource = row("tagged");
@@ -2025,7 +2249,8 @@ fn search_shortcut_closes_sql_and_graph_back_without_history_restores_the_table(
 }
 
 #[test]
-fn given_endpoints_without_a_database_when_the_comparison_path_launches_then_the_status_reports_no_database() -> TestResult {
+fn given_endpoints_without_a_database_when_the_comparison_path_launches_then_the_status_reports_no_database()
+-> TestResult {
     let (mut cx, mut app) = app()?;
     app.topology_path.update(endpoint("a"), true);
     app.topology_path.update(endpoint("b"), false);
@@ -2046,7 +2271,8 @@ fn given_endpoints_without_a_database_when_the_comparison_path_launches_then_the
 }
 
 #[test]
-fn given_no_queued_path_when_launch_comparison_path_runs_then_the_status_is_unchanged() -> TestResult {
+fn given_no_queued_path_when_launch_comparison_path_runs_then_the_status_is_unchanged() -> TestResult
+{
     let (mut cx, mut app) = app()?;
     assert!(!app.comparison_path_queued);
     let before = app.topology_path.status().to_owned();

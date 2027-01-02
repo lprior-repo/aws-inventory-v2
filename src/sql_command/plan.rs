@@ -55,18 +55,14 @@ pub(super) fn resolve_database_source(
 pub(super) fn redact_database_error(error: SqlError) -> anyhow::Error {
     match error {
         SqlError::Database(_) => anyhow::anyhow!("PostgreSQL operation failed"),
-        SqlError::QueryDenied(_)
-        | SqlError::ResultTooLarge { .. }
-        | SqlError::UnsupportedType { .. }
-        | SqlError::ReaderRequired
-        | SqlError::SettingRequired { .. }
-        | SqlError::InvalidUrl
+        SqlError::Policy(_)
+        | SqlError::Bounds(_)
+        | SqlError::ReaderPolicy(_)
+        | SqlError::Binary(_)
         | SqlError::UnsupportedServerVersion
-        | SqlError::InvalidBounds
         | SqlError::Cancelled
         | SqlError::Timeout
         | SqlError::StatementTimeout
-        | SqlError::InvalidValue(_)
         | SqlError::Allocation => error.into(),
     }
 }
@@ -75,6 +71,7 @@ pub(super) fn redact_database_error(error: SqlError) -> anyhow::Error {
 mod tests {
     use super::*;
     use anyhow::{Result, ensure};
+    use inventory_engine::sql::{BoundsError, PolicyError};
 
     fn args(
         sql: &str,
@@ -167,10 +164,14 @@ mod tests {
         ensure!(redacted.to_string() == "PostgreSQL operation failed");
         ensure!(!redacted.to_string().contains("secret-password"));
 
-        let preserved = redact_database_error(SqlError::InvalidBounds);
-        ensure!(preserved.to_string() == SqlError::InvalidBounds.to_string());
+        let preserved = redact_database_error(SqlError::Bounds(BoundsError::InvalidBounds));
+        ensure!(
+            preserved.to_string() == "SQL bounds must be positive and no greater than the defaults"
+        );
 
-        let denied = redact_database_error(SqlError::QueryDenied("missing SQL query"));
+        let denied = redact_database_error(SqlError::Policy(PolicyError::QueryDenied(
+            "missing SQL query",
+        )));
         ensure!(denied.to_string().contains("missing SQL query"));
         Ok(())
     }

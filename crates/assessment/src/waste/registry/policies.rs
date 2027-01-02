@@ -1,4 +1,4 @@
-use super::{Check, Runner, databases, ebs, empty_eks, kinds, network, snapshots};
+use super::{Check, Runner, containers, databases, ebs, empty_eks, kinds, network, snapshots};
 use crate::waste;
 
 macro_rules! check {
@@ -101,7 +101,7 @@ snapshot_policies! {
          75 DuplicateOverlappingLoadBalancer => ("balancing.duplicate_overlapping_lb_footprint", kinds::LOAD_BALANCERS, "load balancer identity and configuration"; "complete listener and target sets, DNS ownership and availability role of each pair"),
     }
     wcloudwatch01::CheckId {
-         81 InfiniteLogRetention => (Self::InfiniteLogRetention.as_str(), &[kinds::LOGS_LOG_GROUP], "log group identity and retention setting"; "audit and mandated-retention classification and exact billed storage"),
+         81 InfiniteLogRetention => (Self::InfiniteLogRetention.as_str(), &[kinds::LOGS_LOG_GROUP], "log group identity, retentionInDays and storedBytes, not checked: audit and mandated-retention classification and exact billed storage", Runner::Snapshot(containers::log_group_infinite_retention)),
          83 StaleBilledLogStorage => (Self::StaleBilledLogStorage.as_str(), &[kinds::LOGS_LOG_GROUP], "log group identity and stored bytes"; "complete 90-day incoming-byte metrics, required archive state and exact billed storage"),
     }
     wcloudwatch02::CheckId {
@@ -330,7 +330,7 @@ snapshot_policies! {
     }
     wrds03::CheckId {
          61 OverprovisionedProxyCapacity => (Self::OverprovisionedProxyCapacity.as_str(), &[kinds::RDS_DB_PROXY], "RDS proxy configuration and target identity"; "complete 30-day proxy connection-demand samples and failover headroom policy"),
-         62 IdleAuroraCluster => (Self::IdleAuroraCluster.as_str(), &[kinds::RDS_DB_CLUSTER], concat!("Aurora cluster and member identities; not checked: complete 30-day cluster queries/connections and standby-role evidence, with cluster/member cost deduplication"), Runner::Snapshot(databases::empty_db_cluster)),
+         62 IdleAuroraCluster => (Self::IdleAuroraCluster.as_str(), &[kinds::RDS_DB_CLUSTER], "Aurora cluster and member identities; not checked: complete 30-day cluster queries/connections and standby-role evidence, with cluster/member cost deduplication", Runner::Snapshot(databases::empty_db_cluster)),
     }
     wrds04::CheckId {
         145 OversizedServerlessMinimum => (Self::OversizedServerlessMinimum.as_str(), &[kinds::RDS_DB_CLUSTER], "serverless capacity range"; "complete 30-day capacity series, billed ACU-hours and required floor"),
@@ -346,7 +346,7 @@ snapshot_policies! {
     }
     wrds07::CheckId {
          59 UnmatchedReservedDb => ("rds.unmatched_reserved_db", kinds::RDS_DB_INSTANCE_OR_CLUSTER, "DB and reservation attributes"; "complete 30-day eligible DB instance-hour matching, not just CUR charges"),
-         60 StoppedRetainedCapacity => ("rds.stopped_retained_capacity", kinds::RDS_DB_INSTANCE_OR_CLUSTER, concat!("DB lifecycle state and allocated storage; not checked: continuous stopped-state history and retention protection"), Runner::Snapshot(databases::stopped_retained_capacity)),
+         60 StoppedRetainedCapacity => ("rds.stopped_retained_capacity", kinds::RDS_DB_INSTANCE_OR_CLUSTER, "DB lifecycle state and allocated storage; not checked: continuous stopped-state history and retention protection", Runner::Snapshot(databases::stopped_retained_capacity)),
     }
     wrds08::CheckId {
         142 ExpiredTemporaryClone => (Self::ExpiredTemporaryClone.as_str(), &[kinds::RDS_DB_CLUSTER, kinds::RDS_DB_INSTANCE], "DB identity and tags"; "owner-declared clone expiry, lineage, child references and retention"),

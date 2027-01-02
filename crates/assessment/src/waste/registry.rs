@@ -2,6 +2,7 @@ use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::ResourceKey, r
 use std::num::NonZeroU64;
 
 mod assess;
+mod containers;
 mod ebs;
 mod empty_eks;
 mod databases;
@@ -68,6 +69,7 @@ pub struct Context<'a> {
     ebs: Option<ebs::Inventory<'a>>,
     empty_eks: Option<empty_eks::Inventory<'a>>,
     network: Option<network::Inventory<'a>>,
+    containers: Option<containers::Inventory<'a>>,
     databases: Option<databases::Inventory<'a>>,
     scope_complete: ScopeComplete<'a>,
 }
@@ -90,6 +92,7 @@ impl<'a> Context<'a> {
             network: network::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),
+            containers: containers::Inventory::build(catalog),
             databases: databases::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),
@@ -580,7 +583,7 @@ mod tests {
             (
                 "cloudwatch.infinite_log_retention",
                 "AWS::Logs::LogGroup",
-                "log group identity and retention setting; audit and mandated-retention classification and exact billed storage",
+                "log group identity, retentionInDays and storedBytes, not checked: audit and mandated-retention classification and exact billed storage",
             ),
             (
                 "cloudwatch.orphaned_paid_alarms",
@@ -999,8 +1002,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 11);
-        assert_eq!(unavailable_count, 149);
+        assert_eq!(snapshot_count, 13);
+        assert_eq!(unavailable_count, 147);
         assert_eq!(
             CHECKS
                 .iter()
