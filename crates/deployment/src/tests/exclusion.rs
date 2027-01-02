@@ -50,3 +50,32 @@ fn kinds_that_are_never_excluded_have_no_reason() {
         assert_eq!(exclusion_reason(kind), None, "{kind}");
     }
 }
+
+#[test]
+fn latest_lambda_version_has_record_specific_report_reason() -> Result<()> {
+    let catalog = Catalog::open(include_bytes!("../../../../catalog/aws-api.catalog"))?;
+    let latest = Stored {
+        id: "arn:aws:lambda:us-east-1:000000000000:function:example:$LATEST",
+        ..stored("AWS::Lambda::Version", &[])
+    };
+    assert_eq!(
+        Evidence::default().lambda_parent(latest),
+        Some(Deployment::Excluded)
+    );
+    assert_eq!(
+        record_exclusion_reason(&latest, catalog)?,
+        Some("$LATEST Lambda version: mutable head, not a published version")
+    );
+    let published = Stored {
+        id: "arn:aws:lambda:us-east-1:000000000000:function:example:1",
+        ..latest
+    };
+    assert_eq!(record_exclusion_reason(&published, catalog)?, None);
+    let alias = Stored {
+        kind: "AWS::Lambda::Alias",
+        ..latest
+    };
+    assert_eq!(record_exclusion_reason(&alias, catalog)?, None);
+    assert_eq!(exclusion_reason("AWS::Lambda::Version"), None);
+    Ok(())
+}
