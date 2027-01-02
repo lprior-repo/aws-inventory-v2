@@ -1,4 +1,4 @@
-use super::{Check, Runner, ebs, empty_eks, kinds, snapshots};
+use super::{Check, Runner, ebs, empty_eks, kinds, network, snapshots};
 use crate::waste;
 
 macro_rules! check {
@@ -81,15 +81,15 @@ snapshot_policies! {
          68 ExpiredAmiArchive => (Self::ExpiredAmiArchive.as_str(), &[kinds::EC2_IMAGE], "image identity and creation time"; "archive expiry and complete launch-template, instance and retention references"),
     }
     wbalancing01::CheckId {
-         77 LoadBalancerNoTargets => (Self::LoadBalancerNoTargets.as_str(), &[kinds::LOAD_BALANCER_V2], "load balancer identity"; "complete target registration and health over 30 days and failover role"),
-         76 LoadBalancerEmptyListeners => (Self::LoadBalancerEmptyListeners.as_str(), kinds::LOAD_BALANCERS, "load balancer identity"; "complete listener and rule inventory with health-check and shared-listener state"),
+         77 LoadBalancerNoTargets => (Self::LoadBalancerNoTargets.as_str(), &[kinds::LOAD_BALANCER_V2], "load balancer identity and target group LoadBalancerArns, target health is not collected (DescribeTargetHealth is deferred in the catalog)", Runner::Snapshot(network::lb_no_targets)),
+         76 LoadBalancerEmptyListeners => (Self::LoadBalancerEmptyListeners.as_str(), &[kinds::LOAD_BALANCER_V2], "load balancer identity and Listeners, listener health and billed hour unknown", Runner::Snapshot(network::lb_empty_listeners)),
     }
     wbalancing02::CheckId {
           4 ZeroRequests => ("balancing.zero_requests_window", kinds::LOAD_BALANCERS, "load balancer identity and type"; "complete 30-day load balancer request metrics"),
           5 ZeroConnections => ("balancing.zero_connections_window", kinds::LOAD_BALANCERS, "load balancer identity and type"; "complete 30-day load balancer new and active connection metrics"),
     }
     wbalancing03::CheckId {
-         78 UnattachedTargetGroup => (Self::UnattachedTargetGroup.as_str(), &["AWS::ElasticLoadBalancingV2::TargetGroup"], "target group identity"; "complete listener, rule and Auto Scaling group references"),
+         78 UnattachedTargetGroup => (Self::UnattachedTargetGroup.as_str(), &["AWS::ElasticLoadBalancingV2::TargetGroup"], "target group identity and LoadBalancerArns, listener and billed hour unknown", Runner::Snapshot(network::unattached_target_group)),
          80 UnusedCapacityReservation => (Self::UnusedCapacityReservation.as_str(), &[kinds::LOAD_BALANCER_V2], "load balancer identity"; "reserved capacity units, exact billed hours and attached target count"),
     }
     wbalancing04::CheckId {
@@ -260,14 +260,14 @@ snapshot_policies! {
     }
     wnetwork01::CheckId {
          50 UnassociatedElasticIp => ("network.unassociated_elastic_ip", &[kinds::EC2_EIP], "address and association state"; "24-hour association coverage, protection and bound public IP pricing"),
-         51 NatWithoutRouteReferences => ("network.nat_without_route_references", &[kinds::EC2_NAT_GATEWAY], "NAT and route tables"; "24-hour dependency/observation evidence, protection and bound NAT pricing"),
+         51 NatWithoutRouteReferences => ("network.nat_without_route_references", &[kinds::EC2_NAT_GATEWAY], "NAT gateway identity and route table NatGatewayId, 24-hour route coverage and billed hour unknown", Runner::Snapshot(network::nat_without_route_references)),
     }
     wnetwork02::CheckId {
         122 NatSustainedZeroTraffic => (Self::NatSustainedZeroTraffic.as_str(), &[kinds::EC2_NAT_GATEWAY], "NAT gateway identity and state"; "complete 30-day processed bytes and connections, routes and availability role"),
         121 EndpointSustainedZeroTraffic => (Self::EndpointSustainedZeroTraffic.as_str(), &[kinds::EC2_VPC_ENDPOINT], "endpoint configuration"; "complete 30-day endpoint requests and bytes, private DNS use and billed endpoint-hours"),
     }
     wnetwork03::PolicyId {
-        120 EmptyTransitGateway => ("network.empty_transit_gateway", &["AWS::EC2::TransitGateway"], "transit gateway identity"; "complete attachment and route inventory, 30-day bytes and shared or recovery role"),
+        120 EmptyTransitGateway => ("network.empty_transit_gateway", &["AWS::EC2::TransitGateway"], "transit gateway identity and attachment ResourceId, attachment and billed hour unknown", Runner::Snapshot(network::empty_transit_gateway)),
         129 VpnSustainedIdle => ("network.vpn_sustained_idle", &["AWS::EC2::VPNConnection"], "VPN connection identity"; "complete 30-day tunnel state and bytes and failover role"),
     }
     wnetwork04::CheckId {
@@ -279,11 +279,11 @@ snapshot_policies! {
         123 OrphanedInterfaceEndpoint => (Self::OrphanedInterfaceEndpoint.as_str(), &[kinds::EC2_VPC_ENDPOINT], "endpoint configuration"; "complete route, DNS and consumer references and billed endpoint-hours"),
     }
     wnetwork06::PolicyId {
-        126 UnreferencedResolverEndpoint => (Self::UnreferencedResolverEndpoint.as_str(), &["AWS::Route53Resolver::ResolverEndpoint"], "resolver endpoint identity"; "complete rule and VPC associations and billed endpoint-hours"),
+        126 UnreferencedResolverEndpoint => (Self::UnreferencedResolverEndpoint.as_str(), &["AWS::Route53Resolver::ResolverEndpoint"], "resolver endpoint identity and rule ResolverEndpointId, rule and billed hour unknown", Runner::Snapshot(network::unreferenced_resolver_endpoint)),
         128 UnusedPrivateHostedZone => (Self::UnusedPrivateHostedZone.as_str(), &["AWS::Route53::HostedZone"], "hosted zone identity"; "complete VPC associations, 90-day query logs and shared or recovery role"),
     }
     wnetwork07::PolicyId {
-         52 UnreferencedEndpoint => ("network.unreferenced_endpoint_service", &[kinds::EC2_VPC_ENDPOINT], "endpoint configuration"; "complete endpoint consumer references, protection and bound endpoint pricing"),
+         52 UnreferencedEndpoint => ("network.unreferenced_endpoint_service", &[kinds::EC2_VPC_ENDPOINT], "endpoint identity and route table GatewayId, consumer and billed hour unknown", Runner::Snapshot(network::unreferenced_endpoint)),
          53 DisabledRegionRetainedAddress => ("network.disabled_region_retained_address_charge", &[kinds::EC2_EIP], "public address identity"; "declared account region policy and bound public address charge evidence"),
     }
     wnetwork08::PolicyId {

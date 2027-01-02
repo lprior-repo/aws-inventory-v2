@@ -4,6 +4,7 @@ use std::num::NonZeroU64;
 mod assess;
 mod ebs;
 mod empty_eks;
+mod network;
 mod policies;
 mod snapshots;
 
@@ -65,6 +66,7 @@ pub struct Context<'a> {
     manual_snapshot: Option<snapshots::Fields<'a>>,
     ebs: Option<ebs::Inventory<'a>>,
     empty_eks: Option<empty_eks::Inventory<'a>>,
+    network: Option<network::Inventory<'a>>,
     scope_complete: ScopeComplete<'a>,
 }
 
@@ -84,6 +86,9 @@ impl<'a> Context<'a> {
             }),
             empty_eks: empty_eks::Inventory::build(catalog, records, |resource, operation| {
                 scope_complete(resource, "eks", operation)
+            }),
+            network: network::Inventory::build(catalog, records, |resource, service, operation| {
+                scope_complete(resource, service, operation)
             }),
             observed_at_ms,
             scope_complete: Box::new(scope_complete),
@@ -422,12 +427,12 @@ mod tests {
             (
                 "network.nat_without_route_references",
                 "AWS::EC2::NatGateway",
-                "NAT and route tables; 24-hour dependency/observation evidence, protection and bound NAT pricing",
+                "NAT gateway identity and route table NatGatewayId, 24-hour route coverage and billed hour unknown",
             ),
             (
                 "network.unreferenced_endpoint_service",
                 "AWS::EC2::VPCEndpoint",
-                "endpoint configuration; complete endpoint consumer references, protection and bound endpoint pricing",
+                "endpoint identity and route table GatewayId, consumer and billed hour unknown",
             ),
             (
                 "network.disabled_region_retained_address_charge",
@@ -546,18 +551,18 @@ mod tests {
             ),
             (
                 "balancing.empty_listener_set",
-                "AWS::ElasticLoadBalancingV2::LoadBalancer, AWS::ElasticLoadBalancing::LoadBalancer",
-                "load balancer identity; complete listener and rule inventory with health-check and shared-listener state",
+                "AWS::ElasticLoadBalancingV2::LoadBalancer",
+                "load balancer identity and Listeners, listener health and billed hour unknown",
             ),
             (
                 "balancing.lb_no_targets",
                 "AWS::ElasticLoadBalancingV2::LoadBalancer",
-                "load balancer identity; complete target registration and health over 30 days and failover role",
+                "load balancer identity and target group LoadBalancerArns, target health is not collected (DescribeTargetHealth is deferred in the catalog)",
             ),
             (
                 "balancing.unattached_target_group",
                 "AWS::ElasticLoadBalancingV2::TargetGroup",
-                "target group identity; complete listener, rule and Auto Scaling group references",
+                "target group identity and LoadBalancerArns, listener and billed hour unknown",
             ),
             (
                 "balancing.unreferenced_shared_listener",
@@ -767,7 +772,7 @@ mod tests {
             (
                 "network.empty_transit_gateway",
                 "AWS::EC2::TransitGateway",
-                "transit gateway identity; complete attachment and route inventory, 30-day bytes and shared or recovery role",
+                "transit gateway identity and attachment ResourceId, attachment and billed hour unknown",
             ),
             (
                 "network.endpoint_zero_traffic",
@@ -797,7 +802,7 @@ mod tests {
             (
                 "network.unreferenced_resolver_endpoint",
                 "AWS::Route53Resolver::ResolverEndpoint",
-                "resolver endpoint identity; complete rule and VPC associations and billed endpoint-hours",
+                "resolver endpoint identity and rule ResolverEndpointId, rule and billed hour unknown",
             ),
             (
                 "network.unused_accelerator",
@@ -991,8 +996,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 2);
-        assert_eq!(unavailable_count, 158);
+        assert_eq!(snapshot_count, 9);
+        assert_eq!(unavailable_count, 151);
         assert_eq!(
             CHECKS
                 .iter()
