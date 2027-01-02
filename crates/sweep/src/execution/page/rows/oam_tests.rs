@@ -31,14 +31,24 @@ async fn oam_page(
     .await
 }
 
-async fn oam_page_in_scope(
-    store: &PgStore,
-    catalog: &RuntimeCatalog<'_>,
-    operation: &str,
-    account: &str,
+struct OamPageFixture<'a> {
+    catalog: &'a RuntimeCatalog<'a>,
+    operation: &'a str,
+    account: &'a str,
     at: i64,
-    (home, link, sink): (&str, &str, &str),
-) -> TestResult<PageCommit> {
+    home: &'a str,
+    link: &'a str,
+    sink: &'a str,
+}
+
+async fn oam_page_in_scope(store: &PgStore, fixture: &OamPageFixture<'_>) -> TestResult<PageCommit> {
+    let catalog = fixture.catalog;
+    let operation = fixture.operation;
+    let account = fixture.account;
+    let at = fixture.at;
+    let home = fixture.home;
+    let link = fixture.link;
+    let sink = fixture.sink;
     oam_page_in_sweep(
         store,
         catalog,
