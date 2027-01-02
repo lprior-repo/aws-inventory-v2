@@ -1194,13 +1194,13 @@ async fn postgres_scan_progress_reports_ready_leased_and_finished_by_service() -
     );
     assert_eq!(finished.waiting_services, 0);
     assert!(finished.services.is_empty());
-    assert_eq!(finished.ended_at_ms, Some(250));
+    assert_eq!(finished.ended_at_ms(), Some(250));
     let reported = snapshot
         .account_progress("111111111111")
         .await?
         .ok_or("expected the account sweep")?;
     assert_eq!(
-        (reported.sweep_id.as_str(), reported.ended_at_ms),
+        (reported.sweep_id.as_str(), reported.ended_at_ms()),
         ("live", Some(250))
     );
     assert_eq!(reported.pending(), 0);
@@ -1209,7 +1209,7 @@ async fn postgres_scan_progress_reports_ready_leased_and_finished_by_service() -
         .await?
         .ok_or("expected the most recent sweep")?;
     assert_eq!(
-        (newest.sweep_id.as_str(), newest.ended_at_ms),
+        (newest.sweep_id.as_str(), newest.ended_at_ms()),
         ("live", Some(250))
     );
     snapshot.finish().await?;

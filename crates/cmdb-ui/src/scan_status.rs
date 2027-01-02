@@ -61,7 +61,7 @@ mod tests {
             panel.counts,
             "100 of 115 checks done · 15 remaining (10 ready, 5 leased)"
         );
-        assert_eq!(panel.wait, "Waiting on lambda (5 leased)");
+        assert_eq!(panel.wait, "Waiting on lambda (15: 10 ready, 5 leased)");
     }
 
     #[test]
