@@ -114,6 +114,21 @@ async fn deployment_trace_uses_only_visible_rows_and_keeps_original_keys_and_pro
 }
 
 #[tokio::test]
+async fn bidirectional_trace_includes_outgoing_neighbors_in_the_graph() -> TestResult {
+    let mut estate = fixture();
+    estate
+        .edges
+        .push(link("role", "i-1", "USES_INSTANCE", "test"));
+    let snapshot = Deployments::capture(&estate).ok_or(INVALID)?;
+    let role = node("AWS::IAM::Role", "role");
+    let trace = snapshot.trace_bidirectional(&role, None, LIMITS).await?;
+    let graph = trace.graph()?;
+    assert!(graph.nodes.iter().any(|row| row.id == "i-1"));
+    assert!(graph.edges.iter().any(|edge| edge.label == "USES_INSTANCE"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn missing_or_ambiguous_endpoints_and_partial_graphs_cannot_widen_the_scope() -> TestResult {
     let mut estate = fixture();
     let role = node("AWS::IAM::Role", "role");

@@ -130,7 +130,7 @@ pub(crate) async fn trace_estate(
     root: &GraphNode,
 ) -> Result<ImpactReport, String> {
     let trace = snapshot
-        .trace(
+        .trace_bidirectional(
             root,
             None,
             Limits {
