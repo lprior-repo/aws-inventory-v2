@@ -117,7 +117,7 @@ async fn ensure_history<S: InventoryStore>(
     history
 }
 
-fn decide_carry(previous: &PreviousComplete, history: &HistoryOutcome, scope: &ScopeKey, family: ChildFamily) -> bool {
+fn needs_full_read(previous: &PreviousComplete, history: &HistoryOutcome, scope: &ScopeKey, family: ChildFamily) -> bool {
     let Some(parent_key) = scope.parent() else { return true };
     let parent = ParentIdentity::from_resource_key(parent_key);
     match history {
@@ -148,7 +148,7 @@ pub async fn repeat_scan_stage<S: InventoryStore>(
         lease.scope().region().as_str(),
     )
     .await;
-    let changed = decide_carry(&previous, &history, lease.scope(), family);
+    let changed = needs_full_read(&previous, &history, lease.scope(), family);
     if changed {
         return None;
     }
@@ -181,8 +181,8 @@ mod tests {
         let prev = previous();
         let window = ChangeWindow { since_ms: prev.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
         let changed = evaluate_history(window, vec![ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_500 }], &ChildFamily::Lambda.known_event_names());
-        assert!(decide_carry(&prev, &changed, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
+        assert!(needs_full_read(&prev, &changed, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
         let empty = evaluate_history(window, vec![], &ChildFamily::Lambda.known_event_names());
-        assert!(!decide_carry(&prev, &empty, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
+        assert!(!needs_full_read(&prev, &empty, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
     }
 }
