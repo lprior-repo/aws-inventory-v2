@@ -3,7 +3,7 @@ use inventory_core::catalog::runtime::{ItemPlan, PlanScope, RuntimeCatalog};
 use inventory_core::inventory::{AccountId, Region, ResourceId};
 use inventory_core::record::{Key, Record, Value, ValueRef};
 use inventory_sdk_runtime::Context;
-use inventory_wire::{OperationTarget, Services, invoke_at};
+use inventory_wire::{OperationTarget, Services, invoke};
 
 use super::{CloudFormationReadOnlyOptIn, ConfigComparisonError};
 use crate::iac::cloudformation_stack::{StackId, StackRecord};
@@ -79,7 +79,7 @@ async fn get_template(
         "GetTemplate",
         &[("StackName", Value::Text(stack_id.to_owned()))],
     )?;
-    let page = invoke_at(
+    let page = invoke(
         services,
         context,
         OperationTarget {
@@ -140,7 +140,7 @@ async fn list_stack_resources(
             fields.push(("NextToken", Value::Text(value.clone())));
         }
         let input = operation_input(services, "ListStackResources", &fields)?;
-        let page = invoke_at(
+        let page = invoke(
             services,
             context,
             OperationTarget {

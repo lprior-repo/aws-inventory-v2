@@ -1,6 +1,6 @@
 mod typed;
 pub(in crate::inventory) use typed::mode_code;
-pub(in crate::inventory) use typed::{decode_target, stored_path};
+pub(in crate::inventory) use typed::{TypedTarget, decode_target, stored_path};
 
 use super::StoreError;
 use inventory_core::inventory::{Kind, ReferenceTarget, ResourceId};

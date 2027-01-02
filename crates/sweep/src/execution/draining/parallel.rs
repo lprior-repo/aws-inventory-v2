@@ -20,13 +20,24 @@ fn worker_builder(ordinal: usize) -> std::thread::Builder {
     builder
 }
 
+pub(super) struct ParallelRun<'a, C: CredentialSource, S: InventoryStore> {
+    pub context: &'a RuntimeContext<'a, 'a, C, S>,
+    pub sweep: &'a SweepId,
+    pub budget: SliceBudget,
+    pub exhausted: &'a std::sync::atomic::AtomicBool,
+    pub max_in_flight: usize,
+    pub workers: usize,
+}
+
 pub(super) async fn run(
-    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
-    sweep: &SweepId,
-    budget: SliceBudget,
-    exhausted: &std::sync::atomic::AtomicBool,
-    max_in_flight: usize,
-    workers: usize,
+    ParallelRun {
+        context,
+        sweep,
+        budget,
+        exhausted,
+        max_in_flight,
+        workers,
+    }: ParallelRun<'_, impl CredentialSource, impl InventoryStore>,
 ) -> Result<SweepSummary, SweepError> {
     let handle = tokio::runtime::Handle::try_current()
         .map_err(|_| SweepError::InvalidConfig("account workers require a Tokio runtime"))?;

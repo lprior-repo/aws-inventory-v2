@@ -150,13 +150,33 @@ fn child_family_known_event_names_include_configuration_changes() {
 
 #[test]
 fn canonical_parent_normalises_bare_and_arn_forms() {
-    let bare = super::canonical_parent("AWS::Lambda::Function", "fn-1", Some("123456789012"), Some("us-east-1"));
-    let arn = super::canonical_parent("AWS::Lambda::Function", "arn:aws:lambda:us-east-1:123456789012:function:fn-1", None, None);
-    let qualified = super::canonical_parent("AWS::Lambda::Function", "arn:aws:lambda:us-east-1:123456789012:function:fn-1:prod", None, None);
+    let bare = super::canonical_parent(super::CanonicalParentSource {
+        kind: "AWS::Lambda::Function",
+        id: "fn-1",
+        account: Some("123456789012"),
+        region: Some("us-east-1"),
+    });
+    let arn = super::canonical_parent(super::CanonicalParentSource {
+        kind: "AWS::Lambda::Function",
+        id: "arn:aws:lambda:us-east-1:123456789012:function:fn-1",
+        account: None,
+        region: None,
+    });
+    let qualified = super::canonical_parent(super::CanonicalParentSource {
+        kind: "AWS::Lambda::Function",
+        id: "arn:aws:lambda:us-east-1:123456789012:function:fn-1:prod",
+        account: None,
+        region: None,
+    });
     assert_eq!(bare, arn);
     assert_eq!(bare.unwrap().name, "fn-1");
     assert_eq!(qualified.unwrap().name, "fn-1");
-    assert!(super::canonical_parent("AWS::Lambda::Function", "", None, None).is_none());
+    assert!(super::canonical_parent(super::CanonicalParentSource {
+        kind: "AWS::Lambda::Function",
+        id: "",
+        account: None,
+        region: None,
+    }).is_none());
 }
 
 #[test]

@@ -260,14 +260,14 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                         }
                     };
                 }
-                if lambda::uses_version_evidence(
-                    self.catalog,
+                if lambda::uses_version_evidence(lambda::VersionEvidence {
+                    catalog: self.catalog,
                     selectors,
-                    self.bulk_lambda.is_some(),
-                    self.config.resume,
-                    self.config.endpoint.is_some(),
-                    self.page_slots.is_some(),
-                ) {
+                    bulk: self.bulk_lambda.is_some(),
+                    resume: self.config.resume,
+                    custom_endpoint: self.config.endpoint.is_some(),
+                    page_limited: self.page_slots.is_some(),
+                }) {
                     context.lambda_versions = Some(lambda::Versions::default());
                 }
             }
@@ -306,13 +306,15 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
                 }
                 Ok(())
             };
-            let mut summary = seed_and_drain(
-                &context,
-                &sweep,
-                &mut metrics,
-                std::future::ready(Ok(self.regions)),
-                "region count exceeds progress range",
-                admit,
+            let mut summary = crate::execution::collection::seed_and_drain(
+                crate::execution::collection::SeedAndDrain {
+                    context: &context,
+                    sweep: &sweep,
+                    metrics: &mut metrics,
+                    discover: std::future::ready(Ok(self.regions)),
+                    region_overflow: "region count exceeds progress range",
+                    admit,
+                },
             )
             .await?;
             metrics.endpoint_absent_scopes =

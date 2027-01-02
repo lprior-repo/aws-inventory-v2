@@ -2149,7 +2149,65 @@ fn tags_screen_reports_stored_types_with_no_tag_source_as_not_collected() -> Tes
         !note.contains("AWS::EC2::Instance"),
         "sourced kinds must not be reported: {note}"
     );
-    assert!(label(&app, &mut cx, ids!(tags_summary)).contains("No tag source for 1 resource type"));
+    assert!(note.contains("AWS::Lambda::Function"));
+    Ok(())
+}
+
+#[test]
+fn tags_screen_draws_unsourced_note_wrapping_all_twelve_types_and_tag_table_rows() -> TestResult {
+    use inventory_read::model::ResourceTag;
+    let (mut cx, mut app) = app()?;
+    let mut rows = Vec::new();
+    for index in 1..=12 {
+        let mut resource = row(&format!("type{index:02}"));
+        resource.kind = format!("AWS::Unseen::Type{index:02}");
+        resource.tags.push(inventory_read::model::ResourceTag {
+            key: "Owner".into(),
+            value: "platform".into(),
+        });
+        rows.push(resource);
+    }
+    load(&mut app, &mut cx, rows);
+    if let Some(mut table) = app.table(&mut cx).borrow_mut::<ResourceTable>() {
+        table.apply_estate(
+            &mut cx,
+            Estate {
+                unsourced_tag_kinds: Some(
+                    (1..=12)
+                        .map(|index| format!("AWS::Unseen::Type{index:02}"))
+                        .collect(),
+                ),
+                ..Estate::default()
+            },
+            None,
+        );
+    }
+    click(&mut app, &mut cx, ids!(tags_tab));
+    let panel = app.ui.widget(&mut cx, ids!(tags_panel));
+    let (_pass, _list) = draw_controls(panel.clone(), &mut cx, dvec2(1_280.0, 730.0));
+    let note = label(&app, &mut cx, ids!(tags_unsourced));
+    for index in 1..=12 {
+        assert!(
+            note.contains(&format!("AWS::Unseen::Type{index:02}")),
+            "every unsourced type must be reachable in the note: {note}"
+        );
+    }
+    let note_rect = app.ui.widget(&mut cx, ids!(tags_unsourced)).area().rect(&cx);
+    assert!(
+        note_rect.pos.y + note_rect.size.y > 100.0,
+        "unsourced note must sit below the 40px header and wrap past it, got pos.y {} height {}",
+        note_rect.pos.y,
+        note_rect.size.y
+    );
+    let list = panel.portal_list(&mut cx, ids!(tag_list));
+    let list_rect = list.area().rect(&cx);
+    let (_pass, item) = list
+        .get_item(0)
+        .ok_or("tag table has no drawn row")?;
+    let row_rect = item.area().rect(&cx);
+    assert!(row_rect.size.y > 0.0);
+    assert!(row_rect.pos.y >= list_rect.pos.y);
+    assert!(row_rect.pos.y + row_rect.size.y <= list_rect.pos.y + list_rect.size.y);
     Ok(())
 }
 

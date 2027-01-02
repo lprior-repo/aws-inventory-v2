@@ -337,13 +337,36 @@ fn context<'a, 'catalog, C: CredentialSource, S: InventoryStore>(
     })
 }
 
-async fn seed_and_drain(
-    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
-    sweep: &SweepId,
-    metrics: &mut crate::SweepMetrics,
-    discover: impl Future<Output = Result<Vec<Region>, SweepError>>,
+struct SeedAndDrain<'a, D, A, C, S>
+where
+    D: Future<Output = Result<Vec<Region>, SweepError>>,
+    A: AsyncFnOnce(&[WorkSpec]) -> Result<(), SweepError>,
+    C: CredentialSource,
+    S: InventoryStore,
+{
+    context: &'a RuntimeContext<'a, 'a, C, S>,
+    sweep: &'a SweepId,
+    metrics: &'a mut crate::SweepMetrics,
+    discover: D,
     region_overflow: &'static str,
-    admit: impl AsyncFnOnce(&[WorkSpec]) -> Result<(), SweepError>,
+    admit: A,
+}
+
+async fn seed_and_drain(
+    SeedAndDrain {
+        context,
+        sweep,
+        metrics,
+        discover,
+        region_overflow,
+        admit,
+    }: SeedAndDrain<
+        '_,
+        impl Future<Output = Result<Vec<Region>, SweepError>>,
+        impl AsyncFnOnce(&[WorkSpec]) -> Result<(), SweepError>,
+        impl CredentialSource,
+        impl InventoryStore,
+    >,
 ) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
     let regions = discover.await?;

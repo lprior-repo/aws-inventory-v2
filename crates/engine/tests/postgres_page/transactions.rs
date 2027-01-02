@@ -446,3 +446,18 @@ async fn copy_collision(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     ).fetch_one(pool).await?;
     super::verify(counts, (257, 257, 257, 257, 257))
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn same_lease_page_committed_twice_is_rejected_as_stale() -> TestResult {
+    pages::run(async |store, pool, _| {
+        let lease = pages::seed(store, "dup-lease").await?;
+        let first_page = pages::page(lease.clone(), vec![pages::observation("dup", [], Exclusions::none())?], 1, 2);
+        store.commit_pages_keeping(vec![first_page], 10000).await?;
+        let first = store.commit_pages_keeping(vec![pages::page(lease, vec![pages::observation("dup", [], Exclusions::none())?], 1, 2)], 10000).await;
+        assert!(matches!(first, Err(StoreError::StaleLease)), "second commit should be StaleLease, got {first:?}");
+        let (resources, history, state, generation) = sqlx::query_as::<_, (i64, i64, i64, i64)>("SELECT (SELECT count(*) FROM inventory.resources), (SELECT count(*) FROM inventory.resource_facets), (SELECT state FROM inventory.work_queue LIMIT 1), (SELECT generation FROM inventory.work_queue LIMIT 1)").fetch_one(pool).await?;
+        assert_eq!((resources, history, state, generation), (1, 1, 1, 1), "fence rejects retry: resources=1 facets=1 state=1 generation=1");
+        Ok(())
+    }).await
+}

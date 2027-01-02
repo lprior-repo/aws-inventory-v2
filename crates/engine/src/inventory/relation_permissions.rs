@@ -298,13 +298,13 @@ fn matches_reference(rule: &RelationshipPlan, reference: &UnresolvedReference) -
             .target_kinds
             .iter()
             .all(|kind| target.candidate_kinds().contains(kind))
-        && owner_matches(
+        && owner_matches(OwnerMatch {
             rule,
-            &reference.from,
-            target.account(),
-            target.region(),
-            target.value().as_str(),
-        )
+            from: &reference.from,
+            account: target.account(),
+            region: target.region(),
+            value: target.value().as_str(),
+        })
 }
 
 fn target_kind_matches(rule: &RelationshipPlan, kind: &Kind) -> bool {
@@ -315,13 +315,15 @@ fn target_kind_matches(rule: &RelationshipPlan, kind: &Kind) -> bool {
     }
 }
 
-fn owner_matches(
-    rule: &RelationshipPlan,
-    from: &ResourceKey,
-    account: &inventory_core::inventory::AccountId,
-    region: &Region,
-    value: &str,
-) -> bool {
+struct OwnerMatch<'a> {
+    rule: &'a RelationshipPlan,
+    from: &'a ResourceKey,
+    account: &'a inventory_core::inventory::AccountId,
+    region: &'a Region,
+    value: &'a str,
+}
+
+fn owner_matches(OwnerMatch { rule, from, account, region, value }: OwnerMatch<'_>) -> bool {
     match &rule.owner {
         ReferenceOwnerRule::ExecutionAccount => {
             account == &from.account

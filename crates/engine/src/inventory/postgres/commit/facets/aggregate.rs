@@ -75,14 +75,14 @@ fn references(
 ) -> Result<Vec<Reference>, StoreError> {
     let mut references = Vec::new();
     for (index, facet) in facets.iter().enumerate() {
-        references.extend(relations::decode(
-            &facet.relations,
-            key,
-            index,
+        references.extend(relations::decode(relations::RelationDecode {
+            record: &facet.relations,
+            from: key,
+            facet: index,
             owners,
-            &facet.identity.source,
-            facet.source_authority.as_ref(),
-        )?);
+            source_facet: &facet.identity.source,
+            source_authority: facet.source_authority.as_ref(),
+        })?);
     }
     Ok(references)
 }

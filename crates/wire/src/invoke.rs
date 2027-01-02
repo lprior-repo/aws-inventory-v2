@@ -69,15 +69,6 @@ pub async fn invoke(
     dispatch(services, context, target, input).await
 }
 
-pub async fn invoke_at(
-    services: &Services<'_>,
-    context: &Context,
-    target: OperationTarget<'_>,
-    input: Value,
-) -> Result<Page, SdkServiceError> {
-    dispatch(services, context, target, input).await
-}
-
 async fn dispatch(
     services: &Services<'_>,
     context: &Context,
