@@ -505,10 +505,6 @@ fn serverless_relations_preserve_exact_join_paths_and_scope() -> TestResult {
         ("AWS::SNS::Subscription", "Endpoint", "AWS::Lambda::Function", "FunctionArn", "USES_FUNCTION", "arn_region"),
         ("AWS::SQS::Queue", "Attributes.KmsMasterKeyId", "AWS::KMS::Key", "KeyArn", "ENCRYPTED_BY", "arn_region"),
         ("AWS::DynamoDB::Table", "SSEDescription.KMSMasterKeyArn", "AWS::KMS::Key", "KeyArn", "ENCRYPTED_BY", "arn_region"),
-        ("AWS::Events::Target", "Arn", "AWS::Lambda::Function", "FunctionArn", "USES_FUNCTION", "arn_region"),
-        ("AWS::Events::Target", "Arn", "AWS::SQS::Queue", "QueueArn", "USES_QUEUE", "arn_region"),
-        ("AWS::Events::Target", "Arn", "AWS::SNS::Topic", "TopicArn", "USES_TOPIC", "arn_region"),
-        ("AWS::Events::Target", "DeadLetterConfig.Arn", "AWS::SQS::Queue", "QueueArn", "USES_DLQ", "arn_region"),
     ] {
         assert!(
             map.relations().iter().any(|row| row.source_kind == source

@@ -13,9 +13,5 @@ pub(super) const SOURCE: MappingSource<'static> = MappingSource::only_relations(
         selected_arn_region => "AWS::SNS::Subscription" => "Endpoint" => "AWS::Lambda::Function" => "FunctionArn" => "USES_FUNCTION",
         selected_arn_region => "AWS::SQS::Queue" => "Attributes.KmsMasterKeyId" => "AWS::KMS::Key" => "KeyArn" => "ENCRYPTED_BY",
         selected_arn_region => "AWS::DynamoDB::Table" => "SSEDescription.KMSMasterKeyArn" => "AWS::KMS::Key" => "KeyArn" => "ENCRYPTED_BY",
-        selected_arn_region => "AWS::Events::Target" => "Arn" => "AWS::Lambda::Function" => "FunctionArn" => "USES_FUNCTION",
-        selected_arn_region => "AWS::Events::Target" => "Arn" => "AWS::SQS::Queue" => "QueueArn" => "USES_QUEUE",
-        selected_arn_region => "AWS::Events::Target" => "Arn" => "AWS::SNS::Topic" => "TopicArn" => "USES_TOPIC",
-        selected_arn_region => "AWS::Events::Target" => "DeadLetterConfig.Arn" => "AWS::SQS::Queue" => "QueueArn" => "USES_DLQ",
     ],
 );

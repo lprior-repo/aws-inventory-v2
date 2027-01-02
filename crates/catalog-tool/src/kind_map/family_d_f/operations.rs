@@ -16,7 +16,6 @@ pub(super) const ENTRIES: &[OperationMapping<'static>] = operation_rows![
         ApiOnly::EventsEventSource => [ListEventSources],
         ApiOnly::EventsReplay => [ListReplays],
         Events::Rule => [ListRules],
-        Events::Target => [ListTargetsByRule],
     },
     "firehose" => { KinesisFirehose::DeliveryStream => [ListDeliveryStreams] },
 ];

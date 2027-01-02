@@ -146,7 +146,7 @@ fn sources() -> impl Iterator<Item = super::MappingSource<'static>> + Clone {
         .chain(family_q_s::SOURCES.iter().copied())
         .chain(family_t_z::SOURCES.iter().copied())
         .chain(std::iter::once(json_doc_relations::SOURCE))
-    .chain(std::iter::once(serverless_relations::SOURCE))
+        .chain(std::iter::once(serverless_relations::SOURCE))
 }
 
 #[cfg(test)]
