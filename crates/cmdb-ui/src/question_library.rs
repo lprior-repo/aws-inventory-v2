@@ -188,7 +188,7 @@ impl QuestionPanel {
                 continue;
             };
             let item = list.item(cx, position, id!(QuestionRow));
-            item.label(cx, ids!(question_title)).set_text(cx, &entry.title);
+            item.label(cx, ids!(question_title)).set_text(cx, &format!("{} · {}", entry.id, entry.title));
             item.label(cx, ids!(question_subject)).set_text(cx, &entry.subject_label);
             item.label(cx, ids!(question_id)).set_text(cx, &entry.id);
             item.label(cx, ids!(question_state)).set_text(cx, entry.state.label());

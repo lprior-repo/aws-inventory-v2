@@ -236,15 +236,15 @@ fn report_empty_message(report: &CostReport, state: State) -> String {
         State::Finding if missed == 1 && ran == 0 => {
             format!("No findings yet. The only check could not run. {reason}")
         }
-        State::Finding if missed > 0 && ran == 0 => {
-            format!(
-                "No findings yet. None of the {} checks could run. {reason}",
-                number(missed)
-            )
-        }
+        State::Finding if missed > 0 && ran == 0 => format!(
+            "No findings yet. None of the {} checks ran. {} checks need more data. The Not checked tab lists the reasons.",
+            number(missed),
+            number(missed)
+        ),
         State::Finding if missed > 0 => format!(
-            "No findings from the {} that ran. {reason}",
-            items(ran, "check", "checks")
+            "No findings from the {} that ran. {} checks need more data. The Not checked tab lists the reasons.",
+            items(ran, "check", "checks"),
+            number(missed)
         ),
         State::Finding if ran == 0 => "No checks ran.".to_owned(),
         State::Finding if ran == 1 => "No findings from the 1 check that ran.".to_owned(),
@@ -252,11 +252,12 @@ fn report_empty_message(report: &CostReport, state: State) -> String {
             "No findings from any of the {} checks that ran.",
             number(ran)
         ),
-        State::NoFinding if missed > 0 => format!("No checks have passed yet. {reason}"),
+        State::NoFinding if missed == 1 => format!("No checks have passed yet. {reason}"),
+        State::NoFinding if missed > 0 => format!("No checks have passed yet. {} checks need more data. The Not checked tab lists the reasons.", number(missed)),
         State::NoFinding => "No checks have passed".to_owned(),
         State::NotAssessed if missed == 0 => "Every check ran".to_owned(),
         State::NotAssessed if missed == 1 => format!("1 check needs more data. {reason}"),
-        State::NotAssessed => format!("{} checks need more data. {reason}", number(missed)),
+        State::NotAssessed => format!("{} checks need more data. The Not checked tab lists the reasons.", number(missed)),
     }
 }
 
@@ -303,7 +304,7 @@ mod tests {
         assert_eq!(partial.counts.not_assessed, 1);
         assert_eq!(
             report_empty_message(&partial, State::Finding),
-            "No findings from the 1 check that ran. Not checked: tags (1)."
+            "No findings from the 1 check that ran. 1 checks need more data. The Not checked tab lists the reasons."
         );
 
         let missing = build_report(&[row(Disposition::NotAssessed("tags"))]);
@@ -322,5 +323,27 @@ mod tests {
             "1 check needs more data. Not checked: tags (1)."
         );
         Ok(())
+    }
+
+    #[test]
+    fn findings_empty_message_is_short_with_many_reasons() {
+        let reasons = ["tags", "billing data", "usage", "price", "inventory", "detail capture"];
+        let mut rows = Vec::new();
+        for (check, reason) in CHECKS.iter().zip(reasons.iter().cycle()) {
+            rows.push(Assessment { check, item: None, disposition: Disposition::NotAssessed(reason) });
+        }
+        let report = build_report(&rows);
+        assert!(report.counts.not_assessed > 1);
+        assert_eq!(
+            report_empty_message(&report, State::Finding),
+            format!(
+                "No findings yet. None of the {} checks ran. {} checks need more data. The Not checked tab lists the reasons.",
+                super::number(report.counts.not_assessed),
+                super::number(report.counts.not_assessed)
+            )
+        );
+        let message = report_empty_message(&report, State::Finding);
+        assert!(!message.contains("billing data"));
+        assert!(!message.contains("detail capture"));
     }
 }

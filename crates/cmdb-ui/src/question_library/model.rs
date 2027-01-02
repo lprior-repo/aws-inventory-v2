@@ -326,11 +326,42 @@ fn name_for(subject: Subject, question: Question) -> String {
 }
 
 fn title_for(subject: Subject, question: Question) -> String {
-    format!(
-        "{} · {}",
-        subject.native_kind(),
-        question.documentation_for(subject).stable_name
-    )
+    format!("{} {}", subject_plain(subject), question_plain(question))
+}
+
+fn subject_plain(subject: Subject) -> &'static str {
+    match subject {
+        Subject::Instances => "EC2 instances",
+        Subject::Volumes => "EC2 volumes",
+        Subject::Snapshots => "EC2 snapshots",
+        Subject::Vpcs => "EC2 VPCs",
+        Subject::Subnets => "EC2 subnets",
+        Subject::Addresses => "EC2 Elastic IPs",
+        Subject::NatGateways => "EC2 NAT gateways",
+        Subject::LoadBalancers => "load balancers",
+        Subject::Databases => "RDS instances",
+        Subject::Clusters => "EKS clusters",
+        Subject::Buckets => "S3 buckets",
+        Subject::Functions => "Lambda functions",
+        Subject::Queues => "SQS queues",
+        Subject::Topics => "SNS topics",
+        Subject::Containers => "ECS clusters",
+        Subject::LogGroups => "CloudWatch Log Groups",
+        Subject::Backups => "AWS Backup vaults",
+        Subject::Certificates => "ACM certificates",
+        Subject::Endpoints => "EC2 VPC endpoints",
+        Subject::Stacks => "CloudFormation stacks",
+    }
+}
+
+fn question_plain(question: Question) -> &'static str {
+    match question {
+        Question::Identifiers => "by identifier",
+        Question::CountByAccount => "by account",
+        Question::CountByRegion => "by region",
+        Question::ByState => "by state",
+        Question::MissingDetails => "with missing details",
+    }
 }
 
 pub(crate) fn counts(entries: &[Entry]) -> Counts {
@@ -653,6 +684,16 @@ mod tests {
         assert_eq!(counts.failed, 1);
         assert_eq!(counts.answered, 0);
         assert_eq!(counts.rows, 0);
+    }
+
+    #[test]
+    fn titles_are_plain_english_and_keep_the_q_number() {
+        let first = super::catalog().into_iter().next().expect("first entry");
+        assert_eq!(first.id, "Q11");
+        assert_eq!(first.title, "EC2 instances by identifier");
+        let by_account = super::catalog().into_iter().find(|e| e.question == Question::CountByAccount).expect("count by account entry");
+        assert_eq!(by_account.title, "EC2 instances by account");
+        assert_eq!(by_account.id, "Q12");
     }
 
     #[test]
