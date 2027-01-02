@@ -86,7 +86,7 @@ fn classification(error: &SweepError) -> (&'static str, Option<&'static str>) {
             | ApiError::Cancelled
             | ApiError::BucketSaturated
             | ApiError::Exhausted(_)
-            | ApiError::InvalidConfig(_)
+            | ApiError::InvalidConfig(_),
         )
         | SweepError::InvalidConfig(_)
         | SweepError::InvalidIdleTimeout { .. }

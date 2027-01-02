@@ -68,7 +68,7 @@ fn failure_outcome(error: &SweepError, continued: bool) -> StoredOutcome {
             | ApiError::Exhausted(_)
             | ApiError::RetryExhausted { .. }
             | ApiError::InvalidConfig(_)
-            | ApiError::RetryAfter { .. }
+            | ApiError::RetryAfter { .. },
         )
         | SweepError::InvalidConfig(_)
         | SweepError::InvalidIdleTimeout { .. }

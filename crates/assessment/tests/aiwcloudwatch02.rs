@@ -1898,7 +1898,8 @@ fn fractional_cloudwatch_quote_preserves_priced_precision() -> Result<(), Box<dy
 }
 
 #[test]
-fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged() -> Result<(), Box<dyn Error>> {
+fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged()
+-> Result<(), Box<dyn Error>> {
     let resource = key()?;
     let source = b"logs://fractional-quote";
     let subject = resource.id.as_str().as_bytes();

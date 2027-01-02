@@ -2049,7 +2049,8 @@ fn rejected_case_after_valid_case_has_no_stale_success() -> Result<(), Box<dyn E
 }
 
 #[test]
-fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged() -> Result<(), Box<dyn Error>> {
+fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged()
+-> Result<(), Box<dyn Error>> {
     let region = stage(Region::parse("us-east-1"), "parse region")?;
     let index = index_for(
         &region,

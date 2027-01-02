@@ -670,9 +670,9 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
         kind: "AWS::S3::Bucket".to_owned(),
         id: "catalog-bucket".to_owned(),
         disposition: EstateDisposition::Excluded,
-                reason: EstateReason::RuleExcluded,
-                exclusion: None,
-                evidence: Default::default(),
+        reason: EstateReason::RuleExcluded,
+        exclusion: None,
+        evidence: Default::default(),
     };
     let estate = Estate {
         nodes: vec![vpc.clone()].into(),

@@ -5,8 +5,7 @@ use super::{
 use crate::data::{Estate, Row};
 use inventory_assessment::{
     evidence::estate::{
-        EstateClassifier, EstateDisposition, EstateRecord, MAX_ESTATE_INPUT_BYTES,
-        MAX_ESTATE_ROWS,
+        EstateDisposition, EstateReason, EstateRecord, MAX_ESTATE_INPUT_BYTES, MAX_ESTATE_ROWS,
     },
     experience::x05::{self, PortableError, TagEvidenceVisibility, merge_tag_evidence},
 };
@@ -70,15 +69,6 @@ fn project(
     let observed = x05::snapshot_evidence(&mut input, catalog_ref, &digest)?;
     input.set_position(0);
 
-    let mut classifier = EstateClassifier::default();
-    let mut scratch = Vec::new();
-    x05::select_rows(&mut input, catalog_ref, &observed, &digest, |selected| {
-        let bytes = x05::record_bytes(&selected.row.record_cbor_hex, &mut scratch)?;
-        classifier
-            .observe(selected.row.stored(bytes), catalog_ref)
-            .map_err(|_| PortableError::InvalidRow("estate evidence"))
-    })?;
-    input.set_position(0);
     let mut projection = Projection {
         class,
         inspect,
@@ -89,34 +79,12 @@ fn project(
         row_count: 0,
         input_bytes: 0,
         tag_visibility: None,
-        classifier,
-        scratch,
+        scratch: Vec::new(),
     };
-    x05::select_rows(&mut input, catalog_ref, &observed, &digest, |selected| {
-        projection.verify(selected)
-    })?;
-    projection
-        .classifier
-        .finish_input_verification()
-        .map_err(|_| PortableError::InvalidRow("estate input"))?;
-    input.set_position(0);
     let counts = x05::select_rows(&mut input, catalog_ref, &observed, &digest, |selected| {
         projection.absorb(&selected, catalog_ref)
     })?;
-    projection
-        .classifier
-        .finish_classification()
-        .map_err(|_| PortableError::InvalidRow("estate classification"))?;
-    let mut final_counts = x05::BoundaryCounts::default();
-    for record in &projection.records {
-        match record.disposition {
-            EstateDisposition::Deployed => final_counts.deployed += 1,
-            EstateDisposition::Excluded => final_counts.excluded += 1,
-            EstateDisposition::Unknown => final_counts.unclassified += 1,
-            EstateDisposition::Unreadable => final_counts.unreadable += 1,
-        }
-    }
-    finish_projection(projection, final_counts, catalog)
+    finish_projection(projection, counts.cli_counts(), catalog)
 }
 
 fn finish_projection(
@@ -178,18 +146,10 @@ struct Projection {
     row_count: usize,
     input_bytes: usize,
     tag_visibility: Option<TagEvidenceVisibility>,
-    classifier: EstateClassifier,
     scratch: Vec<u8>,
 }
 
 impl Projection {
-    fn verify(&mut self, selected: &x05::SelectedRow<'_>) -> Result<(), PortableError> {
-        let bytes = x05::record_bytes(&selected.row.record_cbor_hex, &mut self.scratch)?;
-        self.classifier
-            .verify_classification_input(selected.row.stored(bytes))
-            .map_err(|_| PortableError::InvalidRow("estate input"))
-    }
-
     fn absorb(
         &mut self,
         selected: &x05::SelectedRow<'_>,
@@ -214,12 +174,7 @@ impl Projection {
         self.records
             .try_reserve(1)
             .map_err(|_| PortableError::AllocationFailed)?;
-        let record = estate_record(
-            &mut self.classifier,
-            selected,
-            catalog,
-            &mut self.scratch,
-        )?;
+        let record = estate_record(selected, catalog, &mut self.scratch)?;
         if self.class != crate::data::RecordClass::Deployed
             && self.class.includes(record.disposition, &record.id)
         {
@@ -243,15 +198,11 @@ impl Projection {
             self.resources.push(selected.row.stored_resource()?);
         }
         self.records.push(record);
-        self.absorb_deployed(selected, record.disposition)
+        self.absorb_deployed(selected)
     }
 
-    fn absorb_deployed(
-        &mut self,
-        selected: &x05::SelectedRow<'_>,
-        disposition: EstateDisposition,
-    ) -> Result<(), PortableError> {
-        if disposition != EstateDisposition::Deployed {
+    fn absorb_deployed(&mut self, selected: &x05::SelectedRow<'_>) -> Result<(), PortableError> {
+        if selected.deployment != Some(Deployment::Deployed) {
             return Ok(());
         }
         let stored = selected.row.stored_resource()?;
@@ -324,17 +275,57 @@ fn compare_rows(left: &Row, right: &Row) -> std::cmp::Ordering {
     ))
 }
 
+fn evidence_reason(evidence: &inventory_deployment::EvidenceProvenance) -> Option<EstateReason> {
+    if evidence.unresolved_field {
+        return Some(EstateReason::UnresolvedField);
+    }
+    if evidence.ambiguous {
+        return Some(EstateReason::AmbiguousVpcEvidence);
+    }
+    if evidence.incomplete_vpc {
+        return Some(EstateReason::IncompleteVpcEvidence);
+    }
+    if evidence.incomplete_resource {
+        return Some(EstateReason::IncompleteResource);
+    }
+    None
+}
+
 fn estate_record(
-    classifier: &mut EstateClassifier,
     selected: &x05::SelectedRow<'_>,
     catalog: Catalog<'_>,
     scratch: &mut Vec<u8>,
 ) -> Result<EstateRecord, PortableError> {
     let row = selected.row;
-    let bytes = x05::record_bytes(&row.record_cbor_hex, scratch)?;
-    classifier
-        .classify(row.stored(bytes), catalog)
-        .map_err(|_| PortableError::InvalidRow("estate classification"))
+    let exclusion = if selected.deployment == Some(Deployment::Excluded) {
+        let record = x05::record_bytes(&row.record_cbor_hex, scratch)?;
+        inventory_deployment::record_exclusion_reason(&row.stored(record), catalog)
+            .map_err(|_| PortableError::InvalidRow("exclusion reason"))?
+    } else {
+        None
+    };
+    let (disposition, reason) = match selected.deployment {
+        Some(Deployment::Deployed) => (EstateDisposition::Deployed, EstateReason::OwnerCreated),
+        Some(Deployment::Excluded) => (EstateDisposition::Excluded, EstateReason::RuleExcluded),
+        Some(Deployment::Unclassified) => {
+            (EstateDisposition::Unknown, EstateReason::NoDeploymentRule)
+        }
+        None => (EstateDisposition::Unreadable, EstateReason::InvalidRecord),
+    };
+    let inner_reason = match evidence_reason(&selected.evidence) {
+        Some(evidence_reason) => evidence_reason,
+        None => reason,
+    };
+    Ok(EstateRecord {
+        account: row.account.clone(),
+        region: row.region.clone(),
+        kind: row.kind.clone(),
+        id: row.id.clone(),
+        disposition,
+        reason: inner_reason,
+        exclusion,
+        evidence: selected.evidence.clone(),
+    })
 }
 
 #[cfg(test)]

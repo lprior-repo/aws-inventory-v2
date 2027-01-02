@@ -840,7 +840,8 @@ fn assessment_cannot_publish_against_another_volume_finding() -> Result<(), Box<
 }
 
 #[test]
-fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged() -> Result<(), Box<dyn Error>> {
+fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged()
+-> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
     let outcome = classify(STOPPED, valid_stopped_evidence(31)?)?;
     let finding = finding_for(b"cur://webs05-usd-monthly", MONTHLY_MICROS_U64)?;
@@ -867,7 +868,9 @@ fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged() -> Re
             &safe,
             projection_context("EUR", BillingPeriod::Monthly),
         ),
-        Err(savings::AssessmentProjectionError::Projection(ProjectionError::CurrencyMismatch)),
+        Err(savings::AssessmentProjectionError::Projection(
+            ProjectionError::CurrencyMismatch
+        )),
     ));
     ensure!(matches!(
         savings::project_assessment_csv(
@@ -876,7 +879,9 @@ fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged() -> Re
             &safe,
             projection_context("USD", BillingPeriod::Annual),
         ),
-        Err(savings::AssessmentProjectionError::Projection(ProjectionError::BillingPeriodMismatch)),
+        Err(savings::AssessmentProjectionError::Projection(
+            ProjectionError::BillingPeriodMismatch
+        )),
     ));
     let mut unpriced_evidence = valid_stopped_evidence(40)?;
     unpriced_evidence.monthly_rate = None;

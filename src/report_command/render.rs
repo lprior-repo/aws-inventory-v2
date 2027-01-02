@@ -691,7 +691,8 @@ fn estate_lines(report: &Report<'_>) -> Vec<String> {
             pdf_value(item.key.id.as_str()),
             disposition_name(item.disposition),
             reason_name(item.reason),
-            item.exclusion.map_or_else(String::new, |reason| format!(": {reason}"))
+            item.exclusion
+                .map_or_else(String::new, |reason| format!(": {reason}"))
         )
     }));
     lines

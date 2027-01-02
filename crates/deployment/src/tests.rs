@@ -96,11 +96,8 @@ fn stored<'a>(kind: &'a str, record: &'a [u8]) -> Stored<'a> {
     }
 }
 
+mod exclusion;
 mod identity;
-#[path = "tests/lambda_parent.rs"]
-mod lambda_parent;
-#[path = "tests/lambda_parent_deployed.rs"]
-mod lambda_parent_deployed;
 mod owned;
 #[path = "tests/part1.rs"]
 mod part1;

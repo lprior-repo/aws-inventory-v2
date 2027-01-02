@@ -38,10 +38,11 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
             plan,
             &mut RelationOutput { output, limit },
             |relation| {
-            supported.try_reserve(1)?;
-            supported.push(relation);
-            Ok(())
-        })?;
+                supported.try_reserve(1)?;
+                supported.push(relation);
+                Ok(())
+            },
+        )?;
         Ok(supported)
     }
 
@@ -67,12 +68,9 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         output: &mut Vec<UnresolvedReference>,
         limit: usize,
     ) -> Result<(), SweepError> {
-        self.walk_plan(
-            catalog,
-            plan,
-            &mut RelationOutput { output, limit },
-            |_| Ok(()),
-        )
+        self.walk_plan(catalog, plan, &mut RelationOutput { output, limit }, |_| {
+            Ok(())
+        })
     }
 
     fn walk_plan<'a, F>(

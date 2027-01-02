@@ -22,6 +22,7 @@
 
 pub mod ecs;
 mod evidence;
+mod exclusion;
 mod identity;
 pub use identity::{IamIdentity, iam_identity, organization_partition, regional_partition};
 mod network;
@@ -30,7 +31,6 @@ mod rules;
 pub use evidence::{
     Evidence, EvidenceFamily, EvidenceProvenance, EvidenceSource, VpcEvidenceState, needs_evidence,
 };
-mod exclusion;
 pub use exclusion::exclusion_reason;
 
 use inventory_core::{
@@ -206,59 +206,6 @@ fn lifecycle_state(state: Option<&str>, present: &[&str], terminal: &[&str]) -> 
     }
 }
 
-pub(crate) fn lambda_alias_function_arn<'a>(
-    root: MapRef<'a>,
-    stored: &Stored<'_>,
-    catalog: &Catalog<'_>,
-) -> Result<Option<&'a str>, ClassifyError> {
-    match (
-        text(root, &["AliasArn"], catalog)?,
-        text(root, &["Name"], catalog)?,
-    ) {
-        (Some(arn), Some(name)) => match lambda_alias_parent(arn, name, stored.account, stored.region)
-        {
-            Some(parent) if arn == stored.id => Ok(Some(parent)),
-            _ => Ok(None),
-        },
-        _ => Ok(None),
-    }
-}
-
-pub(crate) fn lambda_function_name<'a>(
-    arn: &'a str,
-    account: &str,
-    region: &str,
-) -> Option<&'a str> {
-    lambda_function_parts(arn, account, region)
-        .and_then(|(function, qualifier)| qualifier.is_none().then_some(function))
-}
-
-fn lambda_function_parts<'a>(
-    arn: &'a str,
-    account: &str,
-    region: &str,
-) -> Option<(&'a str, Option<&'a str>)> {
-    let mut parts = arn.split(':');
-    if parts.next()? != "arn"
-        || parts.next()? != regional_partition(region)?
-        || parts.next()? != "lambda"
-        || parts.next()? != region
-        || parts.next()? != account
-        || !AccountId::is_valid(account)
-        || parts.next()? != "function"
-    {
-        return None;
-    }
-    let function = parts.next()?;
-    let valid = !function.is_empty()
-        && function.len() <= 64
-        && function
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
-    let qualifier = parts.next();
-    (parts.next().is_none() && valid).then_some((function, qualifier))
-}
-
 fn lambda_alias(
     root: MapRef<'_>,
     catalog: &Catalog<'_>,
@@ -284,19 +231,12 @@ fn role(root: MapRef<'_>, catalog: &Catalog<'_>) -> Result<Deployment, ClassifyE
     Ok(
         match text(root, &["Path"], catalog)?.filter(|path| !path.is_empty()) {
             Some(path) if evidence::aws_role(name, path) => Deployment::Excluded,
-
-fn role(root: MapRef<'_>, catalog: &Catalog<'_>) -> Result<Deployment, ClassifyError> {
-    let name = role_name(root, catalog)?;
-    Ok(
-        match text(root, &["Path"], catalog)?.filter(|path| !path.is_empty()) {
-            Some(path) if evidence::aws_role(name, path) => Deployment::Excluded,
             Some(_) => Deployment::Deployed,
             None => Deployment::Unclassified,
         },
     )
 }
 
-#[must_use]
 pub fn record_exclusion_reason(
     stored: &Stored<'_>,
     catalog: Catalog<'_>,
@@ -305,8 +245,8 @@ pub fn record_exclusion_reason(
         return Ok(exclusion_reason(stored.kind));
     }
     let root = MapRef::from_bytes(stored.record)?;
-    let name = text(root, &["RoleName"], catalog)?.unwrap_or(stored.id);
-    let path = text(root, &["Path"], catalog)?;
+    let name = text(root, &["RoleName"], &catalog)?.unwrap_or(stored.id);
+    let path = text(root, &["Path"], &catalog)?;
     Ok(role_exclusion_reason(name, path).or_else(|| exclusion_reason(stored.kind)))
 }
 
@@ -316,7 +256,9 @@ pub fn role_exclusion_reason(name: &str, path: Option<&str>) -> Option<&'static 
     if path.starts_with("/aws-service-role/") {
         Some("aws-service-role path: a role created and managed by an AWS service")
     } else if path.starts_with("/aws-reserved/") {
-        Some("aws-reserved path: a role reserved and managed by AWS (for example IAM Identity Center)")
+        Some(
+            "aws-reserved path: a role reserved and managed by AWS (for example IAM Identity Center)",
+        )
     } else if evidence::QUICK_SETUP_ROLES.contains(&name) {
         Some("QuickSetup role: created and managed by AWS QuickSetup")
     } else {
@@ -332,21 +274,21 @@ pub fn lambda_alias_parent<'a>(
     region: &str,
 ) -> Option<&'a str> {
     let (function_arn, alias) = arn.rsplit_once(':')?;
-    let function = lambda_function_name(function_arn, account, region)?;
     let valid_name = |value: &str| {
         !value.is_empty()
             && value
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
     };
-    (name == alias
+    (lambda_function_arn(function_arn, account, region).is_some()
+        && name == alias
         && name.len() <= 128
-        && valid_name(function)
         && valid_name(name)
         && !name.bytes().all(|byte| byte.is_ascii_digit()))
     .then_some(function_arn)
 }
 
+#[must_use]
 pub fn lambda_function_arn<'a>(arn: &'a str, account: &str, region: &str) -> Option<&'a str> {
     let mut parts = arn.split(':');
     let valid_name = |value: &str| {
@@ -377,13 +319,6 @@ pub fn lambda_function_of<'a>(id: &'a str, account: &str, region: &str) -> Optio
     }
     lambda_function_arn(function_arn, account, region)
 }
-
-fn role_name<'a>(root: MapRef<'a>, catalog: &Catalog<'_>) -> Result<&'a str, ClassifyError> {
-    text(root, &["RoleName"], catalog)?
-        .filter(|name| !name.is_empty())
-        .ok_or(ClassifyError::InvalidField { field: "RoleName" })
-}
-
 
 fn role_name<'a>(root: MapRef<'a>, catalog: &Catalog<'_>) -> Result<&'a str, ClassifyError> {
     text(root, &["RoleName"], catalog)?

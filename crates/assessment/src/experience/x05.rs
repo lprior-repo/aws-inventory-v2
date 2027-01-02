@@ -181,7 +181,8 @@ pub fn record_bytes<'a>(hex: &str, scratch: &'a mut Vec<u8>) -> Result<&'a [u8],
 }
 
 impl Row {
-    fn stored<'a>(&'a self, record: &'a [u8]) -> Stored<'a> {
+    #[must_use]
+    pub fn stored<'a>(&'a self, record: &'a [u8]) -> Stored<'a> {
         Stored {
             account: &self.account,
             region: &self.region,

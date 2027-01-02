@@ -45,7 +45,6 @@ pub(crate) const fn reason_name(reason: EstateReason) -> &'static str {
         EstateReason::MissingSecurityGroupEvidence => "missing_security_group_evidence",
         EstateReason::MissingRoleEvidence => "missing_role_evidence",
         EstateReason::MissingKmsAliasEvidence => "missing_kms_alias_evidence",
-        EstateReason::MissingFunctionEvidence => "missing_function_evidence",
         EstateReason::AmbiguousVpcEvidence => "ambiguous_vpc_evidence",
         EstateReason::IncompleteVpcEvidence => "incomplete_vpc_evidence",
         EstateReason::IncompleteResource => "incomplete_resource",
@@ -76,6 +75,7 @@ pub(crate) fn classify<'a>(
         .collect::<Vec<_>>();
     let report = classify_estate_report(&rows, catalog).map_err(|error| match error {
         EstateError::Catalog(_) => refuse(Reason::Catalog, error.to_string()),
+        EstateError::Classification(_) => refuse(Reason::HistoryInvalid, error.to_string()),
         EstateError::TooManyRows { .. }
         | EstateError::RecordTooLarge { .. }
         | EstateError::InputBytesExceeded { .. }
