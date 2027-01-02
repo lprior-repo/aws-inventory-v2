@@ -11,6 +11,8 @@ const ROLE: &str = "AWS::IAM::Role";
 const ALIAS: &str = "AWS::KMS::Alias";
 const FUNCTION: &str = "AWS::Lambda::Function";
 const FUNCTION_VERSION: &str = "AWS::Lambda::Version";
+const VERSION: &str = "AWS::Lambda::Version";
+const ALIAS_KIND: &str = "AWS::Lambda::Alias";
 const FUNCTION_ALIAS: &str = "AWS::Lambda::Alias";
 
 const AWS_ROLE_PATHS: &[&str] = &["/aws-service-role/", "/aws-reserved/"];
@@ -211,6 +213,24 @@ const fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
     }
 }
 impl Evidence {
+    pub fn lambda_parent(&self, stored: Stored<'_>) -> Option<Deployment> {
+        if stored.kind != VERSION && stored.kind != ALIAS_KIND {
+            return None;
+        }
+        if stored.kind == VERSION && stored.id.ends_with(":$LATEST") {
+            return Some(Deployment::Excluded);
+        }
+        let function = super::lambda_function_of(stored.id, stored.account, stored.region)?;
+        Some(if self.scope(&stored).functions.contains_key(function) {
+            Deployment::Deployed
+        } else {
+            Deployment::Unclassified
+        })
+    }
+
+    #[must_use]
+    pub fn vpc_state(&self, stored: Stored<'_>, vpc: &str) -> VpcEvidenceState {
+        self.scope(&stored).vpc_state(vpc)
     #[must_use]
     pub fn vpc_state(&self, stored: Stored<'_>, vpc: &str) -> VpcEvidenceState {
         self.scope(&stored).vpc_state(vpc)

@@ -166,6 +166,10 @@ fn decide(
         Rule::OrganizationAccount => organization_account(root, catalog, stored)?,
         Rule::LambdaAlias => evidence::lambda_function_alias(root, stored, catalog, scope)?,
         Rule::LambdaVersion => evidence::lambda_version(root, stored, catalog, scope)?,
+        Rule::LambdaChild => match evidence.lambda_parent(*stored) {
+            Some(deployment) => deployment,
+            None => Deployment::Unclassified,
+        },
         Rule::EngineGroup { engine, name } => engine_group(root, catalog, engine, name)?,
         Rule::Role => role(root, catalog)?,
         Rule::RolePolicy => evidence::role_policy(root, stored.id, catalog, scope)?,
@@ -273,6 +277,32 @@ fn lambda_version_arn<'a>(
     Ok(function == name && qualifier == Some(version) && stored.id == arn)
 }
 
+fn lambda_alias(
+    root: MapRef<'_>,
+    catalog: &Catalog<'_>,
+    stored: &Stored<'_>,
+    evidence: &Evidence,
+) -> Result<Deployment, ClassifyError> {
+    let (Some(arn), Some(name)) = (
+        text(root, &["AliasArn"], catalog)?,
+        text(root, &["Name"], catalog)?,
+    ) else {
+        return Ok(Deployment::Unclassified);
+    };
+    if arn != stored.id || lambda_alias_parent(arn, name, stored.account, stored.region).is_none() {
+        return Ok(Deployment::Unclassified);
+    }
+    Ok(evidence
+        .lambda_parent(*stored)
+        .unwrap_or(Deployment::Unclassified))
+}
+
+fn role(root: MapRef<'_>, catalog: &Catalog<'_>) -> Result<Deployment, ClassifyError> {
+    let name = role_name(root, catalog)?;
+    Ok(
+        match text(root, &["Path"], catalog)?.filter(|path| !path.is_empty()) {
+            Some(path) if evidence::aws_role(name, path) => Deployment::Excluded,
+
 fn role(root: MapRef<'_>, catalog: &Catalog<'_>) -> Result<Deployment, ClassifyError> {
     let name = role_name(root, catalog)?;
     Ok(
@@ -334,6 +364,44 @@ pub fn lambda_alias_parent<'a>(
         && !name.bytes().all(|byte| byte.is_ascii_digit()))
     .then_some(function_arn)
 }
+
+pub fn lambda_function_arn<'a>(arn: &'a str, account: &str, region: &str) -> Option<&'a str> {
+    let mut parts = arn.split(':');
+    let valid_name = |value: &str| {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    };
+    if parts.next()? != "arn"
+        || parts.next()? != regional_partition(region)?
+        || parts.next()? != "lambda"
+        || parts.next()? != region
+        || parts.next()? != account
+        || !AccountId::is_valid(account)
+        || parts.next()? != "function"
+    {
+        return None;
+    }
+    let function = parts.next()?;
+    (parts.next().is_none() && function.len() <= 64 && valid_name(function)).then_some(arn)
+}
+
+#[must_use]
+pub fn lambda_function_of<'a>(id: &'a str, account: &str, region: &str) -> Option<&'a str> {
+    let (function_arn, qualifier) = id.rsplit_once(':')?;
+    if qualifier.is_empty() {
+        return None;
+    }
+    lambda_function_arn(function_arn, account, region)
+}
+
+fn role_name<'a>(root: MapRef<'a>, catalog: &Catalog<'_>) -> Result<&'a str, ClassifyError> {
+    text(root, &["RoleName"], catalog)?
+        .filter(|name| !name.is_empty())
+        .ok_or(ClassifyError::InvalidField { field: "RoleName" })
+}
+
 
 fn role_name<'a>(root: MapRef<'a>, catalog: &Catalog<'_>) -> Result<&'a str, ClassifyError> {
     text(root, &["RoleName"], catalog)?
