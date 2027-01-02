@@ -1,26 +1,21 @@
 use super::{Context, Disposition};
-use crate::waste::registry::snapshots::{field, item_shape, member};
+use crate::waste::registry::snapshots::{field, member};
 use inventory_core::{
-    catalog::{Target, runtime::RuntimeCatalog},
-    inventory::ResourceKey,
-    record::{FieldId, MapRef, Record, ValueRef},
+    catalog::{Target, runtime::{ItemPlan, RuntimeCatalog}},
+    inventory::{AccountId, Kind, Region, ResourceId, ResourceKey},
+    record::{FieldId, MapRef, Record, Value, ValueRef},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 const EKS: &str = "eks";
 const ECR: &str = "ecr";
 const LOGS: &str = "cloudwatch-logs";
-const CLOUDWATCH: &str = "cloudwatch";
 
-#[cfg(test)]
-const NODEGROUP_KIND: &str = "AWS::EKS::Nodegroup";
-#[cfg(test)]
 const FARGATE_KIND: &str = "AWS::EKS::FargateProfile";
 const EKS_CLUSTER_KIND: &str = "AWS::EKS::Cluster";
 const ECR_REPO_KIND: &str = "AWS::ECR::Repository";
 const ECR_IMAGE_KIND: &str = "AWS::ECR::Image";
 const LOG_GROUP_KIND: &str = "AWS::Logs::LogGroup";
-const ALARM_KIND: &str = "AWS::CloudWatch::Alarm";
 
 fn item_field(
     catalog: &RuntimeCatalog<'_>,
@@ -30,43 +25,21 @@ fn item_field(
 ) -> Option<FieldId> {
     let plan = catalog.lookup(service, operation)?;
     let emission = plan.resource_emissions().primary();
-    let item = item_shape(plan, emission)?;
+    let (ItemPlan::Path(path) | ItemPlan::Select { path, .. }) = emission.items() else {
+        return None;
+    };
+    let [items] = &**path else { return None };
     let svc = plan.service();
+    let Target::Shape(output) = plan.operation().output().ok()? else {
+        return None;
+    };
+    let list = svc.shape(output).ok()?? .members().ok()?.find_map(|entry| {
+        let resolved = entry.ok()?;
+        (resolved.id == *items).then_some(resolved.target)
+    })?;
+    let Target::Shape(shape) = list else { return None };
+    let item = svc.shape(shape).ok()??.element().ok()?.unwrap_or(Target::Shape(shape));
     member(&svc, item, name).map(|m| m.id)
-}
-
-fn nested_field(
-    catalog: &RuntimeCatalog<'_>,
-    service: &str,
-    operation: &str,
-    outer: &str,
-    inner: &str,
-) -> Option<(FieldId, FieldId)> {
-    let plan = catalog.lookup(service, operation)?;
-    let emission = plan.resource_emissions().primary();
-    let item = item_shape(plan, emission)?;
-    let svc = plan.service();
-    let outer_member = member(&svc, item, outer)?;
-    let Target::Shape(shape) = outer_member.target else { return None };
-    let inner_member = member(&svc, Target::Shape(shape), inner)?;
-    Some((outer_member.id, inner_member.id))
-}
-
-fn list_item_field(
-    catalog: &RuntimeCatalog<'_>,
-    service: &str,
-    operation: &str,
-    list_name: &str,
-    member_name: &str,
-) -> Option<(FieldId, FieldId)> {
-    let plan = catalog.lookup(service, operation)?;
-    let emission = plan.resource_emissions().primary();
-    let item = item_shape(plan, emission)?;
-    let svc = plan.service();
-    let list_member = member(&svc, item, list_name)?;
-    let Target::Shape(list_shape) = list_member.target else { return None };
-    let element = svc.shape(list_shape).ok()??.element().ok()??;
-    member(&svc, element, member_name).map(|m| (list_member.id, m.id))
 }
 
 fn text_field<'a>(root: MapRef<'a>, id: FieldId) -> Option<&'a str> {
@@ -83,48 +56,13 @@ fn int_field(root: MapRef<'_>, id: FieldId) -> Option<i64> {
     }
 }
 
-fn collect_list_text<'a>(
-    root: MapRef<'a>,
-    list_id: FieldId,
-    mut visit: impl FnMut(MapRef<'a>) -> Option<&'a str>,
-) -> (BTreeSet<&'a str>, bool) {
-    let mut out = BTreeSet::new();
-    let mut bad = false;
-    match field(root, list_id) {
-        Some(ValueRef::List(list)) => {
-            let Ok(entries) = list.try_iter() else { bad = true; return (out, bad); };
-            for entry in entries {
-                match entry {
-                    Ok(ValueRef::Map(map)) => match visit(map) {
-                        Some(text) => { out.insert(text); }
-                        None => {}
-                    },
-                    _ => bad = true,
-                }
-            }
-        }
-        Some(_) => bad = true,
-        None => {}
-    }
-    (out, bad)
-}
-
 pub(super) struct Inventory<'a> {
-    nodegroup: Option<NodegroupFields>,
     fargate: Option<FargateFields>,
     eks_cluster: Option<EksClusterFields>,
     ecr_repo: Option<EcrRepoFields>,
     ecr_image: Option<EcrImageFields>,
     log_group: Option<LogGroupFields>,
-    alarm: Option<AlarmFields>,
     scoped: BTreeMap<(&'a str, &'a str), Refs<'a>>,
-}
-
-struct NodegroupFields {
-    cluster_name: FieldId,
-    nodegroup_name: FieldId,
-    scaling_config: FieldId,
-    desired_size: FieldId,
 }
 
 struct FargateFields {
@@ -133,7 +71,7 @@ struct FargateFields {
 }
 
 struct EksClusterFields {
-    cluster_name: FieldId,
+    name: FieldId,
 }
 
 struct EcrRepoFields {
@@ -151,28 +89,13 @@ struct LogGroupFields {
     stored_bytes: FieldId,
 }
 
-struct AlarmFields {
-    alarm_name: FieldId,
-    alarm_actions: FieldId,
-    state_value: FieldId,
-}
-
 #[derive(Default)]
 struct Refs<'a> {
-    nodegroup_cluster_names: BTreeSet<&'a str>,
-    fargate_cluster_names: BTreeSet<&'a str>,
     eks_cluster_names: BTreeSet<&'a str>,
-    ecr_repo_names: BTreeSet<&'a str>,
     ecr_image_repo_names: BTreeSet<&'a str>,
-    log_group_names: BTreeSet<&'a str>,
-    alarm_names: BTreeSet<&'a str>,
-    nodegroup_unreadable: bool,
-    fargate_unreadable: bool,
     eks_cluster_unreadable: bool,
-    ecr_repo_unreadable: bool,
     ecr_image_unreadable: bool,
     log_group_unreadable: bool,
-    alarm_unreadable: bool,
     incomplete_ops: BTreeSet<(&'static str, &'static str)>,
 }
 
@@ -182,15 +105,10 @@ impl<'a> Inventory<'a> {
         records: &'a [(ResourceKey, Record)],
         complete: impl Fn(&ResourceKey, &str, &str) -> bool,
     ) -> Option<Self> {
-        let nodegroup = item_field(catalog, EKS, "DescribeNodegroup", "clusterName").and_then(|cluster_name| {
-            item_field(catalog, EKS, "DescribeNodegroup", "nodegroupName").and_then(|nodegroup_name| {
-                nested_field(catalog, EKS, "DescribeNodegroup", "scalingConfig", "desiredSize").map(|(scaling_config, desired_size)| NodegroupFields { cluster_name, nodegroup_name, scaling_config, desired_size })
-            })
-        });
         let fargate = item_field(catalog, EKS, "DescribeFargateProfile", "clusterName").and_then(|cluster_name| {
             item_field(catalog, EKS, "DescribeFargateProfile", "fargateProfileName").map(|fargate_name| FargateFields { cluster_name, fargate_name })
         });
-        let eks_cluster = item_field(catalog, EKS, "DescribeCluster", "clusterName").map(|cluster_name| EksClusterFields { cluster_name });
+        let eks_cluster = item_field(catalog, EKS, "DescribeCluster", "name").map(|name| EksClusterFields { name });
         let ecr_repo = item_field(catalog, ECR, "DescribeRepositories", "repositoryName").and_then(|repository_name| {
             item_field(catalog, ECR, "DescribeRepositories", "registryId").map(|registry_id| EcrRepoFields { repository_name, registry_id })
         });
@@ -200,21 +118,14 @@ impl<'a> Inventory<'a> {
                 item_field(catalog, LOGS, "DescribeLogGroups", "storedBytes").map(|stored_bytes| LogGroupFields { log_group_name, retention_in_days, stored_bytes })
             })
         });
-        let alarm = item_field(catalog, CLOUDWATCH, "DescribeAlarms", "AlarmName").and_then(|alarm_name| {
-            item_field(catalog, CLOUDWATCH, "DescribeAlarms", "AlarmActions").and_then(|alarm_actions| {
-                item_field(catalog, CLOUDWATCH, "DescribeAlarms", "StateValue").map(|state_value| AlarmFields { alarm_name, alarm_actions, state_value })
-            })
-        });
         let mut scoped: BTreeMap<(&str, &str), Refs> = BTreeMap::new();
         for (resource, _record) in records {
             let op: Option<(&'static str, &'static str)> = match resource.kind.as_str() {
-                NODEGROUP_KIND => Some((EKS, "DescribeNodegroup")),
                 FARGATE_KIND => Some((EKS, "DescribeFargateProfile")),
                 EKS_CLUSTER_KIND => Some((EKS, "DescribeCluster")),
                 ECR_REPO_KIND => Some((ECR, "DescribeRepositories")),
                 ECR_IMAGE_KIND => Some((ECR, "DescribeImages")),
                 LOG_GROUP_KIND => Some((LOGS, "DescribeLogGroups")),
-                ALARM_KIND => Some((CLOUDWATCH, "DescribeAlarms")),
                 _ => None,
             };
             if let Some((svc, op)) = op {
@@ -226,71 +137,31 @@ impl<'a> Inventory<'a> {
         for (resource, record) in records {
             let refs = scoped.entry(scope(resource)).or_default();
             match resource.kind.as_str() {
-                NODEGROUP_KIND if complete(resource, EKS, "DescribeNodegroup") => {
-                    if let Some(f) = &nodegroup {
-                        let root = record.root();
-                        if let Some(name) = text_field(root, f.cluster_name) {
-                            refs.nodegroup_cluster_names.insert(name);
-                        } else if field(root, f.cluster_name).is_some() {
-                            refs.nodegroup_unreadable = true;
-                        }
-                    }
-                }
-                FARGATE_KIND if complete(resource, EKS, "DescribeFargateProfile") => {
-                    if let Some(f) = &fargate {
-                        let root = record.root();
-                        if let Some(name) = text_field(root, f.cluster_name) {
-                            refs.fargate_cluster_names.insert(name);
-                        } else if field(root, f.cluster_name).is_some() {
-                            refs.fargate_unreadable = true;
-                        }
-                    }
-                }
                 EKS_CLUSTER_KIND if complete(resource, EKS, "DescribeCluster") => {
                     if let Some(f) = &eks_cluster {
                         let root = record.root();
-                        if let Some(name) = text_field(root, f.cluster_name) {
+                        if let Some(name) = text_field(root, f.name) {
                             refs.eks_cluster_names.insert(name);
-                        } else if field(root, f.cluster_name).is_some() {
+                        } else if field(root, f.name).is_some() {
                             refs.eks_cluster_unreadable = true;
-                        }
-                    }
-                }
-                ECR_REPO_KIND if complete(resource, ECR, "DescribeRepositories") => {
-                    if let Some(f) = &ecr_repo {
-                        let root = record.root();
-                        if let Some(name) = text_field(root, f.repository_name) {
-                            refs.ecr_repo_names.insert(name);
-                        } else if field(root, f.repository_name).is_some() {
-                            refs.ecr_repo_unreadable = true;
                         }
                     }
                 }
                 ECR_IMAGE_KIND if complete(resource, ECR, "DescribeImages") => {
                     if let Some(f) = &ecr_image {
                         let root = record.root();
-                        let (names, bad) = collect_list_text(root, f.repository_name, |entry| text_field(entry, f.repository_name));
-                        refs.ecr_image_repo_names.extend(names);
-                        refs.ecr_image_unreadable |= bad;
+                        if let Some(name) = text_field(root, f.repository_name) {
+                            refs.ecr_image_repo_names.insert(name);
+                        } else if field(root, f.repository_name).is_some() {
+                            refs.ecr_image_unreadable = true;
+                        }
                     }
                 }
                 LOG_GROUP_KIND if complete(resource, LOGS, "DescribeLogGroups") => {
                     if let Some(f) = &log_group {
                         let root = record.root();
-                        if let Some(name) = text_field(root, f.log_group_name) {
-                            refs.log_group_names.insert(name);
-                        } else if field(root, f.log_group_name).is_some() {
+                        if text_field(root, f.log_group_name).is_none() && field(root, f.log_group_name).is_some() {
                             refs.log_group_unreadable = true;
-                        }
-                    }
-                }
-                ALARM_KIND if complete(resource, CLOUDWATCH, "DescribeAlarms") => {
-                    if let Some(f) = &alarm {
-                        let root = record.root();
-                        if let Some(name) = text_field(root, f.alarm_name) {
-                            refs.alarm_names.insert(name);
-                        } else if field(root, f.alarm_name).is_some() {
-                            refs.alarm_unreadable = true;
                         }
                     }
                 }
@@ -298,13 +169,11 @@ impl<'a> Inventory<'a> {
             }
         }
         Some(Self {
-            nodegroup,
             fargate,
             eks_cluster,
             ecr_repo,
             ecr_image,
             log_group,
-            alarm,
             scoped,
         })
     }
@@ -314,95 +183,8 @@ fn scope<'a>(resource: &'a ResourceKey) -> (&'a str, &'a str) {
     (resource.account.as_str(), resource.region.as_str())
 }
 
-fn refs_complete(context: &Context<'_>, resource: &ResourceKey, service: &str, operation: &str) -> bool {
-    context.scope_complete(resource, service, operation)
-}
-
 fn incomplete_scope(refs: &Refs, ops: &[(&str, &str)]) -> bool {
     ops.iter().any(|(svc, op)| refs.incomplete_ops.contains(&(*svc, *op)))
-}
-
-fn decide_nodegroup_idle(complete: bool, unreadable: bool, desired: Option<i64>) -> Disposition {
-    if !complete || unreadable || desired.is_none() {
-        return Disposition::NotAssessed("complete DescribeNodegroup scope for this cluster's account and region");
-    }
-    if desired.unwrap() == 0 {
-        Disposition::Finding { reason: "node group with desiredSize 0 in complete DescribeNodegroup scope; pod placement and billed hours unknown", age_days: None, savings: None }
-    } else {
-        Disposition::NoFinding
-    }
-}
-
-fn decide_fargate_orphan(complete: bool, unreadable: bool, cluster_present: bool) -> Disposition {
-    if !complete || unreadable {
-        return Disposition::NotAssessed("complete DescribeFargateProfile and DescribeCluster scope for this cluster's account and region");
-    }
-    if cluster_present {
-        Disposition::NoFinding
-    } else {
-        Disposition::Finding { reason: "Fargate profile with no matching cluster in complete DescribeCluster scope; workload and billed hours unknown", age_days: None, savings: None }
-    }
-}
-
-fn decide_ecr_repo_empty(complete: bool, unreadable: bool, image_present: bool) -> Disposition {
-    if !complete || unreadable {
-        return Disposition::NotAssessed("complete DescribeRepositories and DescribeImages scope for this repository's account and region");
-    }
-    if image_present {
-        Disposition::NoFinding
-    } else {
-        Disposition::Finding { reason: "repository with no images in complete DescribeImages scope; manifest and billed storage unknown", age_days: None, savings: None }
-    }
-}
-
-fn decide_log_group_infinite(complete: bool, unreadable: bool, retention: Option<i64>, bytes: Option<i64>) -> Disposition {
-    if !complete || unreadable || retention.is_none() || bytes.is_none() {
-        return Disposition::NotAssessed("complete DescribeLogGroups scope for this log group's account and region");
-    }
-    if retention.unwrap() == -1 && bytes.unwrap() > 0 {
-        Disposition::Finding { reason: "log group with retentionInDays -1 and storedBytes above 0 in complete DescribeLogGroups scope; audit and billed storage unknown", age_days: None, savings: None }
-    } else {
-        Disposition::NoFinding
-    }
-}
-
-fn decide_alarm_orphan(complete: bool, unreadable: bool, actions_empty: bool) -> Disposition {
-    if !complete || unreadable {
-        return Disposition::NotAssessed("complete DescribeAlarms scope for this alarm's account and region");
-    }
-    if actions_empty {
-        Disposition::Finding { reason: "alarm with empty AlarmActions in complete DescribeAlarms scope; target and billed hours unknown", age_days: None, savings: None }
-    } else {
-        Disposition::NoFinding
-    }
-}
-
-pub fn eks_nodegroup_idle(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
-    let Some(inv) = &context.containers else {
-        return Disposition::NotAssessed("reviewed EKS catalog schema");
-    };
-    let Some(f) = &inv.nodegroup else {
-        return Disposition::NotAssessed("reviewed EKS catalog schema");
-    };
-    if !refs_complete(context, resource, EKS, "DescribeNodegroup") {
-        return Disposition::NotAssessed("complete DescribeNodegroup scope for this cluster's account and region");
-    }
-    let Some(refs) = inv.scoped.get(&scope(resource)) else {
-        return decide_nodegroup_idle(false, false, None);
-    };
-    let root = record.root();
-    let Some(cluster) = text_field(root, f.cluster_name) else {
-        return decide_nodegroup_idle(true, true, None);
-    };
-    let Some(nodegroup) = text_field(root, f.nodegroup_name) else {
-        return decide_nodegroup_idle(true, true, None);
-    };
-    let Some(ValueRef::Map(scaling)) = field(root, f.scaling_config) else {
-        return decide_nodegroup_idle(true, true, None);
-    };
-    let desired = int_field(scaling, f.desired_size);
-    let _ = (cluster, nodegroup);
-    decide_nodegroup_idle(true, incomplete_scope(refs, &[(EKS, "DescribeNodegroup")]) || refs.nodegroup_unreadable, desired)
 }
 
 pub fn eks_fargate_profile_orphan(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
@@ -412,17 +194,29 @@ pub fn eks_fargate_profile_orphan(context: &Context<'_>, resource: &ResourceKey,
     let Some(f) = &inv.fargate else {
         return Disposition::NotAssessed("reviewed EKS catalog schema");
     };
-    if !refs_complete(context, resource, EKS, "DescribeFargateProfile") || !refs_complete(context, resource, EKS, "DescribeCluster") {
+    if inv.eks_cluster.is_none() {
+        return Disposition::NotAssessed("reviewed EKS catalog schema");
+    }
+    if !context.scope_complete(resource, EKS, "DescribeFargateProfile") || !context.scope_complete(resource, EKS, "DescribeCluster") {
         return Disposition::NotAssessed("complete DescribeFargateProfile and DescribeCluster scope for this cluster's account and region");
     }
     let Some(refs) = inv.scoped.get(&scope(resource)) else {
-        return decide_fargate_orphan(false, false, false);
+        return Disposition::NotAssessed("complete DescribeCluster scope for this cluster's account and region");
     };
-    let Some(cluster) = text_field(record.root(), f.cluster_name) else {
-        return decide_fargate_orphan(true, true, false);
+    if incomplete_scope(refs, &[(EKS, "DescribeCluster")]) || refs.eks_cluster_unreadable {
+        return Disposition::NotAssessed("readable name in DescribeCluster scope");
+    }
+    let Some(cluster_name) = text_field(record.root(), f.cluster_name) else {
+        return Disposition::NotAssessed("readable clusterName in DescribeFargateProfile scope");
     };
-    let _ = text_field(record.root(), f.fargate_name);
-    decide_fargate_orphan(true, incomplete_scope(refs, &[(EKS, "DescribeCluster")]) || refs.eks_cluster_unreadable, refs.eks_cluster_names.contains(cluster))
+    if text_field(record.root(), f.fargate_name).is_none() {
+        return Disposition::NotAssessed("readable fargateProfileName in DescribeFargateProfile scope");
+    }
+    if refs.eks_cluster_names.contains(cluster_name) {
+        Disposition::NoFinding
+    } else {
+        Disposition::Finding { reason: "Fargate profile with no matching cluster in complete DescribeCluster scope; workload and billed hours unknown", age_days: None, savings: None }
+    }
 }
 
 pub fn ecr_repository_empty(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
@@ -432,16 +226,26 @@ pub fn ecr_repository_empty(context: &Context<'_>, resource: &ResourceKey, recor
     let Some(f) = &inv.ecr_repo else {
         return Disposition::NotAssessed("reviewed ECR catalog schema");
     };
-    if !refs_complete(context, resource, ECR, "DescribeRepositories") || !refs_complete(context, resource, ECR, "DescribeImages") {
+    if inv.ecr_image.is_none() {
+        return Disposition::NotAssessed("reviewed ECR catalog schema");
+    }
+    if !context.scope_complete(resource, ECR, "DescribeRepositories") || !context.scope_complete(resource, ECR, "DescribeImages") {
         return Disposition::NotAssessed("complete DescribeRepositories and DescribeImages scope for this repository's account and region");
     }
     let Some(refs) = inv.scoped.get(&scope(resource)) else {
-        return decide_ecr_repo_empty(false, false, false);
+        return Disposition::NotAssessed("complete DescribeImages scope for this repository's account and region");
     };
+    if incomplete_scope(refs, &[(ECR, "DescribeImages")]) || refs.ecr_image_unreadable {
+        return Disposition::NotAssessed("readable repositoryName in DescribeImages scope");
+    }
     let Some(name) = text_field(record.root(), f.repository_name) else {
-        return decide_ecr_repo_empty(true, true, false);
+        return Disposition::NotAssessed("readable repositoryName in DescribeRepositories scope");
     };
-    decide_ecr_repo_empty(true, incomplete_scope(refs, &[(ECR, "DescribeImages")]) || refs.ecr_image_unreadable, refs.ecr_image_repo_names.contains(name))
+    if refs.ecr_image_repo_names.contains(name) {
+        Disposition::NoFinding
+    } else {
+        Disposition::Finding { reason: "repository with no images in complete DescribeImages scope; manifest and billed storage unknown", age_days: None, savings: None }
+    }
 }
 
 pub fn log_group_infinite_retention(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
@@ -451,148 +255,157 @@ pub fn log_group_infinite_retention(context: &Context<'_>, resource: &ResourceKe
     let Some(f) = &inv.log_group else {
         return Disposition::NotAssessed("reviewed CloudWatch Logs catalog schema");
     };
-    if !refs_complete(context, resource, LOGS, "DescribeLogGroups") {
+    if !context.scope_complete(resource, LOGS, "DescribeLogGroups") {
         return Disposition::NotAssessed("complete DescribeLogGroups scope for this log group's account and region");
     }
     let Some(refs) = inv.scoped.get(&scope(resource)) else {
-        return decide_log_group_infinite(false, false, None, None);
+        return Disposition::NotAssessed("complete DescribeLogGroups scope for this log group's account and region");
     };
-    let Some(name) = text_field(record.root(), f.log_group_name) else {
-        return decide_log_group_infinite(true, true, None, None);
-    };
-    let _ = name;
-    decide_log_group_infinite(true, incomplete_scope(refs, &[(LOGS, "DescribeLogGroups")]) || refs.log_group_unreadable, int_field(record.root(), f.retention_in_days), int_field(record.root(), f.stored_bytes))
-}
-
-pub fn cloudwatch_alarm_orphan(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
-    let Some(inv) = &context.containers else {
-        return Disposition::NotAssessed("reviewed CloudWatch catalog schema");
-    };
-    let Some(f) = &inv.alarm else {
-        return Disposition::NotAssessed("reviewed CloudWatch catalog schema");
-    };
-    if !refs_complete(context, resource, CLOUDWATCH, "DescribeAlarms") {
-        return Disposition::NotAssessed("complete DescribeAlarms scope for this alarm's account and region");
+    if incomplete_scope(refs, &[(LOGS, "DescribeLogGroups")]) || refs.log_group_unreadable {
+        return Disposition::NotAssessed("readable logGroupName in DescribeLogGroups scope");
     }
-    let Some(refs) = inv.scoped.get(&scope(resource)) else {
-        return decide_alarm_orphan(false, false, true);
+    if text_field(record.root(), f.log_group_name).is_none() {
+        return Disposition::NotAssessed("readable logGroupName in DescribeLogGroups scope");
+    }
+    let root = record.root();
+    let retention = match field(root, f.retention_in_days) {
+        None => None,
+        Some(ValueRef::Int(days)) => Some(days),
+        Some(_) => return Disposition::NotAssessed("readable retentionInDays in DescribeLogGroups scope"),
     };
-    let Some(name) = text_field(record.root(), f.alarm_name) else {
-        return decide_alarm_orphan(true, true, true);
+    let bytes = match field(root, f.stored_bytes) {
+        None => None,
+        Some(ValueRef::Int(bytes)) => Some(bytes),
+        Some(_) => return Disposition::NotAssessed("readable storedBytes in DescribeLogGroups scope"),
     };
-    let Some(ValueRef::List(actions)) = field(record.root(), f.alarm_actions) else {
-        return decide_alarm_orphan(true, true, true);
-    };
-    let Ok(mut entries) = actions.try_iter() else {
-        return decide_alarm_orphan(true, true, true);
-    };
-    let _ = name;
-    decide_alarm_orphan(true, incomplete_scope(refs, &[(CLOUDWATCH, "DescribeAlarms")]) || refs.alarm_unreadable, entries.next().is_none())
+    match (retention, bytes) {
+        (None, Some(bytes)) if bytes > 0 => Disposition::Finding { reason: "log group with no retentionInDays and storedBytes above 0 in complete DescribeLogGroups scope; audit and billed storage unknown", age_days: None, savings: None },
+        (Some(_), Some(_)) => Disposition::NoFinding,
+        _ => Disposition::NotAssessed("readable retentionInDays and storedBytes in DescribeLogGroups scope"),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inventory_core::record::{Key, Value};
 
-    #[test]
-    fn nodegroup_idle_finding_when_desired_zero() {
-        assert!(matches!(decide_nodegroup_idle(true, false, Some(0)), Disposition::Finding { savings: None, .. }));
+    fn catalog() -> RuntimeCatalog<'static> {
+        RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog")).expect("catalog")
+    }
+
+    fn key(kind: &str, id: &str) -> ResourceKey {
+        ResourceKey {
+            account: AccountId::parse("123456789012").expect("account"),
+            region: Region::parse("us-east-1").expect("region"),
+            kind: Kind::parse(kind).expect("kind"),
+            id: ResourceId::parse(id).expect("id"),
+        }
+    }
+
+    fn record_with(id: FieldId, value: Value) -> Record {
+        Record::encode(&Value::Map(BTreeMap::from([(Key::Field(id), value)]))).expect("record encodes")
+    }
+
+    fn record_two(a: FieldId, av: Value, b: FieldId, bv: Value) -> Record {
+        Record::encode(&Value::Map(BTreeMap::from([(Key::Field(a), av), (Key::Field(b), bv)]))).expect("record encodes")
+    }
+
+    fn record_three(a: FieldId, av: Value, b: FieldId, bv: Value, c: FieldId, cv: Value) -> Record {
+        Record::encode(&Value::Map(BTreeMap::from([(Key::Field(a), av), (Key::Field(b), bv), (Key::Field(c), cv)]))).expect("record encodes")
+    }
+
+    fn fargate_record(cat: &RuntimeCatalog<'static>, cluster: &str, fargate: &str) -> (ResourceKey, Record) {
+        let cluster_name = item_field(cat, EKS, "DescribeFargateProfile", "clusterName").expect("clusterName");
+        let fargate_name = item_field(cat, EKS, "DescribeFargateProfile", "fargateProfileName").expect("fargateProfileName");
+        (key(FARGATE_KIND, fargate), record_two(cluster_name, Value::Text(cluster.into()), fargate_name, Value::Text(fargate.into())))
+    }
+
+    fn cluster_record(cat: &RuntimeCatalog<'static>, name: &str) -> (ResourceKey, Record) {
+        let name_id = item_field(cat, EKS, "DescribeCluster", "name").expect("name");
+        (key(EKS_CLUSTER_KIND, name), record_with(name_id, Value::Text(name.into())))
+    }
+
+    fn repo_record(cat: &RuntimeCatalog<'static>, name: &str) -> (ResourceKey, Record) {
+        let repository_name = item_field(cat, ECR, "DescribeRepositories", "repositoryName").expect("repositoryName");
+        let registry_id = item_field(cat, ECR, "DescribeRepositories", "registryId").expect("registryId");
+        (key(ECR_REPO_KIND, name), record_two(repository_name, Value::Text(name.into()), registry_id, Value::Text("123456789012".into())))
+    }
+
+    fn image_record(cat: &RuntimeCatalog<'static>, name: &str) -> (ResourceKey, Record) {
+        let repository_name = item_field(cat, ECR, "DescribeImages", "repositoryName").expect("repositoryName");
+        (key(ECR_IMAGE_KIND, name), record_with(repository_name, Value::Text(name.into())))
+    }
+
+    fn log_group_record(cat: &RuntimeCatalog<'static>, name: &str, retention: Option<i64>, bytes: i64) -> (ResourceKey, Record) {
+        let log_group_name = item_field(cat, LOGS, "DescribeLogGroups", "logGroupName").expect("logGroupName");
+        let retention_in_days = item_field(cat, LOGS, "DescribeLogGroups", "retentionInDays").expect("retentionInDays");
+        let stored_bytes = item_field(cat, LOGS, "DescribeLogGroups", "storedBytes").expect("storedBytes");
+        let record = match retention {
+            Some(days) => record_three(log_group_name, Value::Text(name.into()), retention_in_days, Value::Int(days), stored_bytes, Value::Int(bytes)),
+            None => record_two(log_group_name, Value::Text(name.into()), stored_bytes, Value::Int(bytes)),
+        };
+        (key(LOG_GROUP_KIND, name), record)
+    }
+
+    fn eval<'a>(cat: RuntimeCatalog<'a>, records: Vec<(ResourceKey, Record)>, complete: impl Fn(&ResourceKey, &str, &str) -> bool + 'a, f: fn(&Context<'_>, &ResourceKey, &Record) -> Disposition) -> Disposition {
+        let ctx = Context::new(&cat, &records, 1_700_000_000_000, complete);
+        f(&ctx, &ctx.records[0].0, &ctx.records[0].1)
     }
 
     #[test]
-    fn nodegroup_idle_no_finding_when_desired_positive() {
-        assert_eq!(decide_nodegroup_idle(true, false, Some(3)), Disposition::NoFinding);
+    fn fargate_profile_no_finding_when_cluster_present() {
+        let cat = catalog();
+        let records = vec![fargate_record(&cat, "prod", "fp1"), cluster_record(&cat, "prod")];
+        assert_eq!(eval(cat, records, |_, _, _| true, eks_fargate_profile_orphan), Disposition::NoFinding);
     }
 
     #[test]
-    fn nodegroup_idle_not_assessed_when_missing_scope() {
-        assert!(matches!(decide_nodegroup_idle(false, false, Some(0)), Disposition::NotAssessed(_)));
+    fn fargate_profile_finding_when_cluster_absent_complete() {
+        let cat = catalog();
+        let records = vec![fargate_record(&cat, "prod", "fp1")];
+        assert!(matches!(eval(cat, records, |_, _, _| true, eks_fargate_profile_orphan), Disposition::Finding { savings: None, .. }));
     }
 
     #[test]
-    fn nodegroup_idle_not_assessed_when_unreadable() {
-        assert!(matches!(decide_nodegroup_idle(true, true, Some(0)), Disposition::NotAssessed(_)));
-        assert!(matches!(decide_nodegroup_idle(true, false, None), Disposition::NotAssessed(_)));
+    fn fargate_profile_not_assessed_when_cluster_scope_incomplete() {
+        let cat = catalog();
+        let records = vec![fargate_record(&cat, "prod", "fp1")];
+        assert!(matches!(eval(cat, records, |_, svc, op| !(svc == EKS && op == "DescribeCluster"), eks_fargate_profile_orphan), Disposition::NotAssessed(_)));
     }
 
     #[test]
-    fn fargate_orphan_finding_when_cluster_missing() {
-        assert!(matches!(decide_fargate_orphan(true, false, false), Disposition::Finding { savings: None, .. }));
+    fn log_group_finding_when_no_retention_and_bytes() {
+        let cat = catalog();
+        let records = vec![log_group_record(&cat, "app", None, 100)];
+        assert!(matches!(eval(cat, records, |_, _, _| true, log_group_infinite_retention), Disposition::Finding { savings: None, .. }));
     }
 
     #[test]
-    fn fargate_orphan_no_finding_when_cluster_present() {
-        assert_eq!(decide_fargate_orphan(true, false, true), Disposition::NoFinding);
+    fn log_group_no_finding_when_retention_present() {
+        let cat = catalog();
+        let records = vec![log_group_record(&cat, "app", Some(30), 100)];
+        assert_eq!(eval(cat, records, |_, _, _| true, log_group_infinite_retention), Disposition::NoFinding);
     }
 
     #[test]
-    fn fargate_orphan_not_assessed_when_missing_scope() {
-        assert!(matches!(decide_fargate_orphan(false, false, false), Disposition::NotAssessed(_)));
+    fn ecr_repository_no_finding_when_image_present() {
+        let cat = catalog();
+        let records = vec![repo_record(&cat, "app"), image_record(&cat, "app")];
+        assert_eq!(eval(cat, records, |_, _, _| true, ecr_repository_empty), Disposition::NoFinding);
     }
 
     #[test]
-    fn fargate_orphan_not_assessed_when_unreadable() {
-        assert!(matches!(decide_fargate_orphan(true, true, false), Disposition::NotAssessed(_)));
+    fn ecr_repository_finding_when_no_image() {
+        let cat = catalog();
+        let records = vec![repo_record(&cat, "app")];
+        assert!(matches!(eval(cat, records, |_, _, _| true, ecr_repository_empty), Disposition::Finding { savings: None, .. }));
     }
 
     #[test]
-    fn ecr_repo_empty_finding_when_no_images() {
-        assert!(matches!(decide_ecr_repo_empty(true, false, false), Disposition::Finding { savings: None, .. }));
-    }
-
-    #[test]
-    fn ecr_repo_empty_no_finding_when_image_present() {
-        assert_eq!(decide_ecr_repo_empty(true, false, true), Disposition::NoFinding);
-    }
-
-    #[test]
-    fn ecr_repo_empty_not_assessed_when_missing_scope() {
-        assert!(matches!(decide_ecr_repo_empty(false, false, false), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn ecr_repo_empty_not_assessed_when_unreadable() {
-        assert!(matches!(decide_ecr_repo_empty(true, true, false), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn log_group_infinite_finding_when_retention_minus_one_and_bytes() {
-        assert!(matches!(decide_log_group_infinite(true, false, Some(-1), Some(100)), Disposition::Finding { savings: None, .. }));
-    }
-
-    #[test]
-    fn log_group_infinite_no_finding_when_retention_finite() {
-        assert_eq!(decide_log_group_infinite(true, false, Some(30), Some(100)), Disposition::NoFinding);
-    }
-
-    #[test]
-    fn log_group_infinite_not_assessed_when_missing_scope() {
-        assert!(matches!(decide_log_group_infinite(false, false, Some(-1), Some(100)), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn log_group_infinite_not_assessed_when_unreadable() {
-        assert!(matches!(decide_log_group_infinite(true, true, Some(-1), Some(100)), Disposition::NotAssessed(_)));
-        assert!(matches!(decide_log_group_infinite(true, false, None, Some(100)), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn alarm_orphan_finding_when_actions_empty() {
-        assert!(matches!(decide_alarm_orphan(true, false, true), Disposition::Finding { savings: None, .. }));
-    }
-
-    #[test]
-    fn alarm_orphan_no_finding_when_actions_present() {
-        assert_eq!(decide_alarm_orphan(true, false, false), Disposition::NoFinding);
-    }
-
-    #[test]
-    fn alarm_orphan_not_assessed_when_missing_scope() {
-        assert!(matches!(decide_alarm_orphan(false, false, true), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn alarm_orphan_not_assessed_when_unreadable() {
-        assert!(matches!(decide_alarm_orphan(true, true, true), Disposition::NotAssessed(_)));
+    fn ecr_repository_not_assessed_when_image_scope_incomplete() {
+        let cat = catalog();
+        let records = vec![repo_record(&cat, "app")];
+        assert!(matches!(eval(cat, records, |_, svc, op| !(svc == ECR && op == "DescribeImages"), ecr_repository_empty), Disposition::NotAssessed(_)));
     }
 }

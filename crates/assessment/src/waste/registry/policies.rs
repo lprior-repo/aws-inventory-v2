@@ -110,14 +110,14 @@ snapshot_policies! {
     }
     wcloudwatch03::CheckId {
          84 UnusedCustomMetrics => ("cloudwatch.unused_custom_metrics", &["AWS::CloudWatch::Metric"], "metric identity"; "complete 90-day metric reads and alarm, dashboard and SLO references"),
-         82 OrphanedPaidAlarms => ("cloudwatch.orphaned_paid_alarms", &["AWS::CloudWatch::Alarm"], "alarm identity, AlarmActions and StateValue", Runner::Snapshot(containers::cloudwatch_alarm_orphan)),
+         82 OrphanedPaidAlarms => ("cloudwatch.orphaned_paid_alarms", &["AWS::CloudWatch::Alarm"], "alarm identity, AlarmActions and StateValue"; "alarm action targets and complete 30-day alarm evaluation history"),
     }
     wcloudwatch04::CheckId {
          24 DormantDashboard => ("cloudwatch.dormant_dashboards", &["AWS::CloudWatch::Dashboard"], "dashboard identity"; "complete 90-day dashboard-view audit and owner exemption state"),
          25 UnusedMetricStream => ("cloudwatch.unused_metric_streams", &["AWS::CloudWatch::MetricStream"], "metric stream state"; "metric stream delivery and complete destination consumer evidence"),
     }
     wcontainers01::CheckId {
-         10 IdleEksNodeGroup => ("containers.idle_eks_node_group", &["AWS::EKS::Nodegroup"], "node group identity, clusterName and scalingConfig desiredSize", Runner::Snapshot(containers::eks_nodegroup_idle)),
+         10 IdleEksNodeGroup => ("containers.idle_eks_node_group", &["AWS::EKS::Nodegroup"], "node group identity, clusterName and scalingConfig desiredSize"; "complete 30-day pod placement, node state and billed node-hours"),
          11 LowRequestedCpu => ("containers.low_requested_cpu", &["AWS::Kubernetes::Pod"], "pod identity, positive CPU request and complete 30-day CPU telemetry"; "complete 30-day p95 CPU use and request evidence"),
     }
     wcontainers02::CheckId {

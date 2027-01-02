@@ -227,7 +227,7 @@ mod tests {
             (
                 "containers.idle_eks_node_group",
                 "AWS::EKS::Nodegroup",
-                "node group identity, clusterName and scalingConfig desiredSize",
+                "node group identity, clusterName and scalingConfig desiredSize; complete 30-day pod placement, node state and billed node-hours",
             ),
             (
                 "containers.low_requested_cpu",
@@ -587,7 +587,7 @@ mod tests {
             (
                 "cloudwatch.orphaned_paid_alarms",
                 "AWS::CloudWatch::Alarm",
-                "alarm identity, AlarmActions and StateValue",
+                "alarm identity, AlarmActions and StateValue; alarm action targets and complete 30-day alarm evaluation history",
             ),
             (
                 "cloudwatch.stale_billed_log_storage",
@@ -1001,8 +1001,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 15);
-        assert_eq!(unavailable_count, 145);
+        assert_eq!(snapshot_count, 13);
+        assert_eq!(unavailable_count, 147);
         assert_eq!(
             CHECKS
                 .iter()
