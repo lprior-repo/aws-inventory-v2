@@ -375,11 +375,7 @@ impl<'a> EndpointEvidenceSet<'a> {
         key: &ResourceKey,
     ) -> super::super::s18::ResourcePresence {
         let endpoint = Endpoint::from_key(key);
-        let Some(index) = self
-            .entries
-            .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
-            .ok()
-        else {
+        let Ok(index) = self.entries.binary_search_by(|entry| entry.endpoint().cmp(&endpoint)) else {
             return super::super::s18::ResourcePresence::NotObserved;
         };
         if self.retired.is_live(index) {
