@@ -1,7 +1,7 @@
 {
   "database": "dolt",
   "backend": "dolt",
-  "dolt_mode": "embedded",
+  "dolt_mode": "server",
   "dolt_database": "aws_inventory_v2",
   "project_id": "63c6fad0-1038-44d9-8d4e-cda1be47f404"
 }
