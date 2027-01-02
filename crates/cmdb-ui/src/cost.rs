@@ -55,7 +55,7 @@ impl CostPanel {
             Some(Ok(report)) => Some(&report.counts),
             Some(Err(_)) | None => None,
         };
-        let ran = counts.map(|counts| counts.checks.saturating_sub(counts.not_assessed));
+        let ran = counts.map(|counts| counts.ran);
         let figures = [
             (ids!(cost_savings), counts.and_then(Counts::savings)),
             (
