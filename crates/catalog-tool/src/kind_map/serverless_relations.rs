@@ -3,7 +3,7 @@ use crate::kind_map::relation_selectors::relation_rows;
 
 pub(super) const SOURCE: MappingSource<'static> = MappingSource::only_relations(
     relation_rows![
-        selected_arn_region => "AWS::StepFunctions::StateMachine" => "roleArn" => "AWS::IAM::Role" => "Arn" => "ASSUMES_ROLE",
+        selected_account => "AWS::StepFunctions::StateMachine" => "roleArn" => "AWS::IAM::Role" => "Arn" => "ASSUMES_ROLE",
         selected_arn_region => "AWS::Lambda::EventSourceMapping" => "FunctionArn" => "AWS::Lambda::Function" => "FunctionArn" => "USES_FUNCTION",
         selected_arn_region => "AWS::Lambda::EventSourceMapping" => "EventSourceArn" => "AWS::SQS::Queue" => "QueueArn" => "USES_QUEUE",
         selected_arn_region => "AWS::Lambda::Function" => "DeadLetterConfig.TargetArn" => "AWS::SQS::Queue" => "QueueArn" => "USES_DLQ",
