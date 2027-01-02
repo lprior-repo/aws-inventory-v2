@@ -15,11 +15,13 @@ pub(super) struct Cache {
     key_source: std::sync::Weak<Vec<Row>>,
     key_key: String,
     key_graph: Estate,
+    key_source_fingerprint: u64,
     key_fingerprint: u64,
     group_source: std::sync::Weak<Vec<Row>>,
     group_key: String,
     group_value: String,
     group_graph: Estate,
+    group_source_fingerprint: u64,
     group_fingerprint: u64,
     counts_key: String,
     counts_fingerprint: u64,
@@ -31,6 +33,20 @@ pub(super) struct Cache {
     shown_counts_fingerprint: u64,
     shown_counts_untagged: usize,
     shown_counts_unknown: usize,
+}
+
+fn tagged_fingerprint(estate: &Estate) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    crate::dag::estate::model::fingerprint(estate).hash(&mut hasher);
+    for row in estate.nodes.iter() {
+        row.tags.len().hash(&mut hasher);
+        for tag in &row.tags {
+            tag.key.hash(&mut hasher);
+            tag.value.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 pub struct KeyScoped<'a> {
@@ -76,7 +92,8 @@ pub fn key_ranking(estate: &Estate) -> Vec<(String, usize)> {
     let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for row in estate.nodes.iter() {
         for tag in &row.tags {
-            *counts.entry(tag.key.clone()).or_default() += 1;
+            let count = counts.entry(tag.key.clone()).or_default();
+            *count = count.saturating_add(1);
         }
     }
     let mut ranked: Vec<(String, usize)> = counts.into_iter().collect();
@@ -218,14 +235,16 @@ impl Cache {
 impl Cache {
     pub(super) fn get_group(&mut self, estate: &Estate, key: &str, value: &str) -> (&Estate, u64) {
         let source = std::sync::Arc::downgrade(&estate.nodes);
-        if !self.group_source.ptr_eq(&source) || self.group_key != key || self.group_value != value || self.group_fingerprint != crate::dag::estate::model::fingerprint(estate) ^ (1_u64 << 63) {
+        let source_fingerprint = crate::dag::estate::model::fingerprint(estate);
+        if !self.group_source.ptr_eq(&source) || self.group_key != key || self.group_value != value || self.group_source_fingerprint != source_fingerprint {
             self.group_source = source;
             self.group_key.clear();
             self.group_key.push_str(key);
             self.group_value.clear();
             self.group_value.push_str(value);
             self.group_graph = select_group(estate, key, value);
-            self.group_fingerprint = crate::dag::estate::model::fingerprint(estate) ^ (1_u64 << 63);
+            self.group_source_fingerprint = source_fingerprint;
+            self.group_fingerprint = tagged_fingerprint(&self.group_graph);
         }
         (&self.group_graph, self.group_fingerprint)
     }
@@ -257,12 +276,14 @@ impl Cache {
 
     pub(super) fn get_key_scoped(&mut self, estate: &Estate, key: &str) -> (&Estate, u64) {
         let source = std::sync::Arc::downgrade(&estate.nodes);
-        if !self.key_source.ptr_eq(&source) || self.key_key != key || self.key_fingerprint != crate::dag::estate::model::fingerprint(estate) ^ (1_u64 << 63) {
+        let source_fingerprint = crate::dag::estate::model::fingerprint(estate);
+        if !self.key_source.ptr_eq(&source) || self.key_key != key || self.key_source_fingerprint != source_fingerprint {
             self.key_source = source;
             self.key_key.clear();
             self.key_key.push_str(key);
             self.key_graph = project_key_scoped(estate, key);
-            self.key_fingerprint = crate::dag::estate::model::fingerprint(estate) ^ (1_u64 << 63);
+            self.key_source_fingerprint = source_fingerprint;
+            self.key_fingerprint = tagged_fingerprint(&self.key_graph);
         }
         (&self.key_graph, self.key_fingerprint)
     }
@@ -576,7 +597,8 @@ mod tests {
         let first_nodes = first.nodes.clone();
         assert!(std::sync::Arc::ptr_eq(&first_nodes, &cache.get_group(&estate, "app", "alpha").0.nodes));
         assert_eq!(first_fp, cache.get_group(&estate, "app", "alpha").1);
-        let mut tagged = Estate {
+        assert_ne!(first_fp, cache.get_group(&estate, "app", "beta").1);
+        let tagged = Estate {
             nodes: std::sync::Arc::new(vec![row("a", &[("app", "alpha"), ("env", "prod")]), row("b", &[("app", "beta")])]),
             ..Estate::default()
         };
@@ -604,7 +626,9 @@ mod tests {
         let hub = inventory_relationships::tags::TagPair { key: "app", value: "alpha" }.hub_id();
         assert_eq!(tag_group_from_hub(&hub), Some("app=alpha".to_string()));
         assert_eq!(tag_group_from_hub("a"), None);
-        assert_eq!(tag_group_from_hub("tag-hub:3:apx"), None);
+        let empty_value = inventory_relationships::tags::TagPair { key: "apx", value: "" }.hub_id();
+        assert_eq!(tag_group_from_hub(&empty_value), Some("apx=".to_string()));
+        assert_eq!(tag_group_from_hub("tag-hub:9:apx"), None);
     }
 
     #[test]

@@ -534,7 +534,13 @@ fn validate_support_coverage<'a>(
     else {
         return Ok(Err(ConditionalReason::LifecycleUnavailable));
     };
-    if !tier_windows_cover(request.tier_windows, start, end, request.deployment)? {
+    if !tier_windows_cover(CoverageContext {
+        windows: request.tier_windows,
+        segments: request.segments,
+        start,
+        end,
+        deployment: request.deployment,
+    })? {
         return Ok(Err(ConditionalReason::TierUnproven));
     }
     if request.usage_window.start < start || request.usage_window.end > end {
@@ -547,12 +553,13 @@ fn validate_support_coverage<'a>(
     ) {
         return Ok(Err(ConditionalReason::TierUnproven));
     }
-    if !coverage_is_complete(
-        request.segments,
-        request.usage_window.start,
-        request.usage_window.end,
-        request.tier_windows,
-    ) {
+    if !coverage_is_complete(CoverageContext {
+        windows: request.tier_windows,
+        segments: request.segments,
+        start: request.usage_window.start,
+        end: request.usage_window.end,
+        deployment: request.deployment,
+    }) {
         return Ok(Err(ConditionalReason::UsageUndercovered));
     }
     Ok(Ok(lifecycle_ids))
@@ -637,11 +644,22 @@ fn midnight(date: CalendarDate) -> Option<PriceInstant> {
     Some(PriceInstant::midnight(price_date))
 }
 
-fn tier_windows_cover(
-    windows: &[SupportTierWindow<'_>],
+struct CoverageContext<'a> {
+    windows: &'a [SupportTierWindow<'a>],
+    segments: &'a [SupportUsageSegment<'a>],
     start: PriceInstant,
     end: PriceInstant,
-    deployment: &RdsDeployment<'_>,
+    deployment: &'a RdsDeployment<'a>,
+}
+
+fn tier_windows_cover(
+    CoverageContext {
+        windows,
+        start,
+        end,
+        deployment,
+        ..
+    }: CoverageContext<'_>,
 ) -> Result<bool, AssessmentInputError> {
     if windows.is_empty() || windows.len() > MAX_SUPPORT_TIERS {
         return if windows.is_empty() {
@@ -824,10 +842,13 @@ fn usage_type_matches(value: &UsageType<'_>, deployment: &RdsDeployment<'_>) -> 
 }
 
 fn coverage_is_complete(
-    segments: &[SupportUsageSegment<'_>],
-    start: PriceInstant,
-    end: PriceInstant,
-    windows: &[SupportTierWindow<'_>],
+    CoverageContext {
+        segments,
+        start,
+        end,
+        windows,
+        ..
+    }: CoverageContext<'_>,
 ) -> bool {
     if segments.is_empty() {
         return false;

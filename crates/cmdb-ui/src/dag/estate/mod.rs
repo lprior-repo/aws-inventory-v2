@@ -296,7 +296,12 @@ fn estate_message(state: &EstateState<'_>, estate: &Estate) -> String {
 
 impl EstateMap {
     pub fn set_view(&mut self, cx: &mut Cx, estate: &Estate, state: EstateState<'_>, view: views::EstateView) -> bool {
-        let fingerprint = model::fingerprint(estate) ^ (u64::from(view as u8) << 60);
+        let view_bits = match view {
+            views::EstateView::Estate => 0,
+            views::EstateView::Containment => 1_u64 << 60,
+            views::EstateView::EventFlow => 1_u64 << 61,
+        };
+        let fingerprint = model::fingerprint(estate) ^ view_bits;
         self.message = estate_message(&state, estate);
         if let Some(mut built) = self.view_worker.take(fingerprint) {
             built.refresh_recent(crate::age::now_ms());

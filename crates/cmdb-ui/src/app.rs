@@ -574,10 +574,10 @@ impl App {
             WorkerEvent::LibraryQuestion { result } => {
                 match result {
                     crate::question_library::model::LibraryResult::Ok(entry) => {
-                        self.apply_question_entry(cx, entry)
+                        self.apply_question_entry(cx, *entry)
                     }
                     crate::question_library::model::LibraryResult::Err(error) => {
-                        self.apply_question_error(cx, error.entry)
+                        self.apply_question_error(cx, *error.entry)
                     }
                 }
                 return;

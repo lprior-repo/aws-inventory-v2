@@ -22,11 +22,7 @@ async fn oam_page(
 ) -> TestResult<PageCommit> {
     oam_page_in_scope(
         store,
-        catalog,
-        operation,
-        account,
-        at,
-        ("us-east-1", LINK, SINK),
+        &OamPageFixture { catalog, operation, account, at, home: "us-east-1", link: LINK, sink: SINK },
     )
     .await
 }
@@ -51,25 +47,43 @@ async fn oam_page_in_scope(store: &PgStore, fixture: &OamPageFixture<'_>) -> Tes
     let sink = fixture.sink;
     oam_page_in_sweep(
         store,
-        catalog,
-        operation,
-        account,
-        at,
-        (home, link, sink),
-        SweepId::new(format!("oam-{at}"))?,
+        &OamPageInSweepFixture {
+            catalog,
+            operation,
+            account,
+            at,
+            home,
+            link,
+            sink,
+            sweep: SweepId::new(format!("oam-{at}"))?,
+        },
     )
     .await
 }
 
+struct OamPageInSweepFixture<'a> {
+    catalog: &'a RuntimeCatalog<'a>,
+    operation: &'a str,
+    account: &'a str,
+    at: i64,
+    home: &'a str,
+    link: &'a str,
+    sink: &'a str,
+    sweep: SweepId,
+}
+
 async fn oam_page_in_sweep(
     store: &PgStore,
-    catalog: &RuntimeCatalog<'_>,
-    operation: &str,
-    account: &str,
-    at: i64,
-    (home, link, sink): (&str, &str, &str),
-    sweep: SweepId,
+    fixture: &OamPageInSweepFixture<'_>,
 ) -> TestResult<PageCommit> {
+    let catalog = fixture.catalog;
+    let operation = fixture.operation;
+    let account = fixture.account;
+    let at = fixture.at;
+    let home = fixture.home;
+    let link = fixture.link;
+    let sink = fixture.sink;
+    let sweep = &fixture.sweep;
     let plan = catalog.lookup("oam", operation).ok_or("OAM plan absent")?;
     let body = if operation == "ListLinks" {
         serde_json::json!({"Items":[{"Arn":link,"SinkArn":sink}]})
@@ -126,7 +140,7 @@ async fn oam_page_in_sweep(
         )?])
         .await?;
     let lease = store
-        .claim(&sweep, at, 10_000)
+        .claim(sweep, at, 10_000)
         .await?
         .ok_or("OAM lease absent")?;
     Ok(PageCommit {

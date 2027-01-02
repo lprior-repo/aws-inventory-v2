@@ -13,7 +13,7 @@ pub(super) fn compare_values(
             let status = decision::decide(false, observed.is_some(), false, false, false);
             Ok(publish(
                 status,
-                ComparisonUnknownReason::Declaration(reason.clone()),
+                ComparisonUnknownReason::Declaration(*reason),
             ))
         }
         DeclaredPropertyValue::Absent => {
@@ -236,7 +236,7 @@ fn compare_configured(
         ConfiguredValue::ExplicitNull => compare_null(Some(*observed)),
         ConfiguredValue::Known(value) => compare_known(value, Some(*observed), depth),
         ConfiguredValue::Unknown(reason) => Ok(PropertyResult::Unknown(
-            ComparisonUnknownReason::Declaration(reason.clone()),
+            ComparisonUnknownReason::Declaration(*reason),
         )),
     }
 }

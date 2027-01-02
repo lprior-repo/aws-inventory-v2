@@ -182,7 +182,7 @@ impl PreviousComplete {
     pub fn is_fresh(&self, now_ms: i64) -> bool {
         self.watermark_ms > 0
             && now_ms >= self.watermark_ms
-            && now_ms - self.watermark_ms <= MAX_AGE_MS
+            && now_ms.saturating_sub(self.watermark_ms) <= MAX_AGE_MS
     }
 
     #[must_use]
@@ -261,7 +261,7 @@ pub fn canonical_parent(
         if name.is_empty() {
             return None;
         }
-        name.to_owned()
+        name
     } else {
         if id.is_empty() {
             return None;

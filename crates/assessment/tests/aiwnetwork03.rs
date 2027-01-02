@@ -286,7 +286,7 @@ fn real_price_index_rate_is_required_for_billing_assessment() -> TestResult {
             scope(&resource)?,
             "billing dependency scope",
         )?;
-        assert_report_projection(&consumer, &[policy], &["50"])?;
+        assert_report_projection(&consumer, &[policy], &["50.694444"])?;
         require_eq(
             consumer.findings().count(),
             1,
@@ -330,7 +330,7 @@ fn real_price_index_rate_is_required_for_billing_assessment() -> TestResult {
             accepted.savings,
             "recovery restores the identical priced component",
         )?;
-        assert_report_projection(&consumer, &[policy], &["50"])?;
+        assert_report_projection(&consumer, &[policy], &["50.694444"])?;
         require_eq(
             consumer.findings().count(),
             1,

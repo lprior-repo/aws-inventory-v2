@@ -3,7 +3,7 @@ use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(state: int))]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnknownReason {
     #[cfg_attr(flux, flux::variant(UnknownReason[3]))]
     UnsupportedExpression,
