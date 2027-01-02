@@ -71,7 +71,7 @@ pub(in crate::inventory) fn decode(
                     account: target.account,
                     region: target.region,
                     kind: target.kind,
-                    bytes: target_path,
+                    bytes: &target_path,
                     value: target.id,
                 },
             )?;

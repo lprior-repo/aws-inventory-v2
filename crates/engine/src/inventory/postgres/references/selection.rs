@@ -133,7 +133,7 @@ fn target(
         account,
         region,
         kind,
-        bytes: path.to_vec(),
+        bytes: path,
         value: ResourceId::parse(row.try_get("target_value")?)?,
     })?
     .with_candidate_kinds(kinds)
