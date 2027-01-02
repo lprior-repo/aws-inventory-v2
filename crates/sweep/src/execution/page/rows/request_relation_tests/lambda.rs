@@ -363,8 +363,7 @@ async fn assert_bulk_edges(
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn bulk_registration_omits_latest_and_stores_published_versions_across_pages()
--> TestResult {
+async fn bulk_registration_omits_latest_and_stores_published_versions_across_pages() -> TestResult {
     let compiled = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let plan = catalog

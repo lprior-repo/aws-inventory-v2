@@ -227,12 +227,10 @@ mod tests {
     use inventory_core::record::{ListRef, ValueRef};
 
     #[test]
-    fn given_match_before_invalid_list_item_when_traversing_then_stops_at_first_match(
-    ) -> TestResult {
+    fn given_match_before_invalid_list_item_when_traversing_then_stops_at_first_match() -> TestResult
+    {
         let fields = Registry::parse("EmailAddress\n")?;
-        let list = ListRef::from_bytes(&[
-            0x82, 0xA1, 0x01, 0xF6, 0xFA, 0, 0, 0, 0,
-        ])?;
+        let list = ListRef::from_bytes(&[0x82, 0xA1, 0x01, 0xF6, 0xFA, 0, 0, 0, 0])?;
         assert!(value_has(
             &ValueRef::List(list),
             &fields,

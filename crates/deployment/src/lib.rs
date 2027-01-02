@@ -216,9 +216,7 @@ fn lambda_alias(
     ) else {
         return Ok(Deployment::Unclassified);
     };
-    if arn != stored.id
-        || lambda_alias_parent(arn, name, stored.account, stored.region).is_none()
-    {
+    if arn != stored.id || lambda_alias_parent(arn, name, stored.account, stored.region).is_none() {
         return Ok(Deployment::Unclassified);
     }
     Ok(evidence
@@ -259,11 +257,7 @@ pub fn lambda_alias_parent<'a>(
     .then_some(function_arn)
 }
 
-pub fn lambda_function_arn<'a>(
-    arn: &'a str,
-    account: &str,
-    region: &str,
-) -> Option<&'a str> {
+pub fn lambda_function_arn<'a>(arn: &'a str, account: &str, region: &str) -> Option<&'a str> {
     let mut parts = arn.split(':');
     let valid_name = |value: &str| {
         !value.is_empty()

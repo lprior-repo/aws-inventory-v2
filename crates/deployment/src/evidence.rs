@@ -502,9 +502,7 @@ impl Evidence {
                     && super::lambda_function_arn(stored.id, stored.account, stored.region)
                         .is_some()
                 {
-                    self.scope_mut(&stored)
-                        .functions
-                        .insert(stored.id.into());
+                    self.scope_mut(&stored).functions.insert(stored.id.into());
                 }
             }
             _ => {

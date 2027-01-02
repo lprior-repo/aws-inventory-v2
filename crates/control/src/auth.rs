@@ -51,7 +51,11 @@ impl AuthToken {
         {
             *out = nibble(*high)?
                 .checked_mul(16)
-                .and_then(|value| nibble(*low).ok().and_then(|parsed| value.checked_add(parsed)))
+                .and_then(|value| {
+                    nibble(*low)
+                        .ok()
+                        .and_then(|parsed| value.checked_add(parsed))
+                })
                 .ok_or(Error::Invalid("control token"))?;
         }
         if bool::from(token.ct_eq(&[0_u8; 32])) {

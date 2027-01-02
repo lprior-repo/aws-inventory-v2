@@ -222,10 +222,8 @@ mod tests {
 
     #[test]
     fn stored_kinds_with_tag_sources_pass_the_check() -> Result<()> {
-        let report = stored_tag_source_report(
-            EMBEDDED,
-            &stored(&["AWS::EC2::Instance", "AWS::IAM::Role"]),
-        )?;
+        let report =
+            stored_tag_source_report(EMBEDDED, &stored(&["AWS::EC2::Instance", "AWS::IAM::Role"]))?;
         assert_eq!(report.get("status").and_then(Value::as_str), Some("ok"));
         assert!(stored_unsourced(&["AWS::EC2::Instance", "AWS::IAM::Role"])?.is_empty());
         Ok(())

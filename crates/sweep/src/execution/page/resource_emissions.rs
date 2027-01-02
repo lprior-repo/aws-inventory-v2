@@ -163,8 +163,7 @@ mod tests {
                 .value(),
         )?;
         let row = |qualifier: &str| -> TestResult<Record> {
-            let arn =
-                format!("arn:aws:lambda:us-east-1:123456789012:function:example:{qualifier}");
+            let arn = format!("arn:aws:lambda:us-east-1:123456789012:function:example:{qualifier}");
             Ok(Record::encode(&Value::Map(BTreeMap::from([(
                 Key::Field(field),
                 Value::Text(arn),

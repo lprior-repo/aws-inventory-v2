@@ -153,7 +153,8 @@ fn standalone_page_limit_is_optional_and_nonzero() -> Result<(), Box<dyn std::er
 }
 
 #[test]
-fn stored_tag_source_check_needs_the_catalog_and_a_reader() -> Result<(), Box<dyn std::error::Error>> {
+fn stored_tag_source_check_needs_the_catalog_and_a_reader() -> Result<(), Box<dyn std::error::Error>>
+{
     let parsed = Cli::try_parse_from([
         "inventory",
         "catalog",
@@ -174,16 +175,18 @@ fn stored_tag_source_check_needs_the_catalog_and_a_reader() -> Result<(), Box<dy
     assert!(tag_sources && stored);
     assert_eq!(database_env.as_deref(), Some("READER_URL"));
     assert!(Cli::try_parse_from(["inventory", "catalog", "--stored"]).is_err());
-    assert!(Cli::try_parse_from([
-        "inventory",
-        "catalog",
-        "--tag-sources",
-        "--stored",
-        "--database-env",
-        "A",
-        "--database",
-        "postgres://u:**redacted**@localhost/db",
-    ])
-    .is_err());
+    assert!(
+        Cli::try_parse_from([
+            "inventory",
+            "catalog",
+            "--tag-sources",
+            "--stored",
+            "--database-env",
+            "A",
+            "--database",
+            "postgres://u:**redacted**@localhost/db",
+        ])
+        .is_err()
+    );
     Ok(())
 }

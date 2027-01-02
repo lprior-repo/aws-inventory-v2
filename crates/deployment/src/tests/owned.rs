@@ -366,8 +366,7 @@ fn groups_every_rds_engine_api_lists_count_once_under_their_own_engine() -> Resu
 }
 
 const FUNCTION_ARN: &str = "arn:aws:lambda:us-east-1:000000000000:function:checkout";
-const ORPHAN_FUNCTION_ARN: &str =
-    "arn:aws:lambda:us-east-1:000000000000:function:deleted";
+const ORPHAN_FUNCTION_ARN: &str = "arn:aws:lambda:us-east-1:000000000000:function:deleted";
 
 #[test]
 fn records_aws_services_or_the_account_itself_own_are_excluded() -> Result<()> {

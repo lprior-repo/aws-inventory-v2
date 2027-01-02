@@ -210,11 +210,12 @@ impl Deployed {
         let Ok(catalog) = Catalog::borrow(&bytes) else {
             return Ok(unavailable(UNREADABLE_CATALOG));
         };
-        let stored_kinds = snapshot.stored_kinds().await.map_err(|error| error.to_string())?;
-        let tag_kinds = super::tag_sources::unsourced_kinds(
-            &bytes,
-            stored_kinds.iter().map(String::as_str),
-        );
+        let stored_kinds = snapshot
+            .stored_kinds()
+            .await
+            .map_err(|error| error.to_string())?;
+        let tag_kinds =
+            super::tag_sources::unsourced_kinds(&bytes, stored_kinds.iter().map(String::as_str));
         let confirmed = super::customer::confirmed()?;
         let mut policies = HashSet::new();
         let mut classifier = EstateClassifier::with_rule(rule);

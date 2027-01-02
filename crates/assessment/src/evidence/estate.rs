@@ -641,7 +641,9 @@ fn reason(
     if decision == EstateDecision::Excluded {
         return EstateReason::RuleExcluded;
     }
-    if decision == EstateDecision::Unknown && matches!(kind, "AWS::Lambda::Version" | "AWS::Lambda::Alias") {
+    if decision == EstateDecision::Unknown
+        && matches!(kind, "AWS::Lambda::Version" | "AWS::Lambda::Alias")
+    {
         return EstateReason::MissingParentEvidence;
     }
     if !evidence_complete {

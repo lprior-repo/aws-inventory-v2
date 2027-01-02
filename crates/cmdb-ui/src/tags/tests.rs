@@ -107,7 +107,10 @@ fn only_stored_kinds_without_a_tag_source_are_reported() {
     let unsourced = stored_unsourced_kinds(&declared, rows.iter());
     assert_eq!(
         unsourced,
-        ["AWS::Lambda::Function".to_owned(), "AWS::Retired::Thing".to_owned()]
+        [
+            "AWS::Lambda::Function".to_owned(),
+            "AWS::Retired::Thing".to_owned()
+        ]
     );
 }
 

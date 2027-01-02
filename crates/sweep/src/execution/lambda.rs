@@ -198,8 +198,7 @@ pub(super) fn version_row<'a>(
 
 pub(super) fn published_function(arn: &str) -> Option<&str> {
     let (base, qualifier) = split_version_arn(arn).ok()?;
-    (!qualifier.is_empty() && qualifier.bytes().all(|byte| byte.is_ascii_digit()))
-        .then_some(base)
+    (!qualifier.is_empty() && qualifier.bytes().all(|byte| byte.is_ascii_digit())).then_some(base)
 }
 
 pub(super) fn latest_function_base(arn: &str) -> Option<&str> {

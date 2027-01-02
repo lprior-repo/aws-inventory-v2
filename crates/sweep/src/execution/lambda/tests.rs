@@ -57,9 +57,7 @@ fn latest_rows_are_not_versions_and_published_rows_are_retained() -> TestResult 
     let listing = catalog
         .lookup("lambda", "ListFunctions")
         .ok_or("ListFunctions absent")?;
-    assert!(
-        function_row(listing, row(&format!("{function}:7"))?.into())?.is_none()
-    );
+    assert!(function_row(listing, row(&format!("{function}:7"))?.into())?.is_none());
     let latest = function_row(listing, row(&format!("{function}:$LATEST"))?.into())?
         .ok_or("latest function row was dropped")?;
     assert!(matches!(
@@ -76,9 +74,7 @@ fn latest_rows_are_not_versions_and_published_rows_are_retained() -> TestResult 
         )?
         .is_none()
     );
-    assert!(
-        version_row(capacity.identity(), row(&format!("{function}:9"))?.into())?.is_some()
-    );
+    assert!(version_row(capacity.identity(), row(&format!("{function}:9"))?.into())?.is_some());
     Ok(())
 }
 
