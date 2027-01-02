@@ -35,7 +35,6 @@ pub enum SdkErrorKind {
     RetryExhausted(RetryKind),
     Prerequisite,
     InvalidConfig,
-    RetryAfterRejected,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
@@ -73,7 +72,6 @@ impl SdkServiceError {
             | SdkErrorKind::RetryExhausted(_)
             | SdkErrorKind::Prerequisite
             | SdkErrorKind::InvalidConfig
-            | SdkErrorKind::RetryAfterRejected => None,
         };
         Self {
             status,
@@ -137,9 +135,6 @@ impl SdkServiceError {
             }
             ApiError::Prerequisite(message) => (SdkErrorKind::Prerequisite, message, None),
             ApiError::InvalidConfig(message) => (SdkErrorKind::InvalidConfig, message, None),
-            ApiError::RetryAfterRejected(message) => {
-                (SdkErrorKind::RetryAfterRejected, message, None)
-            }
             ApiError::RetryAfter {
                 kind,
                 message,
@@ -183,7 +178,6 @@ impl SdkServiceError {
                 },
                 SdkErrorKind::Prerequisite => ApiError::Prerequisite(self.message),
                 SdkErrorKind::InvalidConfig => ApiError::InvalidConfig(self.message),
-                SdkErrorKind::RetryAfterRejected => ApiError::RetryAfterRejected(self.message),
             };
         };
         ApiError::RetryAfter {
@@ -201,7 +195,6 @@ impl SdkServiceError {
                 | SdkErrorKind::RetryExhausted(_)
                 | SdkErrorKind::Prerequisite
                 | SdkErrorKind::InvalidConfig
-                | SdkErrorKind::RetryAfterRejected => RetryKind::Transient,
             },
             message: self.message,
             retry_after,
@@ -355,7 +348,6 @@ fn aws_service_error_message(kind: SdkErrorKind, code: &str, message: Option<&st
             | SdkErrorKind::RetryExhausted(_)
             | SdkErrorKind::Prerequisite
             | SdkErrorKind::InvalidConfig
-            | SdkErrorKind::RetryAfterRejected => "Fatal",
         },
     };
     match message.filter(|item_message| !item_message.is_empty()) {
@@ -431,7 +423,6 @@ where
             | SdkErrorKind::RetryExhausted(_)
             | SdkErrorKind::Prerequisite
             | SdkErrorKind::InvalidConfig
-            | SdkErrorKind::RetryAfterRejected => None,
         };
     }
 }

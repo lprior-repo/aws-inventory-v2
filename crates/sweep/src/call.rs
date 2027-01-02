@@ -139,7 +139,6 @@ fn api_class(error: &ApiError) -> &'static str {
         ApiError::Prerequisite(_) => "prerequisite",
         ApiError::InvalidConfig(_) => "config",
         ApiError::RetryAfter { .. } => "retry_after",
-        ApiError::RetryAfterRejected(_) => "retry_after_rejected",
     }
 }
 

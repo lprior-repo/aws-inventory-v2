@@ -75,8 +75,6 @@ pub enum ApiError {
         message: String,
         retry_after: RetryAfter,
     },
-    #[error("server retry directive rejected; bucket closed: {0}")]
-    RetryAfterRejected(String),
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
