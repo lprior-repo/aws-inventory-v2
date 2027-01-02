@@ -73,7 +73,9 @@ fn monthly_amount(price: &super::PriceComponent) -> Result<(String, u64), Report
     let numerator = total
         .checked_mul(MONTH_HOURS)
         .ok_or(ReportError::AmountNotRepresentable)?;
-    let hours = i128::from(price.interval.end_hour) - i128::from(price.interval.start_hour);
+    let hours = i128::from(price.interval.end_hour)
+        .checked_sub(i128::from(price.interval.start_hour))
+        .ok_or(ReportError::AmountNotRepresentable)?;
     let Some(remainder) = numerator.checked_rem(hours) else {
         return Err(ReportError::AmountNotRepresentable);
     };
