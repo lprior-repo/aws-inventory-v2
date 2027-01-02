@@ -66,7 +66,7 @@ mod test_cbor;
 mod test_store;
 
 pub use cold_start::cold_start_cost;
-pub use control::{ProgressEvent, SweepControl, WaitKind, WaitSignal};
+pub use control::{ProgressEvent, SweepControl};
 pub use credentials::CredentialSource;
 #[cfg(feature = "memory-shadow")]
 pub use execution::run_fresh_collection;

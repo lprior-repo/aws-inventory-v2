@@ -1,7 +1,7 @@
 use super::Snapshot;
 use super::scope_outcomes::SERVICE_BAD;
 use crate::error::StoreError;
-use crate::progress::{ScanProgress, ServiceWait};
+use crate::progress::{ScanOutcome, ScanProgress, ServiceWait};
 use inventory_core::inventory::{AccountId, ServiceId};
 use sqlx::Row;
 
@@ -162,11 +162,18 @@ impl Snapshot {
                 finished: unsigned(row, "finished")?,
             });
         }
+        let outcome = if completed == 1 {
+            ScanOutcome::Completed { ended_at_ms: ended_raw }
+        } else if ended_raw != 0 {
+            ScanOutcome::EndedIncomplete { ended_at_ms: ended_raw }
+        } else {
+            ScanOutcome::Running
+        };
         Ok(Some(ScanProgress {
             sweep_id,
             account,
             started_at_ms,
-            ended_at_ms: (ended_raw != 0).then_some(ended_raw),
+            outcome,
             ready,
             leased,
             finished,

@@ -35,7 +35,7 @@ mod tests {
             sweep_id: "s".to_owned(),
             account: "111111111111".to_owned(),
             started_at_ms: 1_000,
-            ended_at_ms: None,
+            outcome: inventory_read::ScanOutcome::Running,
             ready,
             leased,
             finished,
@@ -79,7 +79,7 @@ mod tests {
     fn wait_text_only_when_signal_present() {
         let mut panel = ScanStatusPanel::default();
         let mut done = scan(0, 0, 42);
-        done.ended_at_ms = Some(5_000);
+        done.outcome = inventory_read::ScanOutcome::Completed { ended_at_ms: 5_000 };
         panel.apply(&done, 6_000);
         assert_eq!(panel.headline, "Scan finished in 4s");
         assert_eq!(panel.counts, "42 checks done");

@@ -851,7 +851,7 @@ impl OperationsPanel {
         self.report
             .as_ref()
             .and_then(|report| report.scan.as_ref())
-            .is_some_and(|scan| scan.ended_at_ms.is_none() && scan.pending() != 0)
+            .is_some_and(|scan| !scan.outcome.is_ended() && scan.pending() != 0)
     }
 
     fn update_scan_timer(&mut self, cx: &mut Cx) {

@@ -14,19 +14,6 @@ pub struct SweepControl {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WaitKind {
-    Throttled,
-    RetryDelay,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WaitSignal {
-    pub service: String,
-    pub kind: WaitKind,
-    pub delay_ms: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProgressEvent {
     Started {
         sweep: String,
@@ -45,12 +32,6 @@ pub enum ProgressEvent {
         pending: u64,
         in_flight: u32,
     },
-    ScanProgress {
-        done: u64,
-        known_total: u64,
-        previous_known_total: Option<u64>,
-        wait: Option<WaitSignal>,
-    },
     Finished {
         summary: Box<SweepSummary>,
     },
@@ -59,7 +40,6 @@ pub enum ProgressEvent {
 pub(crate) struct Progress {
     sender: Option<Sender<ProgressEvent>>,
     dropped: AtomicU64,
-    last_known_total: AtomicU64,
 }
 
 impl Progress {
@@ -67,7 +47,6 @@ impl Progress {
         Self {
             sender,
             dropped: AtomicU64::new(0),
-            last_known_total: AtomicU64::new(0),
         }
     }
     pub(crate) fn enabled(&self) -> bool {
@@ -110,52 +89,10 @@ impl Progress {
         if !self.enabled() {
             return;
         }
-        if let Some((known_total, event)) = scan_progress_event(summary, self.last_known_total.load(Ordering::Relaxed)) {
-            self.last_known_total.store(known_total, Ordering::Relaxed);
-            self.emit(|| event);
-        }
         if let Some(event) = scope_event(&summary.outcomes) {
             self.emit(|| event);
         }
     }
-}
-
-fn scan_progress_event(summary: &SweepSummary, previous_known_total: u64) -> Option<(u64, ProgressEvent)> {
-    let done = summary.outcomes.complete
-        .saturating_add(summary.outcomes.partial)
-        .saturating_add(summary.outcomes.inaccessible)
-        .saturating_add(summary.outcomes.unsupported)
-        .saturating_add(summary.outcomes.failed)
-        .saturating_add(summary.outcomes.unobserved);
-    let known_total = done
-        .saturating_add(summary.work_remaining)
-        .saturating_add(summary.graph_pending);
-    let wait = summary
-        .aws_limits
-        .iter()
-        .find(|limit| limit.throttles > 0)
-        .map(|limit| WaitSignal {
-            service: limit.bucket.clone(),
-            kind: WaitKind::Throttled,
-            delay_ms: limit.cooldown_remaining_ms,
-        })
-        .or_else(|| {
-            summary
-                .aws_limits
-                .iter()
-                .find(|limit| limit.longest_retry_chain_ms > 0)
-                .map(|limit| WaitSignal {
-                    service: limit.bucket.clone(),
-                    kind: WaitKind::RetryDelay,
-                    delay_ms: limit.longest_retry_chain_ms,
-                })
-        });
-    Some((known_total, ProgressEvent::ScanProgress {
-        done,
-        known_total,
-        previous_known_total: (previous_known_total != 0).then_some(previous_known_total),
-        wait,
-    }))
 }
 
 fn queue_event(pending: Option<u64>, in_flight: usize) -> Option<ProgressEvent> {
