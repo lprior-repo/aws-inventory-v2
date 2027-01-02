@@ -23,6 +23,7 @@ struct EventFields {
     source: FieldId,
     read_only: FieldId,
     error_code: Option<FieldId>,
+    cloudtrail_event: Option<FieldId>,
 }
 
 pub trait HistoryReader {
@@ -177,6 +178,7 @@ impl HistoryReader for LookupEventsReader<'_> {
                     source: source_field,
                     read_only: read_only_field,
                     error_code: shape_member(event_shape, "ErrorCode").ok().map(|m| m.field),
+                    cloudtrail_event: shape_member(event_shape, "CloudTrailEvent").ok().map(|m| m.field),
                 },
                 EventFilter {
                     event_source,
@@ -299,18 +301,21 @@ fn append_page(
             .checked_mul(1_000)
             .and_then(|value| value.checked_add(i64::from(time.nanoseconds() / 1_000_000)))
             .ok_or(HistoryError::Unreadable)?;
-        let (parents, unresolvable) = resource_parents(
+        let (mut parents, unresolvable) = resource_parents(
             event,
             fields.resources,
             fields.resource_type,
             fields.resource_name,
             parent_kind,
         )?;
-        if unresolvable {
-            return Err(HistoryError::UnresolvableParent);
-        }
         if parents.is_empty() {
-            return Err(HistoryError::UnknownEvent(String::from(name)));
+            if let Some(parent) = cloudtrail_event_parent(event, fields.cloudtrail_event, parent_kind)? {
+                parents.push(parent);
+            } else if unresolvable {
+                return Err(HistoryError::UnresolvableParent);
+            } else {
+                return Err(HistoryError::UnknownEvent(String::from(name)));
+            }
         }
         for parent in parents {
             let failed = fields.error_code.and_then(|f| event.get_field(f).ok().flatten()).is_some_and(|v| matches!(v, ValueRef::Text(t) if !t.is_empty()));
@@ -323,6 +328,25 @@ fn append_page(
         }
     }
     Ok(())
+}
+
+fn cloudtrail_event_parent(
+    event: inventory_core::record::MapRef<'_>,
+    cloudtrail_event_field: Option<FieldId>,
+    parent_kind: &str,
+) -> Result<Option<ParentRef>, HistoryError> {
+    let Some(field) = cloudtrail_event_field else { return Ok(None) };
+    let Ok(Some(ValueRef::Text(json))) = event.get_field(field) else {
+        return Ok(None);
+    };
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|_| HistoryError::Unreadable)?;
+    let name = value
+        .get("requestParameters")
+        .and_then(|params| params.get("functionName"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|name| !name.is_empty())
+        .ok_or(HistoryError::Unreadable)?;
+    Ok(Some(ParentRef { kind: parent_kind.to_owned(), id: name.to_owned() }))
 }
 
 fn resource_parents(
@@ -440,6 +464,7 @@ mod tests {
                 source: shape_member(event_shape, "EventSource").expect("EventSource").field,
                 read_only: shape_member(event_shape, "ReadOnly").expect("ReadOnly").field,
                 error_code: shape_member(event_shape, "ErrorCode").ok().map(|m| m.field),
+                cloudtrail_event: shape_member(event_shape, "CloudTrailEvent").ok().map(|m| m.field),
             },
             token_field,
         )
@@ -617,5 +642,49 @@ mod version_suffix_tests {
             Err(HistoryError::UnknownEvent(_))
         ));
         assert!(events.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod cloudtrail_json_tests {
+    use super::*;
+    use super::tests::{cloudtrail_services, fields_for};
+    use inventory_core::record::{Key, Value};
+
+    fn event_record_json(service: &ServiceIr, name: &str, source: &str, json: &str) -> (Record, EventFields) {
+        let (mut fields, _token_field) = fields_for(service);
+        fields.cloudtrail_event = Some(FieldId::new(9999).expect("field id"));
+        let event = Value::Map(BTreeMap::from([
+            (Key::Field(fields.name), Value::Text(String::from(name))),
+            (Key::Field(fields.source), Value::Text(String::from(source))),
+            (Key::Field(fields.read_only), Value::Bool(false)),
+            (Key::Field(fields.time), Value::Time(Time::new(1_700_000_000, 0).expect("time"))),
+            (Key::Field(fields.cloudtrail_event.expect("cloudtrail")), Value::Text(String::from(json))),
+        ]));
+        let root = BTreeMap::from([(Key::Field(fields.events), Value::List(vec![event]))]);
+        (Record::encode(&Value::Map(root)).expect("record"), fields)
+    }
+
+    #[test]
+    fn request_parameters_function_name_marks_parent_changed() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let (record, fields) = event_record_json(&service, "CreateFunction", "lambda.amazonaws.com", r#"{"requestParameters":{"functionName":"fn-1"}}"#);
+        let mut events = Vec::new();
+        append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["CreateFunction"]) }, &mut events).expect("append");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].parent.id, "fn-1");
+    }
+
+    #[test]
+    fn malformed_cloudtrail_json_forces_full_read() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let (record, fields) = event_record_json(&service, "CreateFunction", "lambda.amazonaws.com", r#"{"requestParameters":{}}"#);
+        let mut events = Vec::new();
+        assert!(matches!(
+            append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["CreateFunction"]) }, &mut events),
+            Err(HistoryError::Unreadable)
+        ));
     }
 }

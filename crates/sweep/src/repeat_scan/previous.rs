@@ -62,7 +62,6 @@ impl ChildFamily {
                 "DeleteProvisionedConcurrencyConfig",
                 "AddPermission",
                 "RemovePermission",
-                "GetPolicy",
                 "TagResource",
                 "UntagResource",
             ]),
@@ -270,7 +269,11 @@ pub fn canonical_parent(
         if id.is_empty() {
             return None;
         }
-        let name = id.split(':').next().unwrap().to_owned();
+        let name = if kind == "AWS::Lambda::Function" {
+            id.split_once(':').map_or_else(|| id.to_owned(), |(head, _)| head.to_owned())
+        } else {
+            id.to_owned()
+        };
         if name.is_empty() {
             return None;
         }

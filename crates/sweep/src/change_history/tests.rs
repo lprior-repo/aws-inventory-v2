@@ -133,3 +133,10 @@ fn date_suffixed_event_marks_parent_changed() {
     let outcome = evaluate_history(window(), vec![event("CreateFunction20150331", "AWS::Lambda::Function", "fn-1", T0 + 500)], &lambda_known());
     assert!(matches!(outcome, HistoryOutcome::Complete(changed) if changed.contains(&parent("AWS::Lambda::Function", "fn-1"))));
 }
+
+#[test]
+fn non_ascii_event_name_does_not_panic() {
+    assert!(!super::decision::is_known_event("CreateFunction2015033é", &lambda_known()));
+    assert!(!super::decision::is_known_event("CréateFunction20150331", &lambda_known()));
+    assert!(super::decision::is_known_event("CreateFunction20150331", &lambda_known()));
+}

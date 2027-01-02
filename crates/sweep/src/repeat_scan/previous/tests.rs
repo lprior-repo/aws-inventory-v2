@@ -284,7 +284,7 @@ fn lambda_known_event_names_include_permission_events() {
     let known = super::ChildFamily::Lambda.known_event_names();
     assert!(known.contains("AddPermission"));
     assert!(known.contains("RemovePermission"));
-    assert!(known.contains("GetPolicy"));
+    assert!(!known.contains("GetPolicy"));
 }
 
 #[test]
@@ -316,4 +316,12 @@ fn window_since_uses_started_at_ms_not_ended_at_ms() {
     let outcome = crate::change_history::evaluate_history(window, vec![event], &super::ChildFamily::Lambda.known_event_names());
     let crate::change_history::HistoryOutcome::Complete(changed) = outcome else { panic!("event at started_at_ms + 1 must be Complete") };
     assert!(changed.contains(&parent));
+}
+
+#[test]
+fn sfn_bare_id_keeps_colon() {
+    let bare = super::canonical_parent("AWS::StepFunctions::StateMachine", "sm-1:2", Some("123456789012"), Some("us-east-1"));
+    assert_eq!(bare.unwrap().name, "sm-1:2");
+    let lambda = super::canonical_parent("AWS::Lambda::Function", "fn-1:prod", Some("123456789012"), Some("us-east-1"));
+    assert_eq!(lambda.unwrap().name, "fn-1");
 }

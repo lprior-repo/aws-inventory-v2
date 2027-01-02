@@ -45,13 +45,12 @@ pub fn is_known_event(name: &str, known_event_names: &BTreeSet<&str>) -> bool {
 
 fn strip_version_suffix(name: &str) -> &str {
     let mut base = name;
-    if let Some(pos) = base.rfind('v') {
-        let suffix = &base[pos..];
-        if suffix.len() > 1 && suffix[1..].chars().all(|c| c.is_ascii_digit()) {
-            base = &base[..pos];
+    if let Some((head, tail)) = base.rsplit_once('v') {
+        if !tail.is_empty() && tail.as_bytes().iter().all(|b| b.is_ascii_digit()) {
+            base = head;
         }
     }
-    if base.len() >= 8 && base[base.len() - 8..].chars().all(|c| c.is_ascii_digit()) {
+    if base.as_bytes().len() >= 8 && base.as_bytes()[base.len() - 8..].iter().all(|b| b.is_ascii_digit()) {
         base = &base[..base.len() - 8];
     }
     base
