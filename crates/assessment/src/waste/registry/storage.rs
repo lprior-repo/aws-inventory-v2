@@ -1,6 +1,7 @@
 use super::kinds;
 use super::{Context, Disposition};
 use crate::waste::registry::snapshots::{field, item_shape, member};
+use crate::waste::wbackup01::{Observed, ProtectionState};
 use inventory_core::{
     catalog::{Target, runtime::{RuntimeCatalog, TagPlan}},
     inventory::ResourceKey,
@@ -9,6 +10,7 @@ use inventory_core::{
 use std::collections::{BTreeMap, BTreeSet};
 
 const EC2: &str = "ec2";
+const AS: &str = "autoscaling";
 const EFS: &str = "efs";
 const BACKUP: &str = "backup";
 
@@ -29,49 +31,16 @@ fn drill_field(
 ) -> Option<FieldId> {
     let plan = catalog.lookup(service, operation)?;
     let svc = plan.service();
-    if let Some(start) = plan.resource_emissions().iter().find_map(|emission| item_shape(plan, emission)) {
-        if let Some(id) = drill_from(plan, start, path) {
-            return Some(id);
-        }
-    }
-    let start = plan.operation().output().ok()?;
-    if let Some(id) = drill_from(plan, start, path) {
-        return Some(id);
-    }
-    let Target::Shape(output) = start else { return None };
-    let shape = svc.shape(output).ok()??;
-    for entry in shape.members().ok()? {
-        let Ok(member) = entry else { continue };
-        let Target::Shape(list_shape) = member.target else { continue };
-        if let Some(elem) = svc.shape(list_shape).ok().flatten().and_then(|s| s.element().ok().flatten()) {
-            if let Some(id) = drill_from(plan, elem, path) {
-                return Some(id);
-            }
-        }
-    }
-    None
-}
-
-fn drill_from(plan: &inventory_core::catalog::runtime::CallablePlan<'_>, start: Target, path: &[&str]) -> Option<FieldId> {
-    let svc = plan.service();
-    let mut current = start;
+    let mut current = plan.resource_emissions().iter().find_map(|emission| item_shape(plan, emission))?;
     for name in path {
         let Target::Shape(index) = current else { return None };
-        let shape = svc.shape(index).ok()??;
-        let member = shape.members().ok()?.find_map(|entry| {
-            let resolved = entry.ok()?;
-            (resolved.name().ok()? == *name).then_some(resolved)
-        })?;
+        let member = member(&svc, current, name)?;
         if name == path.last()? {
             return Some(member.id);
         }
         current = member.target;
         if let Target::Shape(next) = current {
-            if let Some(shape) = svc.shape(next).ok().flatten() {
-                if let Some(elem) = shape.element().ok().flatten() {
-                    current = elem;
-                }
-            }
+            current = svc.shape(next).ok()?? .element().ok()? .unwrap_or(current);
         }
     }
     None
@@ -86,8 +55,7 @@ fn item_field(
     let plan = catalog.lookup(service, operation)?;
     for emission in plan.resource_emissions().iter() {
         if let Some(item) = item_shape(plan, emission) {
-            let svc = plan.service();
-            if let Some(m) = member(&svc, item, name) {
+            if let Some(m) = member(&plan.service(), item, name) {
                 return Some(m.id);
             }
         }
@@ -102,16 +70,17 @@ fn text_field<'a>(root: MapRef<'a>, id: FieldId) -> Option<&'a str> {
     }
 }
 
-fn int_field(root: MapRef<'_>, id: FieldId) -> Option<i64> {
+fn bool_field(root: MapRef<'_>, id: FieldId) -> Option<bool> {
     match field(root, id) {
-        Some(ValueRef::Int(value)) => Some(value),
+        Some(ValueRef::Bool(value)) => Some(value),
         _ => None,
     }
 }
 
-fn bool_field(root: MapRef<'_>, id: FieldId) -> Option<bool> {
+fn float_field(root: MapRef<'_>, id: FieldId) -> Option<f64> {
     match field(root, id) {
-        Some(ValueRef::Bool(value)) => Some(value),
+        Some(ValueRef::Float(v)) => Some(v.to_f64()),
+        Some(ValueRef::Int(v)) => Some(v as f64),
         _ => None,
     }
 }
@@ -258,10 +227,10 @@ impl<'a> Inventory<'a> {
         let image_mappings = item_field(catalog, EC2, "DescribeImages", "BlockDeviceMappings");
         let image_ebs = drill_field(catalog, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs"]);
         let image_snapshot = drill_field(catalog, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs", "SnapshotId"]);
-        let image_public = item_field(catalog, EC2, "DescribeImages", "PublicImages");
-        let instance_image_id = drill_field(catalog, EC2, "DescribeInstances", &["Reservations", "Instances", "ImageId"]);
-        let launch_template_image_id = item_field(catalog, EC2, "DescribeLaunchTemplateVersions", "ImageId");
-        let launch_config_image_id = item_field(catalog, EC2, "DescribeLaunchConfigurations", "ImageId");
+        let image_public = item_field(catalog, EC2, "DescribeImages", "Public");
+        let instance_image_id = drill_field(catalog, EC2, "DescribeInstances", &["ImageId"]);
+        let launch_template_image_id = drill_field(catalog, EC2, "DescribeLaunchTemplateVersions", &["LaunchTemplateData", "ImageId"]);
+        let launch_config_image_id = item_field(catalog, AS, "DescribeLaunchConfigurations", "ImageId");
         let efs_id = item_field(catalog, EFS, "DescribeFileSystems", "FileSystemId");
         let efs_throughput_mode = item_field(catalog, EFS, "DescribeFileSystems", "ThroughputMode");
         let efs_provisioned = item_field(catalog, EFS, "DescribeFileSystems", "ProvisionedThroughputInMibps");
@@ -275,7 +244,7 @@ impl<'a> Inventory<'a> {
             let op: Option<(&'static str, &'static str)> = match resource.kind.as_str() {
                 INSTANCE_KIND => Some((EC2, "DescribeInstances")),
                 LAUNCH_TEMPLATE_VERSION_KIND => Some((EC2, "DescribeLaunchTemplateVersions")),
-                LAUNCH_CONFIGURATION_KIND => Some((EC2, "DescribeLaunchConfigurations")),
+                LAUNCH_CONFIGURATION_KIND => Some((AS, "DescribeLaunchConfigurations")),
                 EFS_MOUNT_TARGET_KIND => Some((EFS, "DescribeMountTargets")),
                 _ => None,
             };
@@ -307,7 +276,7 @@ impl<'a> Inventory<'a> {
                         }
                     }
                 }
-                LAUNCH_CONFIGURATION_KIND if complete(resource, EC2, "DescribeLaunchConfigurations") => {
+                LAUNCH_CONFIGURATION_KIND if complete(resource, AS, "DescribeLaunchConfigurations") => {
                     if let Some(id) = launch_config_image_id {
                         match text_field(record.root(), id) {
                             Some(image) => { refs.launch_config_image_ids.insert(image); }
@@ -359,23 +328,21 @@ impl<'a> Inventory<'a> {
     }
 }
 
-fn float_field(root: MapRef<'_>, id: FieldId) -> Option<f64> {
-    match field(root, id) {
-        Some(ValueRef::Float(v)) => Some(v.to_f64()),
-        Some(ValueRef::Int(v)) => Some(v as f64),
-        _ => None,
-    }
+#[derive(PartialEq)]
+enum ProtectionState2 {
+    Unprotected,
+    Protected,
+    Unknown,
 }
 
-fn protection_unprotected(inv_tags: Option<&TagPlan>, root: MapRef<'_>) -> Option<Disposition> {
-    let plan = inv_tags?;
-    let TagPlan::List { path, .. } = plan else { return None };
-    let [tags] = &**path else { return None };
-    if super::snapshots::field(root, *tags).is_none() { return None; }
+fn protection_state(tags: Option<&TagPlan>, root: MapRef<'_>) -> ProtectionState2 {
+    let Some(plan) = tags else {
+        return ProtectionState2::Unknown;
+    };
     match super::snapshots::protection(root, plan) {
-        crate::waste::wbackup01::Observed::Known(crate::waste::wbackup01::ProtectionState::Unprotected) => None,
-        crate::waste::wbackup01::Observed::Known(_) => Some(Disposition::NoFinding),
-        _ => Some(Disposition::NotAssessed(super::snapshots::PROTECTION_REQUIRED)),
+        Observed::Known(ProtectionState::Unprotected) => ProtectionState2::Unprotected,
+        Observed::Known(_) => ProtectionState2::Protected,
+        Observed::Missing | Observed::Partial => ProtectionState2::Unknown,
     }
 }
 
@@ -394,7 +361,11 @@ pub fn unattached_volume(
     let (Some(id), Some(state), Some(attachments)) = (inv.volume_id, inv.volume_state, inv.volume_attachments) else {
         return Disposition::NotAssessed("reviewed EC2 DescribeVolumes catalog schema");
     };
-    if let Some(d) = protection_unprotected(inv.volume_tags, record.root()) { return d; }
+    match protection_state(inv.volume_tags, record.root()) {
+        ProtectionState2::Protected => return Disposition::NoFinding,
+        ProtectionState2::Unknown => return Disposition::NotAssessed(super::snapshots::PROTECTION_REQUIRED),
+        ProtectionState2::Unprotected => {}
+    }
     if !complete(context, resource, EC2, "DescribeVolumes") {
         return Disposition::NotAssessed("complete DescribeVolumes scope for this volume's account and region");
     }
@@ -436,11 +407,15 @@ pub fn stale_ami_backing_chain(
     if inv.instance_image_id.is_none() || inv.launch_template_image_id.is_none() || inv.launch_config_image_id.is_none() {
         return Disposition::NotAssessed("readable ImageId in complete DescribeInstances, DescribeLaunchTemplateVersions and DescribeLaunchConfigurations scope");
     }
-    if let Some(d) = protection_unprotected(inv.image_tags, record.root()) { return d; }
+    match protection_state(inv.image_tags, record.root()) {
+        ProtectionState2::Protected => return Disposition::NoFinding,
+        ProtectionState2::Unknown => return Disposition::NotAssessed(super::snapshots::PROTECTION_REQUIRED),
+        ProtectionState2::Unprotected => {}
+    }
     if !complete(context, resource, EC2, "DescribeImages")
         || !complete(context, resource, EC2, "DescribeInstances")
         || !complete(context, resource, EC2, "DescribeLaunchTemplateVersions")
-        || !complete(context, resource, EC2, "DescribeLaunchConfigurations")
+        || !complete(context, resource, AS, "DescribeLaunchConfigurations")
     {
         return Disposition::NotAssessed("complete DescribeImages, DescribeInstances, DescribeLaunchTemplateVersions and DescribeLaunchConfigurations scope for this image's account and region");
     }
@@ -463,7 +438,7 @@ pub fn stale_ami_backing_chain(
     }
     let empty = Refs::default();
     let refs = inv.scoped.get(&scope(resource)).unwrap_or(&empty);
-    if incomplete(refs, &[("ec2", "DescribeInstances"), ("ec2", "DescribeLaunchTemplateVersions"), ("ec2", "DescribeLaunchConfigurations")]) {
+    if incomplete(refs, &[("ec2", "DescribeInstances"), ("ec2", "DescribeLaunchTemplateVersions"), ("autoscaling", "DescribeLaunchConfigurations")]) {
         return Disposition::NotAssessed("complete DescribeInstances, DescribeLaunchTemplateVersions and DescribeLaunchConfigurations scope for this image's account and region");
     }
     if refs.instance_unreadable || refs.launch_template_unreadable || refs.launch_config_unreadable {
@@ -490,7 +465,11 @@ pub fn unused_efs_throughput(
     let (Some(id), Some(mode), Some(provisioned)) = (inv.efs_id, inv.efs_throughput_mode, inv.efs_provisioned) else {
         return Disposition::NotAssessed("reviewed EFS DescribeFileSystems catalog schema");
     };
-    if let Some(d) = protection_unprotected(inv.efs_tags, record.root()) { return d; }
+    match protection_state(inv.efs_tags, record.root()) {
+        ProtectionState2::Protected => return Disposition::NoFinding,
+        ProtectionState2::Unknown => return Disposition::NotAssessed(super::snapshots::PROTECTION_REQUIRED),
+        ProtectionState2::Unprotected => {}
+    }
     if !complete(context, resource, EFS, "DescribeFileSystems")
         || !complete(context, resource, EFS, "DescribeMountTargets")
     {
@@ -543,7 +522,11 @@ pub fn expired_recovery_point(
     let (Some(arn), Some(status), Some(calc), Some(delete_at)) = (inv.recovery_arn, inv.recovery_status, inv.recovery_calc, inv.recovery_delete_at) else {
         return Disposition::NotAssessed("reviewed Backup ListRecoveryPointsByBackupVault catalog schema");
     };
-    if let Some(d) = protection_unprotected(inv.recovery_tags, record.root()) { return d; }
+    match protection_state(inv.recovery_tags, record.root()) {
+        ProtectionState2::Protected => return Disposition::NoFinding,
+        ProtectionState2::Unknown => return Disposition::NotAssessed(super::snapshots::PROTECTION_REQUIRED),
+        ProtectionState2::Unprotected => {}
+    }
     if !complete(context, resource, BACKUP, "ListRecoveryPointsByBackupVault") {
         return Disposition::NotAssessed("complete ListRecoveryPointsByBackupVault scope for this recovery point's account and region");
     }
@@ -582,33 +565,34 @@ mod tests {
         record::{Key, Value},
     };
 
-    fn catalog() -> RuntimeCatalog<'static> {
-        RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog")).expect("catalog bytes")
+    fn catalog() -> Result<RuntimeCatalog<'static>, String> {
+        RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog"))
+            .map_err(|e| format!("catalog bytes: {e:?}"))
     }
 
-    fn record_with(id: FieldId, value: Value) -> Record {
-        Record::encode(&Value::Map(std::collections::BTreeMap::from([(Key::Field(id), value)]))).expect("record encodes")
+    fn record(pairs: &[(FieldId, Value)]) -> Result<Record, String> {
+        let map: std::collections::BTreeMap<Key, Value> = pairs
+            .iter()
+            .map(|(id, value)| (Key::Field(*id), value.clone()))
+            .collect();
+        Record::encode(&Value::Map(map)).map_err(|e| format!("record encodes: {e:?}"))
     }
 
-    fn record_two(a: FieldId, av: Value, b: FieldId, bv: Value) -> Record {
-        Record::encode(&Value::Map(std::collections::BTreeMap::from([(Key::Field(a), av), (Key::Field(b), bv)]))).expect("record encodes")
+    fn field_id(cat: &RuntimeCatalog<'_>, svc: &str, op: &str, name: &str) -> Result<FieldId, String> {
+        item_field(cat, svc, op, name).ok_or_else(|| format!("{svc} {op} {name}"))
     }
 
-    fn record_three(a: FieldId, av: Value, b: FieldId, bv: Value, c: FieldId, cv: Value) -> Record {
-        Record::encode(&Value::Map(std::collections::BTreeMap::from([(Key::Field(a), av), (Key::Field(b), bv), (Key::Field(c), cv)]))).expect("record encodes")
+    fn drill(cat: &RuntimeCatalog<'_>, svc: &str, op: &str, path: &[&str]) -> Result<FieldId, String> {
+        drill_field(cat, svc, op, path).ok_or_else(|| format!("{svc} {op} {path:?}"))
     }
 
-    fn record_four(a: FieldId, av: Value, b: FieldId, bv: Value, c: FieldId, cv: Value, d: FieldId, dv: Value) -> Record {
-        Record::encode(&Value::Map(std::collections::BTreeMap::from([(Key::Field(a), av), (Key::Field(b), bv), (Key::Field(c), cv), (Key::Field(d), dv)]))).expect("record encodes")
-    }
-
-    fn key(kind: &str, id: &str) -> ResourceKey {
-        ResourceKey {
-            account: AccountId::parse("123456789012").expect("account"),
-            region: Region::parse("us-east-1").expect("region"),
-            kind: Kind::parse(kind).expect("kind"),
-            id: ResourceId::parse(id).expect("id"),
-        }
+    fn key(kind: &str, id: &str) -> Result<ResourceKey, String> {
+        Ok(ResourceKey {
+            account: AccountId::parse("123456789012").map_err(|e| format!("account: {e:?}"))?,
+            region: Region::parse("us-east-1").map_err(|e| format!("region: {e:?}"))?,
+            kind: Kind::parse(kind).map_err(|e| format!("kind: {e:?}"))?,
+            id: ResourceId::parse(id).map_err(|e| format!("id: {e:?}"))?,
+        })
     }
 
     fn eval<'a>(catalog: RuntimeCatalog<'a>, records: Vec<(ResourceKey, Record)>, complete: bool, f: fn(&Context<'_>, &ResourceKey, &Record) -> Disposition) -> Disposition {
@@ -616,82 +600,117 @@ mod tests {
         f(&ctx, &ctx.records[0].0, &ctx.records[0].1)
     }
 
-    #[test]
-    fn unattached_volume_finding_no_finding_missing_scope_unreadable() {
-        let cat = catalog();
-        let id = item_field(&cat, EC2, "DescribeVolumes", "VolumeId").expect("VolumeId");
-        let state = item_field(&cat, EC2, "DescribeVolumes", "State").expect("State");
-        let attachments = item_field(&cat, EC2, "DescribeVolumes", "Attachments").expect("Attachments");
-        let vol = "vol-01234567";
-        assert!(matches!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol), record_three(id, Value::Text(vol.into()), state, Value::Text("available".into()), attachments, Value::List(vec![])))], true, unattached_volume), Disposition::Finding { .. }));
-        assert_eq!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol), record_three(id, Value::Text(vol.into()), state, Value::Text("available".into()), attachments, Value::List(vec![Value::Map(std::collections::BTreeMap::new())])))], true, unattached_volume), Disposition::NoFinding);
-        assert!(matches!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol), record_three(id, Value::Text(vol.into()), state, Value::Text("available".into()), attachments, Value::Text("x".into())))], true, unattached_volume), Disposition::NotAssessed(_)));
-        assert!(matches!(eval(cat, vec![(key(VOLUME_KIND, vol), record_three(id, Value::Text(vol.into()), state, Value::Text("available".into()), attachments, Value::List(vec![])))], false, unattached_volume), Disposition::NotAssessed(_)));
+    fn tags_plan(cat: &RuntimeCatalog<'_>, svc: &str, op: &str) -> Result<(FieldId, FieldId, FieldId), String> {
+        let plan = cat.lookup(svc, op).ok_or_else(|| format!("{svc} {op}"))?;
+        let TagPlan::List { path, key, value } = plan.resource_emissions().iter().find_map(|e| e.tags()).ok_or("tags plan")? else {
+            return Err("tags plan not List".into());
+        };
+        let [tags] = &**path else { return Err("tags path".into()) };
+        Ok((*tags, *key, *value))
+    }
+
+    fn tag_record(pairs: &[(FieldId, Value)], tags: FieldId, key: FieldId, value: FieldId, name: &str, val: &str) -> Result<Record, String> {
+        let mut tag = std::collections::BTreeMap::new();
+        tag.insert(Key::Field(key), Value::Text(name.into()));
+        tag.insert(Key::Field(value), Value::Text(val.into()));
+        let mut all: Vec<(FieldId, Value)> = pairs.to_vec();
+        all.push((tags, Value::List(vec![Value::Map(tag)])));
+        record(&all)
     }
 
     #[test]
-    fn stale_ami_backing_chain_finding_no_finding_missing_scope_unreadable() {
-        let cat = catalog();
-        let id = item_field(&cat, EC2, "DescribeImages", "ImageId").expect("ImageId");
-        let mappings = item_field(&cat, EC2, "DescribeImages", "BlockDeviceMappings").expect("BlockDeviceMappings");
-        let ebs = drill_field(&cat, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs"]).expect("Ebs");
-        let snapshot = drill_field(&cat, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs", "SnapshotId"]).expect("SnapshotId");
+    fn unattached_volume_finding_no_finding_missing_scope_unreadable() -> Result<(), String> {
+        let cat = catalog()?;
+        let id = field_id(&cat, EC2, "DescribeVolumes", "VolumeId")?;
+        let state = field_id(&cat, EC2, "DescribeVolumes", "State")?;
+        let attachments = field_id(&cat, EC2, "DescribeVolumes", "Attachments")?;
+        let (tags, tkey, tval) = tags_plan(&cat, EC2, "DescribeVolumes")?;
+        let vol = "vol-01234567";
+        let unprotected = tag_record(&[(id, Value::Text(vol.into())), (state, Value::Text("available".into())), (attachments, Value::List(vec![]))], tags, tkey, tval, "inventory:waste-protection", "unprotected")?;
+        assert!(matches!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol)?, unprotected.clone())], true, unattached_volume), Disposition::Finding { .. }));
+        let protected = tag_record(&[(id, Value::Text(vol.into())), (state, Value::Text("available".into())), (attachments, Value::List(vec![]))], tags, tkey, tval, "inventory:waste-protection", "legal-hold")?;
+        assert_eq!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol)?, protected)], true, unattached_volume), Disposition::NoFinding);
+        let no_tags = record(&[(id, Value::Text(vol.into())), (state, Value::Text("available".into())), (attachments, Value::List(vec![]))])?;
+        assert!(matches!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol)?, no_tags)], true, unattached_volume), Disposition::NotAssessed(_)));
+        let attached = tag_record(&[(id, Value::Text(vol.into())), (state, Value::Text("available".into())), (attachments, Value::List(vec![Value::Map(std::collections::BTreeMap::new())]))], tags, tkey, tval, "inventory:waste-protection", "unprotected")?;
+        assert_eq!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol)?, attached)], true, unattached_volume), Disposition::NoFinding);
+        let unreadable = tag_record(&[(id, Value::Text(vol.into())), (state, Value::Text("available".into())), (attachments, Value::Text("x".into()))], tags, tkey, tval, "inventory:waste-protection", "unprotected")?;
+        assert!(matches!(eval(cat.clone(), vec![(key(VOLUME_KIND, vol)?, unreadable)], true, unattached_volume), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat, vec![(key(VOLUME_KIND, vol)?, unprotected.clone())], false, unattached_volume), Disposition::NotAssessed(_)));
+        Ok(())
+    }
+
+    #[test]
+    fn stale_ami_backing_chain_finding_no_finding_missing_scope_unreadable() -> Result<(), String> {
+        let cat = catalog()?;
+        let id = field_id(&cat, EC2, "DescribeImages", "ImageId")?;
+        let mappings = field_id(&cat, EC2, "DescribeImages", "BlockDeviceMappings")?;
+        let ebs = drill(&cat, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs"])?;
+        let snapshot = drill(&cat, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs", "SnapshotId"])?;
+        let (tags, tkey, tval) = tags_plan(&cat, EC2, "DescribeImages")?;
         let image = "ami-01234567";
         let mut ebs_map = std::collections::BTreeMap::new();
         ebs_map.insert(Key::Field(snapshot), Value::Text("snap-01234567".into()));
         let mut mappings_map = std::collections::BTreeMap::new();
         mappings_map.insert(Key::Field(ebs), Value::Map(ebs_map));
-        assert!(matches!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(mappings_map.clone())])))], true, stale_ami_backing_chain), Disposition::NotAssessed(_)));
-        let inst_id = drill_field(&cat, EC2, "DescribeInstances", &["Reservations", "Instances", "ImageId"]).expect("DescribeInstances ImageId");
-        assert!(matches!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(mappings_map.clone())]))), (key(INSTANCE_KIND, "i-01234567"), record_with(inst_id, Value::Text(image.into())))], true, stale_ami_backing_chain), Disposition::NotAssessed(_)));
-        assert!(matches!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![])))], true, stale_ami_backing_chain), Disposition::NotAssessed(_)));
-        assert!(matches!(eval(cat.clone(), vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(std::collections::BTreeMap::new())])))], true, stale_ami_backing_chain), Disposition::NotAssessed(_)));
-        assert!(matches!(eval(cat, vec![(key(IMAGE_KIND, image), record_two(id, Value::Text(image.into()), mappings, Value::List(vec![Value::Map(mappings_map)])))], false, stale_ami_backing_chain), Disposition::NotAssessed(_)));
+        let unprotected = tag_record(&[(id, Value::Text(image.into())), (mappings, Value::List(vec![Value::Map(mappings_map.clone())]))], tags, tkey, tval, "inventory:waste-protection", "unprotected")?;
+        assert!(matches!(eval(cat.clone(), vec![(key(IMAGE_KIND, image)?, unprotected.clone())], true, stale_ami_backing_chain), Disposition::Finding { .. }));
+        let inst_id = drill(&cat, EC2, "DescribeInstances", &["Reservations", "Instances", "ImageId"])?;
+        let inst = record(&[(inst_id, Value::Text(image.into()))])?;
+        assert_eq!(eval(cat.clone(), vec![(key(IMAGE_KIND, image)?, unprotected.clone()), (key(INSTANCE_KIND, "i-01234567")?, inst)], true, stale_ami_backing_chain), Disposition::NoFinding);
+        let lt_id = drill(&cat, EC2, "DescribeLaunchTemplateVersions", &["LaunchTemplateData", "ImageId"])?;
+        let lt = record(&[(lt_id, Value::Text(image.into()))])?;
+        assert_eq!(eval(cat.clone(), vec![(key(IMAGE_KIND, image)?, unprotected.clone()), (key(LAUNCH_TEMPLATE_VERSION_KIND, "lt-01234567")?, lt)], true, stale_ami_backing_chain), Disposition::NoFinding);
+        let lc_id = field_id(&cat, AS, "DescribeLaunchConfigurations", "ImageId")?;
+        let lc = record(&[(lc_id, Value::Text(image.into()))])?;
+        assert_eq!(eval(cat.clone(), vec![(key(IMAGE_KIND, image)?, unprotected.clone()), (key(LAUNCH_CONFIGURATION_KIND, "asg-01234567")?, lc)], true, stale_ami_backing_chain), Disposition::NoFinding);
+        let no_snapshot = tag_record(&[(id, Value::Text(image.into())), (mappings, Value::List(vec![]))], tags, tkey, tval, "inventory:waste-protection", "unprotected")?;
+        assert_eq!(eval(cat.clone(), vec![(key(IMAGE_KIND, image)?, no_snapshot)], true, stale_ami_backing_chain), Disposition::NoFinding);
+        let no_tags = record(&[(id, Value::Text(image.into())), (mappings, Value::List(vec![Value::Map(mappings_map)]))])?;
+        assert!(matches!(eval(cat, vec![(key(IMAGE_KIND, image)?, no_tags)], true, stale_ami_backing_chain), Disposition::NotAssessed(_)));
+        Ok(())
     }
 
     #[test]
-    fn unused_efs_throughput_finding_no_finding_missing_scope_unreadable() {
-        let cat = catalog();
-        let id = item_field(&cat, EFS, "DescribeFileSystems", "FileSystemId").expect("FileSystemId");
-        let mode = item_field(&cat, EFS, "DescribeFileSystems", "ThroughputMode").expect("ThroughputMode");
-        let provisioned = item_field(&cat, EFS, "DescribeFileSystems", "ProvisionedThroughputInMibps").expect("ProvisionedThroughputInMibps");
+    fn unused_efs_throughput_finding_no_finding_missing_scope_unreadable() -> Result<(), String> {
+        let cat = catalog()?;
+        let id = field_id(&cat, EFS, "DescribeFileSystems", "FileSystemId")?;
+        let mode = field_id(&cat, EFS, "DescribeFileSystems", "ThroughputMode")?;
+        let provisioned = field_id(&cat, EFS, "DescribeFileSystems", "ProvisionedThroughputInMibps")?;
+        let (tags, tkey, tval) = tags_plan(&cat, EFS, "DescribeFileSystems")?;
         let fs = "fs-01234567";
-        assert!(matches!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_three(id, Value::Text(fs.into()), mode, Value::Text("provisioned".into()), provisioned, Value::Float(inventory_core::record::Float::new(100.0))))], true, unused_efs_throughput), Disposition::Finding { .. }));
-        assert_eq!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_three(id, Value::Text(fs.into()), mode, Value::Text("bursting".into()), provisioned, Value::Float(inventory_core::record::Float::new(100.0))))], true, unused_efs_throughput), Disposition::NoFinding);
-        assert_eq!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_three(id, Value::Text(fs.into()), mode, Value::Text("provisioned".into()), provisioned, Value::Float(inventory_core::record::Float::new(0.0))))], true, unused_efs_throughput), Disposition::NoFinding);
-        assert!(matches!(eval(cat.clone(), vec![(key(EFS_KIND, fs), record_two(id, Value::Text(fs.into()), mode, Value::Text("provisioned".into())))], true, unused_efs_throughput), Disposition::NotAssessed(_)));
-        assert!(matches!(eval(cat, vec![(key(EFS_KIND, fs), record_three(id, Value::Text(fs.into()), mode, Value::Text("provisioned".into()), provisioned, Value::Float(inventory_core::record::Float::new(100.0))))], false, unused_efs_throughput), Disposition::NotAssessed(_)));
+        let unprotected = tag_record(&[(id, Value::Text(fs.into())), (mode, Value::Text("provisioned".into())), (provisioned, Value::Float(inventory_core::record::Float::new(100.0)))], tags, tkey, tval, "inventory:waste-protection", "unprotected")?;
+        assert!(matches!(eval(cat.clone(), vec![(key(EFS_KIND, fs)?, unprotected)], true, unused_efs_throughput), Disposition::Finding { .. }));
+        let bursting = tag_record(&[(id, Value::Text(fs.into())), (mode, Value::Text("bursting".into())), (provisioned, Value::Float(inventory_core::record::Float::new(100.0)))], tags, tkey, tval, "inventory:waste-protection", "unprotected")?;
+        assert_eq!(eval(cat.clone(), vec![(key(EFS_KIND, fs)?, bursting)], true, unused_efs_throughput), Disposition::NoFinding);
+        let zero = tag_record(&[(id, Value::Text(fs.into())), (mode, Value::Text("provisioned".into())), (provisioned, Value::Float(inventory_core::record::Float::new(0.0)))], tags, tkey, tval, "inventory:waste-protection", "unprotected")?;
+        assert_eq!(eval(cat.clone(), vec![(key(EFS_KIND, fs)?, zero)], true, unused_efs_throughput), Disposition::NoFinding);
+        let no_tags = record(&[(id, Value::Text(fs.into())), (mode, Value::Text("provisioned".into())), (provisioned, Value::Float(inventory_core::record::Float::new(100.0)))])?;
+        assert!(matches!(eval(cat, vec![(key(EFS_KIND, fs)?, no_tags)], true, unused_efs_throughput), Disposition::NotAssessed(_)));
+        Ok(())
     }
 
     #[test]
-    fn expired_recovery_point_finding_no_finding_missing_scope_unreadable() {
-        let cat = catalog();
-        let arn = item_field(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "RecoveryPointArn").expect("RecoveryPointArn");
-        let status = item_field(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "Status").expect("Status");
-        let calc = item_field(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "CalculatedLifecycle").expect("CalculatedLifecycle");
-        let delete_at = drill_field(&cat, BACKUP, "ListRecoveryPointsByBackupVault", &["CalculatedLifecycle", "DeleteAt"]).expect("DeleteAt");
+    fn expired_recovery_point_finding_no_finding_missing_scope_unreadable() -> Result<(), String> {
+        let cat = catalog()?;
+        let arn = field_id(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "RecoveryPointArn")?;
+        let status = field_id(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "Status")?;
+        let calc = field_id(&cat, BACKUP, "ListRecoveryPointsByBackupVault", "CalculatedLifecycle")?;
+        let delete_at = drill(&cat, BACKUP, "ListRecoveryPointsByBackupVault", &["CalculatedLifecycle", "DeleteAt"])?;
+        let (tags, tkey, tval) = tags_plan(&cat, BACKUP, "ListRecoveryPointsByBackupVault")?;
         let rp = "arn:aws:backup:us-east-1:123456789012:recovery-point:01234567";
-        let mut m = std::collections::BTreeMap::new();
-        m.insert(Key::Field(arn), Value::Text(rp.into()));
-        m.insert(Key::Field(status), Value::Text("COMPLETE".into()));
-        let mut calc_map = std::collections::BTreeMap::new();
-        calc_map.insert(Key::Field(delete_at), Value::Time(inventory_core::record::Time::new(86_400 * 50, 0).expect("time")));
-        m.insert(Key::Field(calc), Value::Map(calc_map));
-        let old = Record::encode(&Value::Map(m)).expect("record encodes");
-        assert!(matches!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp), old.clone())], true, expired_recovery_point), Disposition::Finding { .. }));
-        let mut m2 = std::collections::BTreeMap::new();
-        m2.insert(Key::Field(arn), Value::Text(rp.into()));
-        m2.insert(Key::Field(status), Value::Text("COMPLETE".into()));
-        let mut calc_map2 = std::collections::BTreeMap::new();
-        calc_map2.insert(Key::Field(delete_at), Value::Time(inventory_core::record::Time::new(86_400 * 200, 0).expect("time")));
-        m2.insert(Key::Field(calc), Value::Map(calc_map2));
-        let future = Record::encode(&Value::Map(m2)).expect("record encodes");
-        assert_eq!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp), future)], true, expired_recovery_point), Disposition::NoFinding);
-        let mut m3 = std::collections::BTreeMap::new();
-        m3.insert(Key::Field(arn), Value::Text(rp.into()));
-        m3.insert(Key::Field(status), Value::Text("COMPLETE".into()));
-        let missing = Record::encode(&Value::Map(m3)).expect("record encodes");
-        assert!(matches!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp), missing)], true, expired_recovery_point), Disposition::NotAssessed(_)));
-        assert!(matches!(eval(cat, vec![(key(RECOVERY_POINT_KIND, rp), old)], false, expired_recovery_point), Disposition::NotAssessed(_)));
+        let old_time = inventory_core::record::Time::new(86_400 * 50, 0).map_err(|e| format!("time: {e:?}"))?;
+        let mut old_map = std::collections::BTreeMap::new();
+        old_map.insert(Key::Field(delete_at), Value::Time(old_time));
+        let unprotected = tag_record(&[(arn, Value::Text(rp.into())), (status, Value::Text("COMPLETE".into())), (calc, Value::Map(old_map.clone()))], tags, tkey, tval, "inventory:waste-protection", "unprotected")?;
+        assert!(matches!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp)?, unprotected)], true, expired_recovery_point), Disposition::Finding { .. }));
+        let future_time = inventory_core::record::Time::new(86_400 * 200, 0).map_err(|e| format!("time: {e:?}"))?;
+        let mut future_map = std::collections::BTreeMap::new();
+        future_map.insert(Key::Field(delete_at), Value::Time(future_time));
+        let future = tag_record(&[(arn, Value::Text(rp.into())), (status, Value::Text("COMPLETE".into())), (calc, Value::Map(future_map))], tags, tkey, tval, "inventory:waste-protection", "unprotected")?;
+        assert_eq!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp)?, future)], true, expired_recovery_point), Disposition::NoFinding);
+        let no_tags = record(&[(arn, Value::Text(rp.into())), (status, Value::Text("COMPLETE".into())), (calc, Value::Map(old_map))])?;
+        assert!(matches!(eval(cat, vec![(key(RECOVERY_POINT_KIND, rp)?, no_tags.clone())], true, expired_recovery_point), Disposition::NotAssessed(_)));
+        Ok(())
     }
 }

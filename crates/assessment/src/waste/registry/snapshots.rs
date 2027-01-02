@@ -40,34 +40,35 @@ pub(super) fn item_shape<'a>(
     plan: &inventory_core::catalog::runtime::CallablePlan<'a>,
     emission: &inventory_core::catalog::runtime::ResourceEmissionPlan,
 ) -> Option<Target> {
-    let (ItemPlan::Path(path) | ItemPlan::Select { path, .. }) = emission.items() else {
-        return None;
-    };
-    let [items] = &**path else { return None };
     let service = plan.service();
     let Target::Shape(output) = plan.operation().output().ok()? else {
         return None;
     };
-    let list = service
-        .shape(output)
-        .ok()??
-        .members()
-        .ok()?
-        .find_map(|entry| {
-            let resolved_entry = entry.ok()?;
-            (resolved_entry.id == *items).then_some(resolved_entry.target)
-        })?;
-    let Target::Shape(shape_list) = list else {
-        return None;
-    };
-    Some(
-        service
-            .shape(shape_list)
-            .ok()??
-            .element()
-            .ok()?
-            .unwrap_or(list),
-    )
+    let mut current = Target::Shape(output);
+    match emission.items() {
+        ItemPlan::Path(path) | ItemPlan::Select { path, .. } => {
+            for items in &**path {
+                let Target::Shape(index) = current else { return None };
+                let member = service.shape(index).ok()?? .members().ok()? .find_map(|entry| { let resolved = entry.ok()?; (resolved.id == *items).then_some(resolved.target) })?;
+                let Target::Shape(list_shape) = member else { return None };
+                current = service.shape(list_shape).ok()?? .element().ok()? .unwrap_or(member);
+            }
+        }
+        ItemPlan::Nested { parents, items, .. } => {
+            for parent in &**parents {
+                let Target::Shape(index) = current else { return None };
+                let member = service.shape(index).ok()?? .members().ok()? .find_map(|entry| { let resolved = entry.ok()?; (resolved.id == *parent).then_some(resolved.target) })?;
+                let Target::Shape(list_shape) = member else { return None };
+                current = service.shape(list_shape).ok()?? .element().ok()? .unwrap_or(member);
+            }
+            let Target::Shape(index) = current else { return None };
+            let member = service.shape(index).ok()?? .members().ok()? .find_map(|entry| { let resolved = entry.ok()?; (resolved.id == *items).then_some(resolved.target) })?;
+            let Target::Shape(list_shape) = member else { return None };
+            current = service.shape(list_shape).ok()?? .element().ok()? .unwrap_or(member);
+        }
+        ItemPlan::Root => {}
+    }
+    Some(current)
 }
 
 impl<'a> Fields<'a> {
