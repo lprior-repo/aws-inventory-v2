@@ -19,6 +19,11 @@ pub(super) struct Context<'a, T: AsRef<ResourceKey> = Observation> {
     pub parent: Option<&'a ResourceKey>,
 }
 
+pub(super) struct RelationOutput<'a> {
+    output: &'a mut Vec<UnresolvedReference>,
+    limit: usize,
+}
+
 impl<T: AsRef<ResourceKey>> Context<'_, T> {
     pub(super) fn append_plan_recording<'a>(
         &self,
@@ -28,7 +33,11 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         limit: usize,
     ) -> Result<Vec<&'a RelationshipPlan>, SweepError> {
         let mut supported = Vec::new();
-        self.walk_plan(catalog, plan, output, limit, |relation| {
+        self.walk_plan(
+            catalog,
+            plan,
+            &mut RelationOutput { output, limit },
+            |relation| {
             supported.try_reserve(1)?;
             supported.push(relation);
             Ok(())
@@ -58,15 +67,19 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         output: &mut Vec<UnresolvedReference>,
         limit: usize,
     ) -> Result<(), SweepError> {
-        self.walk_plan(catalog, plan, output, limit, |_| Ok(()))
+        self.walk_plan(
+            catalog,
+            plan,
+            &mut RelationOutput { output, limit },
+            |_| Ok(()),
+        )
     }
 
     fn walk_plan<'a, F>(
         &self,
         catalog: &'a inventory_core::catalog::runtime::RuntimeCatalog<'_>,
         plan: &CallablePlan<'_>,
-        output: &mut Vec<UnresolvedReference>,
-        limit: usize,
+        output: &mut RelationOutput<'_>,
         mut capture: F,
     ) -> Result<(), SweepError>
     where
@@ -78,7 +91,7 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
             }
             capture(relation)?;
             if !self.is_identity_member(plan, relation)? {
-                self.append(relation, output, limit)?;
+                self.append(relation, output.output, output.limit)?;
             }
         }
         Ok(())
