@@ -61,11 +61,11 @@ snapshot_policies! {
           1 UnreferencedEbsSnapshot => ("backup.unreferenced_ebs_snapshot", &[kinds::EC2_SNAPSHOT], "StartTime, exact SnapshotId, complete owned snapshot/AMI/volume/lock inventory and explicit inventory:waste-protection tag", Runner::Snapshot(ebs::unreferenced)),
     }
     wbackup02::CheckId {
-         69 ExpiredRecoveryPoint => ("backup.expired_recovery_point", &[kinds::BACKUP_RECOVERY_POINT], "recovery point identity, status and CalculatedLifecycle DeleteAt", Runner::Snapshot(storage::expired_recovery_point)),
+         69 ExpiredRecoveryPoint => ("backup.expired_recovery_point", &[kinds::BACKUP_RECOVERY_POINT], "recovery point identity, status and CalculatedLifecycle DeleteAt; not checked: retention expiry, legal-hold and Vault Lock state", Runner::Snapshot(storage::expired_recovery_point)),
          71 RedundantCrossRegionCopy => ("backup.redundant_cross_region_copy", &[kinds::BACKUP_RECOVERY_POINT], "recovery point identity and region"; "source lineage of each copy, retention and disaster-recovery policy"),
     }
     wbackup03::CheckId {
-         72 StaleAmiBackingChain => ("backup.stale_ami_backing_chain", &[kinds::EC2_IMAGE], "image identity and backing snapshots, complete instance, launch-template and launch-configuration inventory", Runner::Snapshot(storage::stale_ami_backing_chain)),
+         72 StaleAmiBackingChain => ("backup.stale_ami_backing_chain", &[kinds::EC2_IMAGE], "image identity and backing snapshots, complete instance, launch-template and launch-configuration inventory; not checked: complete launch-template and instance references and exact billed snapshot bytes", Runner::Snapshot(storage::stale_ami_backing_chain)),
          67 DuplicatePolicySchedules => ("backup.duplicate_policy_schedules", &["AWS::Backup::BackupPlan"], "backup plan identity"; "schedule cadence, retention, vault and complete resource selections of every plan"),
     }
     wbackup04::CheckId {
@@ -164,7 +164,7 @@ snapshot_policies! {
          33 UnconsumedStreamRetention => ("dynamodb.unconsumed_stream_retention", &[kinds::DYNAMODB_TABLE], "stream configuration"; "complete 30-day stream consumer history"),
     }
     webs01::CheckId {
-        100 UnattachedVolume => (Self::UnattachedVolume.as_str(), &[kinds::EC2_VOLUME], "volume identity, state and attachment state", Runner::Snapshot(storage::unattached_volume)),
+        100 UnattachedVolume => (Self::UnattachedVolume.as_str(), &[kinds::EC2_VOLUME], "volume identity, size and attachment state; not checked: unattached duration, pending attachment and recovery use, and exact billed GiB-month", Runner::Snapshot(storage::unattached_volume)),
          95 DetachedStaleIops => (Self::DetachedStaleIops.as_str(), &[kinds::EC2_VOLUME], "volume type, IOPS and attachment state"; "detached duration, restore or staging use and exact billed IOPS-month"),
     }
     webs02::CheckId {
@@ -295,7 +295,7 @@ snapshot_policies! {
     }
     wother02::CheckId {
         133 IdleOpenSearchDomain => (Self::IdleOpenSearchDomain.as_str(), &["AWS::OpenSearchService::Domain"], "domain configuration"; "complete 30-day request history, domain-hours and index retention"),
-        140 UnusedEfsThroughput => (Self::UnusedEfsThroughput.as_str(), &["AWS::EFS::FileSystem"], "file system identity, throughput mode and provisioned throughput, complete mount-target inventory", Runner::Snapshot(storage::unused_efs_throughput)),
+        140 UnusedEfsThroughput => (Self::UnusedEfsThroughput.as_str(), &["AWS::EFS::FileSystem"], "file system identity, throughput mode and provisioned throughput, complete mount-target inventory; not checked: complete 30-day used throughput p95, mount consumers and required minimum", Runner::Snapshot(storage::unused_efs_throughput)),
     }
     wother03::CheckId {
         137 FsxStaleCapacity => ("other.stale_fsx_capacity", &["AWS::FSx::FileSystem"], "file system identity and allocated capacity"; "complete 30-day used capacity, replicas and performance floor"),

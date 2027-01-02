@@ -7,6 +7,7 @@ mod empty_eks;
 mod network;
 mod policies;
 mod snapshots;
+mod storage;
 
 pub use assess::{Assessment, SCOPE_OPERATIONS, ScopeEvidence, assess, context, reads_kind};
 pub use policies::CHECKS;
@@ -67,6 +68,7 @@ pub struct Context<'a> {
     ebs: Option<ebs::Inventory<'a>>,
     empty_eks: Option<empty_eks::Inventory<'a>>,
     network: Option<network::Inventory<'a>>,
+    storage: Option<storage::Inventory<'a>>,
     scope_complete: ScopeComplete<'a>,
 }
 
@@ -86,6 +88,9 @@ impl<'a> Context<'a> {
             }),
             empty_eks: empty_eks::Inventory::build(catalog, records),
             network: network::Inventory::build(catalog, records, |resource, service, operation| {
+                scope_complete(resource, service, operation)
+            }),
+            storage: storage::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),
             observed_at_ms,
