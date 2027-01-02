@@ -334,3 +334,38 @@ fn given_hand_and_generated_files_when_repository_loaded_then_both_are_merged() 
     );
     Ok(())
 }
+
+#[test]
+fn given_hand_row_unknown_source_kind_then_error_names_file_line_column() -> TestResult {
+    let error = given_map(&[])?.with_hand_relations(
+        b"relation\tAWS::EC2::Instance\tSubnetId\tAWS::EC2::Subnet\tSubnetId\tIN_SUBNET\taccount_region\n",
+    );
+    assert!(matches!(error, Err(KindMapError::HandRelation { .. })));
+    Ok(())
+}
+
+#[test]
+fn given_hand_row_duplicate_of_rust_rule_then_error_names_source_column() -> TestResult {
+    let hand = RelationMapping {
+        source_kind: "AWS::EC2::Subnet",
+        source: RelationSource::SelectedOutput(RelationPath::Fields("VpcId")),
+        target_kind: "AWS::EC2::VPC",
+        target: RelationTarget::SelectedOutput(RelationPath::Fields("VpcId")),
+        relation: "IN_VPC",
+        scope: "account_region",
+        guard: None,
+    };
+    let base = given_map(&[hand])?;
+    let error = base.with_hand_relations(
+        b"relation\tAWS::EC2::Subnet\tVpcId\tAWS::EC2::VPC\tVpcId\tIN_VPC\taccount_region\n",
+    );
+    assert!(matches!(error, Err(KindMapError::HandRelation { .. })));
+    Ok(())
+}
+
+#[test]
+fn given_hand_row_wrong_column_count_then_error_names_file_line_column() -> TestResult {
+    let error = given_map(&[])?.with_hand_relations(b"relation\tAWS::EC2::Subnet\tVpcId\n");
+    assert!(matches!(error, Err(KindMapError::InvalidRow { .. })));
+    Ok(())
+}
