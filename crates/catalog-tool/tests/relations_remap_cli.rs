@@ -346,7 +346,7 @@ fn given_hand_row_duplicating_a_reviewed_source_when_remapped_then_the_duplicate
     assert_eq!(output.stdout, b"");
     assert_eq!(
         String::from_utf8(output.stderr)?,
-        "invalid typed kind mapping entry 0: duplicate hand relation source\n"
+        "catalog/relations.tsv:1 source: duplicate hand relation source\n"
     );
     assert_eq!(
         fs::read_to_string(root.path().join(catalog_tool::relations::ROWS_PATH))?,
@@ -370,7 +370,7 @@ fn given_invalid_hand_row_when_remapped_then_the_row_error_is_reported_and_nothi
     assert_eq!(output.stdout, b"");
     assert_eq!(
         String::from_utf8(output.stderr)?,
-        "invalid typed kind mapping entry 0: hand relation has an unsupported scope\n"
+        "catalog/relations.tsv:1 scope: hand relation has an unsupported scope\n"
     );
     assert_eq!(
         fs::read_to_string(root.path().join(catalog_tool::relations::ROWS_PATH))?,
