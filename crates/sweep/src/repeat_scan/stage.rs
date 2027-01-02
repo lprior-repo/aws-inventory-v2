@@ -206,6 +206,13 @@ mod tests {
         assert!(needs_full_read(&prev, &outcome, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
     }
     #[test]
+    fn change_landing_after_previous_until_is_picked_up_by_next_scan() {
+        let prev = previous();
+        let window = ChangeWindow { since_ms: prev.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
+        let changed = evaluate_history(window, vec![ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_500 }], &ChildFamily::Lambda.known_event_names());
+        assert!(needs_full_read(&prev, &changed, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
+    }
+    #[test]
     fn history_key_differs_by_account() {
         assert_ne!(history_key(ChildFamily::Lambda, "us-east-1", "123456789012"), history_key(ChildFamily::Lambda, "us-east-1", "210987654321"));
         assert_eq!(history_key(ChildFamily::Lambda, "us-east-1", "123456789012"), history_key(ChildFamily::Lambda, "us-east-1", "123456789012"));
