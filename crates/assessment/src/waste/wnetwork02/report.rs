@@ -34,13 +34,15 @@ pub enum ReportError {
     SavingsProjection(#[from] SavingsProjectionError),
     #[error("typed resource key does not match the assessed subject and policy")]
     SubjectMismatch,
-    #[error("verified charge cannot be represented exactly as a daily USD amount")]
+    #[error("verified charge cannot be represented exactly as a monthly USD amount")]
     AmountNotRepresentable,
     #[error("evidence interval end is not an unsigned period")]
     InvalidPeriod,
     #[error("constructed view omitted its finding")]
     MissingFinding,
 }
+
+const MONTH_HOURS: i128 = 730;
 
 fn currency_code(currency: Currency) -> &'static str {
     match currency {
@@ -62,7 +64,7 @@ fn decimal_text(scaled: i128) -> String {
     text
 }
 
-fn daily_amount(
+fn monthly_amount(
     price: &super::PriceComponent,
     lookback_hours: i64,
 ) -> Result<(String, u64), ReportError> {
@@ -70,7 +72,7 @@ fn daily_amount(
         .amount_minor()
         .ok_or(ReportError::AmountNotRepresentable)?;
     let numerator = total
-        .checked_mul(24)
+        .checked_mul(MONTH_HOURS)
         .ok_or(ReportError::AmountNotRepresentable)?;
     let hours = i128::from(lookback_hours);
     let Some(remainder) = numerator.checked_rem(hours) else {
@@ -79,14 +81,15 @@ fn daily_amount(
     if hours <= 0 || remainder != 0 {
         return Err(ReportError::AmountNotRepresentable);
     }
-    let Some(daily) = numerator.checked_div(hours) else {
+    let Some(monthly) = numerator.checked_div(hours) else {
         return Err(ReportError::AmountNotRepresentable);
     };
-    if daily < 0 || daily % 10_000 != 0 {
+    if monthly < 0 || monthly % 10_000 != 0 {
         return Err(ReportError::AmountNotRepresentable);
     }
-    let micros = u64::try_from(daily / 10_000).map_err(|_| ReportError::AmountNotRepresentable)?;
-    Ok((decimal_text(daily), micros))
+    let micros =
+        u64::try_from(monthly / 10_000).map_err(|_| ReportError::AmountNotRepresentable)?;
+    Ok((decimal_text(monthly), micros))
 }
 
 fn subject_matches(subject: &Subject<'_>, resource: &ResourceKey, id: super::CheckId) -> bool {
@@ -127,7 +130,7 @@ fn evidence_source(
 struct FixedFinding {
     finding: Finding,
     source: String,
-    daily: Option<(String, u64)>,
+    monthly: Option<(String, u64)>,
 }
 
 fn fixed_finding(
@@ -143,8 +146,8 @@ fn fixed_finding(
         },
         Assessment::Unknown { .. } | Assessment::NoMatch { .. } => None,
     };
-    let daily = priced
-        .map(|price| daily_amount(&price, policy(input.id).lookback_hours))
+    let monthly = priced
+        .map(|price| monthly_amount(&price, policy(input.id).lookback_hours))
         .transpose()?;
     let source = evidence_source(input, priced.is_some())?;
     let period = match assessment {
@@ -153,18 +156,18 @@ fn fixed_finding(
         Assessment::Unknown { .. } | Assessment::NoMatch { .. } => 0,
     };
     let scope = format!("aws/{}", input.subject.account);
-    let basis = match daily {
+    let basis = match monthly {
         Some((_, micros)) => AmountBasis::Gross { usd_micros: micros },
         None => AmountBasis::Absent,
     };
     let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
         context: EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
-        coverage_class: if daily.is_some() {
+        coverage_class: if monthly.is_some() {
             CoverageClass::Fresh
         } else {
             CoverageClass::NoCoverage
         },
-        reason_code: if daily.is_some() {
+        reason_code: if monthly.is_some() {
             ReasonCode::None
         } else {
             ReasonCode::FieldAbsent
@@ -185,22 +188,22 @@ fn fixed_finding(
     Ok(FixedFinding {
         finding,
         source,
-        daily,
+        monthly,
     })
 }
 
 fn recommendation<'a>(
     view: &AssessmentView<'a>,
     input: &FixedAssessmentInput<'_, '_, '_>,
-    daily: Option<&'a (String, u64)>,
+    monthly: Option<&'a (String, u64)>,
 ) -> Result<SavingsRecommendationInput<'a>, ReportError> {
     let finding = view.findings().next().ok_or(ReportError::MissingFinding)?;
-    let amount = daily.map(|(amount, _)| amount.as_str());
+    let amount = monthly.map(|(amount, _)| amount.as_str());
     Ok(SavingsRecommendationInput::new(
         finding,
         amount,
         currency_code(policy(input.id).currency),
-        BillingPeriod::Daily,
+        BillingPeriod::Monthly,
     )?)
 }
 
@@ -222,7 +225,7 @@ fn encode_fixed_report(
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: input.id.as_str(),
-        status: if projected.daily.is_some() && observed {
+        status: if projected.monthly.is_some() && observed {
             SectionStatus::Complete
         } else {
             SectionStatus::Partial
@@ -244,7 +247,7 @@ fn encode_fixed_report(
         observed_at_ms,
     })?;
     let view = builder.finish();
-    let recommendation = recommendation(&view, input, projected.daily.as_ref())?;
+    let recommendation = recommendation(&view, input, projected.monthly.as_ref())?;
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
