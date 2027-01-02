@@ -782,7 +782,6 @@ impl App {
         toggle.set_visible(cx, can_sample && self.view_mode == ViewMode::Estate);
         toggle.set_text(cx, if sample { "Show all" } else { "12k view" });
         let no_bench = present_table.filter().class == crate::data::RecordClass::WithoutBenchmarks;
-        let (shown, fingerprint) = if self.tag_mode {
         let grouping_key = self.tag_mode.then(|| crate::app::tag_map::pick_grouping_key(present_table.estate())).flatten();
         let (shown, fingerprint) = if self.tag_mode && self.tag_key.contains('=') {
             let (key, value) = self.tag_key.split_once('=').unwrap_or_default();

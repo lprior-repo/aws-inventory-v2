@@ -1596,6 +1596,8 @@ pub enum CloudWatchSavingsError {
     AmountMismatch,
     #[error("candidate quote currency does not match savings output currency")]
     CurrencyMismatch,
+    #[error("priced savings must use a monthly billing period")]
+    BillingPeriodMismatch,
     #[error("unable to allocate bounded savings candidates")]
     Allocation,
     #[error("CloudWatch evidence does not bind to exactly one current finding")]

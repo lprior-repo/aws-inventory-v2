@@ -71,7 +71,7 @@ impl SdkServiceError {
             | SdkErrorKind::Exhausted
             | SdkErrorKind::RetryExhausted(_)
             | SdkErrorKind::Prerequisite
-            | SdkErrorKind::InvalidConfig
+            | SdkErrorKind::InvalidConfig => None,
         };
         Self {
             status,
@@ -194,7 +194,7 @@ impl SdkServiceError {
                 | SdkErrorKind::Exhausted
                 | SdkErrorKind::RetryExhausted(_)
                 | SdkErrorKind::Prerequisite
-                | SdkErrorKind::InvalidConfig
+                | SdkErrorKind::InvalidConfig => RetryKind::Transient,
             },
             message: self.message,
             retry_after,
@@ -347,7 +347,7 @@ fn aws_service_error_message(kind: SdkErrorKind, code: &str, message: Option<&st
             | SdkErrorKind::Exhausted
             | SdkErrorKind::RetryExhausted(_)
             | SdkErrorKind::Prerequisite
-            | SdkErrorKind::InvalidConfig
+            | SdkErrorKind::InvalidConfig => "Fatal",
         },
     };
     match message.filter(|item_message| !item_message.is_empty()) {
@@ -422,7 +422,7 @@ where
             | SdkErrorKind::Exhausted
             | SdkErrorKind::RetryExhausted(_)
             | SdkErrorKind::Prerequisite
-            | SdkErrorKind::InvalidConfig
+            | SdkErrorKind::InvalidConfig => None,
         };
     }
 }

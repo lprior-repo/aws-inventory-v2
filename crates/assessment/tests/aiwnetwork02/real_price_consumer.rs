@@ -225,42 +225,6 @@ fn project(input: FixedAssessmentInput<'_, '_, '_>, key: &ResourceKey) -> Option
     .assert_ok("real report path preserves assessment evidence")
 }
 
-fn observation_for_subject(id: CheckId, _subject: Subject<'static>) -> Observation {
-    observation(id)
-}
-
-fn metrics_for_subject(id: CheckId, _subject: Subject<'static>, bytes: i128) -> MetricEvidence {
-    metrics(id, bytes)
-}
-
-fn with_coverage(mut sample: MetricSample, _interval_hours: i64, timestamps: &[i64]) -> MetricSample {
-    sample.interval = Some(Interval {
-        start_hour: 0,
-        end_hour: timestamps.last().copied().unwrap_or(0),
-    });
-    sample
-}
-
-fn endpoint_zone_evidence(
-    subject: Subject<'static>,
-    zones: &[(&'static str, &'static str)],
-) -> EndpointZoneEvidence {
-    let mut distinct: Vec<&'static str> = Vec::new();
-    for (_, az) in zones {
-        if !distinct.contains(az) {
-            distinct.push(az);
-        }
-    }
-    EndpointZoneEvidence {
-        distinct_azs: distinct.len() as u32,
-        resource_id: subject.resource_id.to_owned(),
-    }
-}
-
-fn fixture_resource(kind: &'static str, resource_id: &'static str, record: Record) -> InventoryResource {
-    InventoryResource { kind, resource_id, record }
-}
-
 fn published_envelope(
     finding: Option<Finding>,
 ) -> Option<(CoverageClass, ReasonCode, AmountBasis)> {
@@ -279,7 +243,7 @@ fn expected_row(amount: &str, coverage: &str) -> String {
 }
 
 fn expected_account_row(account: &str, amount: &str, coverage: &str) -> String {
-    format!("{SAVINGS_CSV_HEADER}{account},{amount},USD,monthly,{coverage}\r\n")
+    format!("{SAVINGS_CSV_HEADER}{account},{amount},USD,daily,{coverage}\r\n")
 }
 
 fn assert_nat_series_timestamp_coverage_rejected<'a>(
@@ -457,7 +421,6 @@ fn endpoint_missing_or_zero_availability_zones_are_unpriced_without_savings() {
             FieldId::new(1).expect("fixture field ID is valid"),
             &[],
             FieldId::new(2).expect("fixture field ID is valid"),
-            FieldId::new(3).expect("fixture field ID is valid"),
         ),
         Err(wnetwork02::EndpointZoneEvidenceError::MissingSubnetIds)
     ));
@@ -1100,9 +1063,9 @@ fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks
     let index = price_index();
     let region = Region::parse(REGION).assert_ok("fixture region");
     let query = query(&region, specs());
-    for (id, expected_savings, monthly) in [
-        (NAT, 151_200_000_000, "32.85"),
-        (ENDPOINT, 16_800_000_000, "7.3"),
+    for (id, expected_savings, daily) in [
+        (NAT, 324_000_000_000, "1.08"),
+        (ENDPOINT, 72_000_000_000, "0.24"),
     ] {
         let subject = if id == ENDPOINT {
             Subject {
@@ -1146,7 +1109,7 @@ fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks
             }
         ));
         assert_eq!(clear.assessment.savings_minor(), Some(expected_savings));
-        assert_eq!(clear.csv, Some(expected_row(monthly, "known")));
+        assert_eq!(clear.csv, Some(expected_row(daily, "known")));
 
         for (protection, retention, expected_block) in [
             (
@@ -1313,7 +1276,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
         ..endpoint_key
     };
     let expected = format!(
-        "{SAVINGS_CSV_HEADER}123456789012,1.08,USD,monthly,known\r\n123456789012,0.24,USD,monthly,known\r\n"
+        "{SAVINGS_CSV_HEADER}123456789012,1.08,USD,daily,known\r\n123456789012,0.24,USD,daily,known\r\n"
     );
     let projected = project_fixed_savings_batch(
         &[nat, endpoint, nat],
@@ -1395,7 +1358,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
             true,
         )
         .assert_ok("valid case recovers after rejection"),
-        format!("{SAVINGS_CSV_HEADER}123456789012,1.08,USD,monthly,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,1.08,USD,daily,known\r\n")
     );
 }
 

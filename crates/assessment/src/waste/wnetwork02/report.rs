@@ -66,8 +66,6 @@ fn decimal_text(scaled: i128) -> String {
     text
 }
 
-const MONTH_HOURS: i128 = 730;
-
 fn monthly_amount(
     price: &super::PriceComponent,
     lookback_hours: i64,
@@ -93,7 +91,6 @@ fn monthly_amount(
     }
     let micros =
         u64::try_from(monthly / 10_000).map_err(|_| ReportError::AmountNotRepresentable)?;
-    let micros = u64::try_from(monthly / 10_000).map_err(|_| ReportError::AmountNotRepresentable)?;
     Ok((decimal_text(monthly), micros))
 }
 
@@ -152,7 +149,6 @@ fn fixed_finding(
         Assessment::Unknown { .. } | Assessment::NoMatch { .. } => None,
     };
     let monthly = priced
-    let daily = priced
         .map(|price| monthly_amount(&price, policy(input.id).lookback_hours))
         .transpose()?;
     let source = evidence_source(input, priced.is_some())?;

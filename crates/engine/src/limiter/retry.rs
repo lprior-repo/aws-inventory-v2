@@ -837,7 +837,7 @@ pub(super) fn retry_kind(error: &ApiError) -> Option<RetryKind> {
         | ApiError::Exhausted(_)
         | ApiError::RetryExhausted { .. }
         | ApiError::Prerequisite(_)
-        | ApiError::InvalidConfig(_)
+        | ApiError::InvalidConfig(_) => None,
     }
 }
 
@@ -872,7 +872,7 @@ pub(super) fn exhausted(error: ApiError) -> ApiError {
         | ApiError::Exhausted(_)
         | ApiError::RetryExhausted { .. }
         | ApiError::Prerequisite(_)
-        | ApiError::InvalidConfig(_)
+        | ApiError::InvalidConfig(_) => return error,
     };
     ApiError::RetryExhausted { kind, message }
 }
